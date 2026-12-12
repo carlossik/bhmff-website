@@ -6,6 +6,7 @@ import {
 export type AdminRole =
     | 'content_editor'
     | 'match_official'
+    | 'delegated_admin'
     | 'competition_manager'
     | 'super_admin'
 
@@ -37,6 +38,7 @@ export type Organisation = {
     status: OrganisationStatus
     organisation_type: OrganisationType
     participant_terminology?: string | null
+    delegated_admin_title?: string | null
     logo_url: string | null
     primary_colour: string | null
     secondary_colour: string | null
@@ -156,6 +158,11 @@ const roleModules: Record<
     content_editor: [
         'Dashboard',
         'Articles',
+    ],
+
+    // Deliberately deny all operational modules until scoped player RLS is complete.
+    delegated_admin: [
+        'Dashboard',
     ],
 
     match_official: [
@@ -676,10 +683,20 @@ export async function getCurrentAdminProfile():
         )
     }
 
+    const { data: delegatedTitles, error: titleError } = await supabase
+        .from('organisations')
+        .select('id, delegated_admin_title')
+        .in('id', organisationIds)
+    if (titleError && !['42703', 'PGRST204'].includes(titleError.code)) {
+        throw new Error(titleError.message)
+    }
+    const titles = new Map((delegatedTitles ?? []).map(row => [row.id, row.delegated_admin_title]))
+
     const organisations =
         (organisationData ?? []).map(
             (organisation) => ({
                 ...organisation,
+                delegated_admin_title: titles.get(organisation.id),
                 enabled_modules:
                     Array.isArray(
                         organisation.enabled_modules,
@@ -709,8 +726,8 @@ export async function getCurrentAdminProfile():
 
             if (
                 !organisation ||
-                organisation.status !==
-                'active'
+                organisation.status !== 'active' ||
+                (membership.role === 'delegated_admin' && organisation.organisation_type !== 'competition_organiser')
             ) {
                 return null
             }

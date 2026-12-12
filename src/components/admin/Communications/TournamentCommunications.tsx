@@ -192,7 +192,7 @@ export function TournamentCommunications() {
                     <div className="space-y-3">{visible.map(r => <div key={r.key} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl bg-white/5 p-3">
                         <label className="flex min-w-0 items-start gap-3 text-sm text-white">
                             <input type="checkbox" checked={selected.includes(r.key)} onChange={event => setSelected(ids => event.target.checked ? [...ids, r.key] : ids.filter(id => id !== r.key))} />
-                            <span className="min-w-0 break-words"><strong>{r.recipientName}</strong><span className="block text-slate-400">{r.tournamentContactId ? (r.role || 'Tournament contact').replaceAll('_', ' ') : r.teamNames.join(', ')}</span>
+                            <span className="min-w-0 break-words"><strong>{r.recipientName}</strong><span className="block text-slate-400">{r.tournamentContactId ? (r.role || 'Tournament contact').replace(/_/g, ' ') : r.teamNames.join(', ')}</span>
                                 <span className="block text-xs text-slate-300">{r.email || 'No email'} · {r.phone || 'No mobile'}</span>
                                 <span className="block text-xs text-slate-400">WhatsApp consent: {r.whatsappOptIn === true ? 'Recorded' : 'Not recorded'}</span></span>
                         </label>
