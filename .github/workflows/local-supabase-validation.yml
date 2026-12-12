@@ -1,6 +1,10 @@
 name: TournamentHQ local Supabase validation
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [staging]
+  push:
+    branches: [staging]
 permissions:
   contents: read
 jobs:
@@ -8,6 +12,12 @@ jobs:
     name: Apply migrations to disposable local Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        emergency-policy: [absent, present]
+    env:
+      THQ_EMERGENCY_POLICY: ${{ matrix.emergency-policy }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -20,13 +30,122 @@ jobs:
         run: npm ci
       - name: Confirm safe, isolated project configuration
         run: node scripts/assert-local-test-config.cjs
-      - name: Start local Supabase (Docker)
-        run: npx supabase start
-      - name: Apply migrations to local database only
-        run: npx supabase db reset --local --yes
-      - name: Show local services (no secrets)
+      - name: Insert CI-only reconstructed legacy schemas
         run: |
-          echo "Local migrations completed. Supabase is disposable and will be destroyed with this runner."
+          test -f tests/ci/20260716000000_legacy_schema_baseline.sql
+          test ! -e supabase/migrations/20260716000000_legacy_schema_baseline.sql
+          cp tests/ci/20260716000000_legacy_schema_baseline.sql supabase/migrations/20260716000000_legacy_schema_baseline.sql
+          # Restore original missing Sports Officials migration rather than the CI placeholder.
+          test -f tests/ci/20260730000000_create_sports_officials_module.sql
+          test ! -e supabase/migrations/20260730000000_create_sports_officials_module.sql
+          cp tests/ci/20260730000000_create_sports_officials_module.sql supabase/migrations/20260730000000_create_sports_officials_module.sql
+          # Restore original Phase 2 club payments and match-centre foundation.
+          test -f tests/ci/20260814000000_phase2_multiteam_club_payments_match_centre.sql
+          test ! -e supabase/migrations/20260814000000_phase2_multiteam_club_payments_match_centre.sql
+          cp tests/ci/20260814000000_phase2_multiteam_club_payments_match_centre.sql supabase/migrations/20260814000000_phase2_multiteam_club_payments_match_centre.sql
+          test -f tests/ci/20260809000000_legacy_media_ownership.sql
+          test ! -e supabase/migrations/20260809000000_legacy_media_ownership.sql
+          cp tests/ci/20260809000000_legacy_media_ownership.sql supabase/migrations/20260809000000_legacy_media_ownership.sql
+
+          # Recover original migrations accidentally stored under a nested folder.
+          # Media migrations are placed after the CI-only media ownership prerequisite.
+          # Copies are temporary and exist only on the disposable GitHub runner.
+          test -f supabase/migrations/supabase/migrations/20260805_platform_admin_isolation.sql
+          test ! -e supabase/migrations/20260805000001_platform_admin_isolation.sql
+          cp supabase/migrations/supabase/migrations/20260805_platform_admin_isolation.sql supabase/migrations/20260805000001_platform_admin_isolation.sql
+          test -f supabase/migrations/supabase/migrations/20260802_add_media_competition_id.sql
+          test ! -e supabase/migrations/20260809000001_add_media_competition_id.sql
+          cp supabase/migrations/supabase/migrations/20260802_add_media_competition_id.sql supabase/migrations/20260809000001_add_media_competition_id.sql
+          test -f supabase/migrations/supabase/migrations/20260802_public_media_rls.sql
+          test ! -e supabase/migrations/20260809000002_public_media_rls.sql
+          cp supabase/migrations/supabase/migrations/20260802_public_media_rls.sql supabase/migrations/20260809000002_public_media_rls.sql
+          test -f supabase/migrations/supabase/migrations/20260918_extend_competition_rules_public_audit.sql
+          test ! -e supabase/migrations/20260918000001_extend_competition_rules_public_audit.sql
+          cp supabase/migrations/supabase/migrations/20260918_extend_competition_rules_public_audit.sql supabase/migrations/20260918000001_extend_competition_rules_public_audit.sql
+      - name: Restore missing registered goal scorer link (CI only)
+        run: |
+          test -f tests/ci/20260820000000_legacy_club_goal_squad_link.sql
+          test ! -e supabase/migrations/20260820000000_legacy_club_goal_squad_link.sql
+          cp tests/ci/20260820000000_legacy_club_goal_squad_link.sql supabase/migrations/20260820000000_legacy_club_goal_squad_link.sql
+      - name: Restore match result and goal competition scope (CI only)
+        run: |
+          test -f tests/ci/20260920000000_ci_results_goals_competition_scope.sql
+          test ! -e supabase/migrations/20260920000000_ci_results_goals_competition_scope.sql
+          cp tests/ci/20260920000000_ci_results_goals_competition_scope.sql supabase/migrations/20260920000000_ci_results_goals_competition_scope.sql
+      - name: Align historical club-results award field with deployed schema (CI only)
+        run: |
+          test -f tests/ci/20260820000001_ci_club_result_award_column.sql
+          test ! -e supabase/migrations/20260820000001_ci_club_result_award_column.sql
+          cp tests/ci/20260820000001_ci_club_result_award_column.sql supabase/migrations/20260820000001_ci_club_result_award_column.sql
+      - name: Normalize legacy migration filenames for CI only
+        run: python3 scripts/ci/prepare_supabase_migrations.py
+      - name: Verify restored migration dependencies before Docker
+        run: python3 scripts/ci/verify_migration_dependencies.py
+      - name: Prepare atomic CI release migration
+        run: python3 scripts/ci/bundle_security_release.py
+      - name: Configure disposable Auth redirect
+        run: |
+          sed -i 's|^site_url = .*|site_url = "https://portal.example.invalid"|' supabase/config.toml
+          grep -Fx 'site_url = "https://portal.example.invalid"' supabase/config.toml
+      - name: Start local Supabase (Docker)
+        run: npx --no-install supabase start
+      - name: Apply migrations to local database only
+        run: npx --no-install supabase db reset --local --no-seed --yes
+      - name: Run real RLS, role and tenant-isolation smoke tests
+        run: |
+          set -euo pipefail
+          test -f tests/security/rls_tenant_smoke.sql
+          # The hosted runner is disposable; accept exactly one local Supabase DB.
+          mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
+          if [ "${#dbs[@]}" -ne 1 ]; then
+            echo "Expected exactly one disposable local Supabase database container, found ${#dbs[@]}." >&2
+            exit 1
+          fi
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < tests/security/rls_tenant_smoke.sql
+      - name: Run public club youth safeguarding smoke tests
+        run: |
+          set -euo pipefail
+          test -f tests/security/youth_safeguarding_smoke.sql
+          mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
+          if [ "${#dbs[@]}" -ne 1 ]; then
+            echo "Expected one disposable Supabase DB, found ${#dbs[@]}" >&2
+            exit 1
+          fi
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+            < tests/security/youth_safeguarding_smoke.sql
+      - name: Check release RLS and concurrent writes
+        run: python3 scripts/ci/run_security_database.py
+      - name: Check Supabase Auth and invitation flow
+        if: matrix.emergency-policy != 'present'
+        run: node --test tests/security/tournament-supabase-auth.test.mjs
+      - name: Install browser for disposable acceptance
+        if: matrix.emergency-policy == 'present'
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Check Auth, browser and real Edge worker in the disposable stack
+        if: matrix.emergency-policy == 'present'
+        run: |
+          set -euo pipefail
+          umask 077
+          status="$(npx --no-install supabase status -o json)"
+          test "$(jq -er .API_URL <<<"$status")" = 'http://127.0.0.1:54321'
+          export VITE_SUPABASE_URL='http://127.0.0.1:54321'
+          export VITE_SUPABASE_ANON_KEY="$(jq -er '.ANON_KEY // .PUBLISHABLE_KEY' <<<"$status")"
+          unset status
+          npm run build
+          printf '%s\n' 'TOURNAMENTHQ_APP_URL=https://portal.example.invalid' > "$RUNNER_TEMP/thq-edge.env"
+          npx --no-install supabase functions serve invite-admin-user --env-file "$RUNNER_TEMP/thq-edge.env" > "$RUNNER_TEMP/thq-edge.log" 2>&1 &
+          edge_pid=$!
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/thq-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$edge_pid" "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl --silent --fail --max-time 2 'http://127.0.0.1:4173/admin' >/dev/null &&
+               test "$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
+                 -X OPTIONS 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 200; then break; fi
+            sleep 1
+          done
+          THQ_DISPOSABLE_ACCEPTANCE=1 node --test tests/security/tournament-supabase-auth.test.mjs
       - name: Stop local services
         if: always()
-        run: npx supabase stop --no-backup || true
+        run: npx --no-install supabase stop --no-backup || true

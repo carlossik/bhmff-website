@@ -908,14 +908,15 @@ export function ClubProfileWebsiteManager() {
 
             {confirmDisable && (
                 <ConfirmDialog
+                    open
                     title="Take public website offline?"
                     message={`This will immediately hide ${currentOrganisation.name}'s public website from visitors. Your admin data, teams, fixtures, results and content will remain safely stored and can be made public again at any time.`}
-                    confirmText={
+                    confirmLabel={
                         updatingWebsite
                             ? 'Updating...'
                             : 'Take Website Offline'
                     }
-                    cancelText="Keep Website Live"
+                    cancelLabel="Keep Website Live"
                     onCancel={() => {
                         if (!updatingWebsite) {
                             setConfirmDisable(false)

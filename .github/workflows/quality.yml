@@ -2,7 +2,7 @@ name: TournamentHQ quality
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,9 +27,12 @@ jobs:
         run: node --test tests/quality/repository-security.test.cjs tests/quality/safeguarding-contract.test.cjs
       - name: Phase 1 participant fixture and contact regression contracts
         run: node --test tests/quality/thq-phase1-regressions.test.cjs
+      - name: Delegated administration contracts
+        run: node --test tests/quality/delegated-admin-title.test.cjs tests/quality/delegated-invitations-assignments.test.cjs tests/quality/participant-representatives-foundation.test.cjs tests/quality/tournament-invitation-edge.test.mjs tests/quality/tournament-admin-session.test.mjs
       - name: Existing public and admin source tests
         run: |
           node --test \
+            tests/quality/bhmff-semi-final-publication.test.cjs \
             tests/public/goals-regression.test.cjs \
             tests/public/articles-countdown-standings.test.cjs \
             tests/public/media-publishing.test.cjs \
@@ -39,7 +42,7 @@ jobs:
             tests/admin/modal-focus.test.cjs \
             tests/officials/email-save.test.cjs
       - name: Isolated database tests
-        run: node --test tests/post-demo/database.test.mjs tests/whatsapp/tournamentCommunicationsDb.test.mjs
+        run: node --test tests/post-demo/database.test.mjs tests/whatsapp/tournamentCommunicationsDb.test.mjs tests/quality/tournament-release-db.test.mjs
   browser-staging:
     name: Staging public browser regression
     if: ${{ vars.THQ_STAGING_URL != '' }}

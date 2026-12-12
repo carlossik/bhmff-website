@@ -112,4 +112,38 @@ await test('expired season pass blocks writes without waiting for a worker run',
  await as('authenticated',owner);assert.equal((await scalar('select count(*)::integer n from club_calendar_events')).n,0);
  await as('service_role');await db.query('select expire_season_pilots()');assert.equal((await scalar('select subscription_status from organisations where id=$1',[org])).subscription_status,'cancelled');
 })
+await test('approved veteran scorers and scores survive private-table guards while youth stays redacted', async () => {
+ await db.exec(`reset role;
+   update public.organisations set pilot_expires_at = null, subscription_status = 'active';
+   create table public.profiles(id uuid primary key, active boolean);
+   insert into public.profiles values ('${owner}',true);
+   create table public.players(id uuid primary key, organisation_id uuid, date_of_birth date);
+   create table public.coaches(id uuid primary key, organisation_id uuid, email text);
+   alter table public.club_players add column medical_notes text, add column date_of_birth date,
+     add column registration_number text, add column emergency_contact_phone text;
+   update public.club_players set medical_notes = 'private-medical-sentinel', date_of_birth = '2011-03-04',
+     registration_number = 'private-registration-sentinel', emergency_contact_phone = 'private-phone-sentinel';`)
+ for (const name of ['20261011_age_aware_public_player_data.sql','20261012_team_public_name_toggle.sql',
+   '20261211000100_legacy_player_privacy.sql']) {
+  await db.exec(await readFile(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8'))
+ }
+ await as('anon')
+ const payload = async () => (await scalar('select get_public_club_data($1) as payload', [org])).payload
+ const youth = await payload()
+ assert.equal(youth.results[0].homeScore, 2)
+ assert.equal(youth.results[0].awayScore, 1)
+ assert.equal(youth.goals[0].playerName, 'Player (name hidden)')
+ assert(!JSON.stringify(youth).includes('Private Child'))
+ await db.exec(`reset role;
+   update public.teams set age_group = 'Veterans', show_public_player_names = true where id = '${team}';
+   update public.club_players set first_name = 'Approved', last_name = 'Veteran' where id = '${player}';`)
+ await as('anon')
+ const adult = await payload()
+ assert.equal(adult.goals[0].playerName, 'Approved Veteran')
+ assert.equal(adult.results[0].homeScore, 2)
+ assert.equal(adult.results[0].awayScore, 1)
+ for (const secret of ['private-medical-sentinel','2011-03-04','private-registration-sentinel','private-phone-sentinel']) {
+  assert(!JSON.stringify(adult).includes(secret))
+ }
+})
 await db.close()

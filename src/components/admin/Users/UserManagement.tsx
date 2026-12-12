@@ -25,6 +25,8 @@ import type {
 } from "../../../services/accessControl";
 
 import { userService } from "./userService";
+import { DelegatedRoleTitleSettings } from "./DelegatedRoleTitleSettings";
+import { DelegatedAssignmentsManager } from "./DelegatedAssignmentsManager";
 
 import type {
     AdminUser,
@@ -52,6 +54,11 @@ type BrandedModalProps = {
 
 const competitionRoleOptions: readonly RoleOption[] = [
     {
+        value: "delegated_admin",
+        label: "Delegated Administrator",
+        description: "Can access only explicitly assigned participants. Player and squad permissions are not yet enabled.",
+    },
+    {
         value: "super_admin",
         label: "Competition Admin",
         description:
@@ -78,6 +85,11 @@ const competitionRoleOptions: readonly RoleOption[] = [
 ];
 
 const clubRoleOptions: readonly RoleOption[] = [
+    {
+        value: "delegated_admin",
+        label: "Delegated Administrator",
+        description: "Can access only explicitly assigned participants. Player and squad permissions are not yet enabled.",
+    },
     {
         value: "super_admin",
         label: "Club Admin",
@@ -107,9 +119,9 @@ const clubRoleOptions: readonly RoleOption[] = [
 function getRoleOptions(
     organisationType: OrganisationType,
 ): readonly RoleOption[] {
-    return organisationType === "club"
-        ? clubRoleOptions
-        : competitionRoleOptions;
+    return organisationType === "competition_organiser"
+        ? competitionRoleOptions
+        : clubRoleOptions.filter(option => option.value !== 'delegated_admin');
 }
 
 function getDefaultInviteRole(
@@ -274,6 +286,8 @@ function getRoleBadgeClass(
             return "border-amber-700/50 bg-amber-500/10 text-amber-300";
         case "match_official":
             return "border-emerald-700/50 bg-emerald-500/10 text-emerald-300";
+        case "delegated_admin":
+            return "border-sky-700/50 bg-sky-500/10 text-sky-300";
     }
 }
 
@@ -285,6 +299,11 @@ export function UserManagement({
 
     const organisationName =
         currentProfile.currentOrganisation.name;
+
+    const [savedDelegatedTitle, setSavedDelegatedTitle] = useState<{ organisationId: string; title: string }>();
+    const delegatedTitle = savedDelegatedTitle?.organisationId === organisationId
+        ? savedDelegatedTitle.title
+        : currentProfile.currentOrganisation.delegated_admin_title?.trim() || "Delegated Administrator";
 
     const organisationType =
         currentProfile.currentOrganisation
@@ -421,8 +440,10 @@ export function UserManagement({
     }, [loadUsers, organisationType]);
 
     const roleOptions = useMemo(
-        () => getRoleOptions(organisationType),
-        [organisationType],
+        () => getRoleOptions(organisationType).map(option =>
+            option.value === 'delegated_admin' ? { ...option, label: delegatedTitle } : option
+        ),
+        [organisationType, delegatedTitle],
     );
 
     const roleLabelByValue = useMemo(
@@ -559,6 +580,12 @@ export function UserManagement({
     }
 
     async function inviteUser() {
+        if (currentProfile.currentMembership.role !== 'super_admin') return;
+        if (inviteValues.role === 'delegated_admin' && organisationType !== 'competition_organiser') {
+            setToastType("error");
+            setToastMessage("Delegated access requires a competition organiser.");
+            return;
+        }
         const fullName =
             inviteValues.fullName.trim();
 
@@ -649,13 +676,19 @@ export function UserManagement({
                     ? error.message
                     : "Failed to invite the user.",
             );
+            await loadUsers();
         } finally {
             setSaving(false);
         }
     }
 
     async function saveUser() {
-        if (!editingUser) {
+        if (!editingUser || currentProfile.currentMembership.role !== 'super_admin') {
+            return;
+        }
+        if (formValues.role === 'delegated_admin' && organisationType !== 'competition_organiser') {
+            setToastType("error");
+            setToastMessage("Delegated access requires a competition organiser.");
             return;
         }
         if (!isClubOrganisation && formValues.role === 'match_official' &&
@@ -754,7 +787,9 @@ export function UserManagement({
     async function resendSetupEmail(
         user: AdminUser,
     ) {
-        if (!user.email) {
+        if (!user.email || !user.active || !user.profile_active
+            || currentProfile.currentMembership.role !== 'super_admin'
+            || (user.role === 'delegated_admin' && organisationType !== 'competition_organiser')) {
             return;
         }
 
@@ -786,8 +821,9 @@ export function UserManagement({
 
             setToastType("success");
             setToastMessage(
-                `Password reset email sent to ${user.email}.`,
+                `Password setup email sent to ${user.email}.`,
             );
+            await loadUsers();
         } catch (error) {
             setToastType("error");
             setToastMessage(
@@ -875,6 +911,22 @@ export function UserManagement({
                     {inviteButtonLabel}
                 </button>
             </section>
+
+            {organisationType === 'competition_organiser' && currentProfile.currentMembership.role === 'super_admin' && (
+                <DelegatedRoleTitleSettings
+                    organisationId={organisationId}
+                    initialTitle={currentProfile.currentOrganisation.delegated_admin_title || 'Delegated Administrator'}
+                    onSaved={title => setSavedDelegatedTitle({ organisationId, title })}
+                />
+            )}
+
+            {organisationType === 'competition_organiser' && currentProfile.currentMembership.role === 'super_admin' && (
+                <DelegatedAssignmentsManager
+                    organisationId={organisationId}
+                    delegates={users}
+                    title={delegatedTitle}
+                />
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {stats.map((stat) => {
@@ -1016,7 +1068,7 @@ export function UserManagement({
 
                                         <button
                                             type="button"
-                                            disabled={!user.email}
+                                            disabled={!user.email || !user.active || !user.profile_active}
                                             onClick={() =>
                                                 void resendSetupEmail(
                                                     user,
@@ -1024,7 +1076,7 @@ export function UserManagement({
                                             }
                                             className="rounded-xl border border-slate-700 px-4 py-2 text-sm font-bold text-white transition hover:border-lime-500 hover:text-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
                                         >
-                                            Reset Password
+                                            {user.invited_at && !user.last_sent_at ? 'Send setup email' : 'Reset Password'}
                                         </button>
 
                                         {!isSuperAdmin && (

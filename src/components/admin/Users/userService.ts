@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from '@supabase/supabase-js'
 import { supabase } from '../../../lib/supabaseClient'
 
 import type {
@@ -235,10 +236,11 @@ export const userService = {
                             .trim()
                             .toLowerCase(),
 
-                    role:
-                    values.role,
-                    competitionId: values.competitionId,
-                    competitionTeamId: values.competitionTeamId,
+                    ...(action === 'invite' && {
+                        role: values.role,
+                        competitionId: values.competitionId,
+                        competitionTeamId: values.competitionTeamId,
+                    }),
 
                     redirectUrl:
                     values.redirectUrl,
@@ -247,15 +249,11 @@ export const userService = {
         )
 
         if (error) {
-            console.error(
-                'Failed to invite administrator user:',
-                error,
-            )
-
-            throw new Error(
-                error.message ||
-                'Unable to invite the user.',
-            )
+            if (error instanceof FunctionsHttpError) {
+                const details: { error?: string } | null = await error.context.json().catch(() => null)
+                if (typeof details?.error === 'string') throw new Error(details.error)
+            }
+            throw new Error(error.message || 'Unable to invite the user.')
         }
 
         const response =
