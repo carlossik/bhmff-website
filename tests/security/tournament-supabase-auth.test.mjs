@@ -254,6 +254,7 @@ test('real disposable Auth and database with captured invitation delivery', { ti
                 return [origin, api].includes(requestOrigin) ? route.continue() : route.abort()
             })
             await page.goto(origin + '/admin')
+            await page.getByRole('button', { name: 'Reject', exact: true }).click()
             await page.locator('input[type="email"]').fill(recipient)
             await page.locator('input[type="password"]').fill(password)
             await page.getByRole('button', { name: /^sign in$/i }).click()
