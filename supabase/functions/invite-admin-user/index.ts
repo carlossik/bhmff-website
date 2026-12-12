@@ -769,6 +769,7 @@ Deno.serve(async (request) => {
             const { data: created, error: createError } = await adminClient.auth.admin.createUser({
                 email,
                 user_metadata: { full_name: fullName },
+                app_metadata: { thq_pending_invitation_organisation: organisationId },
             })
             if (createError) throw createError
             userId = created.user.id

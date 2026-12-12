@@ -109,6 +109,7 @@ test('provider failure leaves preparation in place and resend uses the persisted
         'find_portal_invitee', 'createUser', 'prepare_portal_invitation', 'generateLink', 'mail',
     ])
 
+    assert.equal(first.calls.find(call => call.method === 'createUser').args.app_metadata.thq_pending_invitation_organisation, 'org')
     const retry = fixture({ recipient: 'new-user' })
     assert.equal((await retry.send({ action: 'resend_setup', role: 'super_admin' })).status, 200)
     assert.equal(retry.calls.find(call => call.method === 'prepare_portal_invitation').args.p_role, null)

@@ -117,7 +117,35 @@ jobs:
       - name: Check release RLS and concurrent writes
         run: python3 scripts/ci/run_security_database.py
       - name: Check Supabase Auth and invitation flow
+        if: matrix.emergency-policy != 'present'
         run: node --test tests/security/tournament-supabase-auth.test.mjs
+      - name: Install browser for disposable acceptance
+        if: matrix.emergency-policy == 'present'
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Check Auth, browser and real Edge worker in the disposable stack
+        if: matrix.emergency-policy == 'present'
+        run: |
+          set -euo pipefail
+          umask 077
+          status="$(npx --no-install supabase status -o json)"
+          test "$(jq -er .API_URL <<<"$status")" = 'http://127.0.0.1:54321'
+          export VITE_SUPABASE_URL='http://127.0.0.1:54321'
+          export VITE_SUPABASE_ANON_KEY="$(jq -er '.ANON_KEY // .PUBLISHABLE_KEY' <<<"$status")"
+          unset status
+          npm run build
+          printf '%s\n' 'TOURNAMENTHQ_APP_URL=https://portal.example.invalid' > "$RUNNER_TEMP/thq-edge.env"
+          npx --no-install supabase functions serve invite-admin-user --env-file "$RUNNER_TEMP/thq-edge.env" > "$RUNNER_TEMP/thq-edge.log" 2>&1 &
+          edge_pid=$!
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/thq-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$edge_pid" "$preview_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..60}; do
+            if curl --silent --fail --max-time 2 'http://127.0.0.1:4173/admin' >/dev/null &&
+               test "$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
+                 -X OPTIONS 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 200; then break; fi
+            sleep 1
+          done
+          THQ_DISPOSABLE_ACCEPTANCE=1 node --test tests/security/tournament-supabase-auth.test.mjs
       - name: Stop local services
         if: always()
         run: npx --no-install supabase stop --no-backup || true

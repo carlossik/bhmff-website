@@ -18,7 +18,7 @@ CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
  SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
 $$;
-CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);
+CREATE TABLE auth.users(id uuid PRIMARY KEY,email text,raw_app_meta_data jsonb DEFAULT '{}');
 CREATE TYPE public.organisation_type AS ENUM ('club','competition_organiser');
 CREATE TABLE organisations(id uuid PRIMARY KEY, status text DEFAULT 'active', organisation_type organisation_type, public_site_enabled boolean DEFAULT true, updated_at timestamptz);
 CREATE TABLE organisation_memberships(organisation_id uuid, user_id uuid, role text, active boolean DEFAULT true, PRIMARY KEY(organisation_id,user_id));
@@ -57,7 +57,7 @@ INSERT INTO clubs VALUES ('${club}','${org}','Synthetic participant'), ('${clubO
 INSERT INTO competitions VALUES ('${id(30)}','${org}',true,'ACTIVE'), ('${id(31)}','${org}',false,'ACTIVE');
 INSERT INTO teams VALUES ('${id(32)}','${org}',true), ('${id(33)}','${org}',false);
 INSERT INTO players VALUES ('${player}','${org}','synthetic note','2011-01-01','synthetic registration','synthetic phone');
-INSERT INTO auth.users VALUES ('${owner}','owner@example.test'), ('${delegate}','delegate@example.test'),
+INSERT INTO auth.users(id,email) VALUES ('${owner}','owner@example.test'), ('${delegate}','delegate@example.test'),
  ('${stranger}','stranger@example.test'), ('${manager}','manager@example.test'), ('${official}','official@example.test');
 INSERT INTO profiles (id) SELECT id FROM auth.users;
 INSERT INTO organisation_memberships VALUES ('${org}','${owner}','super_admin',true), ('${clubOrg}','${owner}','super_admin',true),
@@ -139,7 +139,28 @@ test('invitation preparation is service-only, atomic and uses the persisted role
     await assert.rejects(call(owner, clubOrg, 'delegated_admin'), /competition organiser/)
     await assert.rejects(call(owner, org, 'match_official', false, stranger), /Select a team/)
     assert.equal(await count('organisation_memberships', `WHERE organisation_id = '${org}' AND user_id = '${stranger}'`), 0)
+    await reset()
+    await db.query('UPDATE public.profiles SET active=false WHERE id IN ($1,$2)', [delegate, stranger])
+    await as('service_role')
+    await assert.rejects(call(owner, org, 'content_editor', false, stranger), /active recipient profile/)
+    await reset()
+    await db.query("UPDATE auth.users SET raw_app_meta_data = jsonb_build_object('thq_pending_invitation_organisation', $2::text) WHERE id=$1", [delegate, clubOrg])
+    await as('service_role')
+    await assert.rejects(call(owner, org, 'delegated_admin'), /active recipient profile/)
+    await reset()
+    await db.query("UPDATE auth.users SET raw_app_meta_data = jsonb_build_object('thq_pending_invitation_organisation', $2::text) WHERE id=$1", [delegate, org])
+    await as('service_role')
+    await assert.rejects(call(owner, org, 'match_official'), /Select a team/)
+    await reset()
+    assert.equal((await db.query('SELECT active FROM public.profiles WHERE id=$1', [delegate])).rows[0].active, false)
+    assert.equal((await db.query('SELECT raw_app_meta_data FROM auth.users WHERE id=$1', [delegate])).rows[0].raw_app_meta_data.thq_pending_invitation_organisation, org)
+    await as('service_role')
     await call(owner, org, 'delegated_admin')
+    await reset()
+    assert.equal((await db.query('SELECT active FROM public.profiles WHERE id=$1', [delegate])).rows[0].active, true)
+    assert.deepEqual((await db.query('SELECT raw_app_meta_data FROM auth.users WHERE id=$1', [delegate])).rows[0].raw_app_meta_data, {})
+    await db.query('UPDATE public.profiles SET active=true WHERE id=$1', [stranger])
+    await as('service_role')
     assert.equal((await db.query('SELECT send_count FROM portal_invitations')).rows[0].send_count, 0)
     await assert.rejects(call(owner, org, 'super_admin'), /duplicate key/)
     const retry = await call(owner, org, 'super_admin', true)

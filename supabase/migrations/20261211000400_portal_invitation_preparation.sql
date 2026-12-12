@@ -16,6 +16,8 @@ CREATE FUNCTION public.prepare_portal_invitation(
 DECLARE
   v_type public.organisation_type;
   v_role text;
+  v_pending_organisation text;
+  v_email text;
 BEGIN
   SELECT o.organisation_type INTO v_type
     FROM public.organisations o
@@ -44,9 +46,21 @@ BEGIN
   END IF;
   IF p_resend THEN RETURN v_role; END IF;
 
+  -- Auth can create an inactive profile before this RPC runs. Only activate
+  -- a new account marked by this organisation's service-side invitation.
+  SELECT u.raw_app_meta_data->>'thq_pending_invitation_organisation', u.email
+    INTO v_pending_organisation, v_email
+    FROM auth.users u WHERE u.id = p_user FOR UPDATE;
   INSERT INTO public.profiles (id, full_name, email, active, updated_at)
     SELECT u.id, p_name, u.email, true, now() FROM auth.users u WHERE u.id = p_user
     ON CONFLICT (id) DO NOTHING;
+  IF v_pending_organisation = p_organisation::text AND NOT EXISTS (
+    SELECT 1 FROM public.organisation_memberships WHERE user_id = p_user
+  ) THEN
+    UPDATE public.profiles SET active = true, email = v_email, updated_at = now()
+      WHERE id = p_user AND NOT active;
+  END IF;
+
   PERFORM 1 FROM public.profiles WHERE id = p_user AND active FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'An active recipient profile is required' USING ERRCODE = '42501';
@@ -67,6 +81,11 @@ BEGIN
 
   INSERT INTO public.portal_invitations (organisation_id, user_id, send_count, last_sent_at)
     VALUES (p_organisation, p_user, 0, NULL);
+  IF v_pending_organisation = p_organisation::text THEN
+    UPDATE auth.users
+       SET raw_app_meta_data = raw_app_meta_data - 'thq_pending_invitation_organisation'
+     WHERE id = p_user;
+  END IF;
   RETURN v_role;
 END;
 $$;
