@@ -146,7 +146,7 @@ test('disposable platform communications with real Auth, database and captured e
             const url = new URL(request.url())
             if (url.origin === api && url.pathname === path) {
                 const response = await handler(new Request(request.url(), {
-                    method: request.method(), headers: request.headers(), body: request.postData() ?? undefined,
+                    method: request.method(), headers: await request.allHeaders(), body: request.postData() ?? undefined,
                 }))
                 return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() })
             }
@@ -164,7 +164,7 @@ test('disposable platform communications with real Auth, database and captured e
         await page.getByLabel('Subject', { exact: true }).fill('Synthetic GDPR pack')
         await page.getByLabel('CC', { exact: true }).fill('copy@example.invalid')
         await page.getByLabel('Message', { exact: true }).fill('Synthetic onboarding')
-        await page.locator('input[type=file]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
+        await page.locator('input[name=documents]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
         await page.getByRole('button', { name: 'Save draft' }).click()
         await page.getByText('Documents GDPR.pdf').waitFor()
         const snapshot = await (await call(operator.token, 'history', { contact_id: id })).json()
