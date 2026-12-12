@@ -71,6 +71,7 @@ import { AdminHeader } from './admin/AdminHeader'
 import { CompetitionTeamsManager } from './admin/CompetitionTeams/CompetitionTeamsManager'
 import { CompetitionRulesManager } from './admin/CompetitionRules/CompetitionRulesManager'
 import { CompetitionRulesGate } from './admin/CompetitionRules/CompetitionRulesGate'
+import { CustomerCommunications } from './admin/PlatformOperations/CustomerCommunications'
 import { PlatformOperationsDashboard } from './admin/PlatformOperations/PlatformOperationsDashboard'
 import { ClubFinanceDashboard } from './admin/ClubFinance/ClubFinanceDashboard'
 import { CommunicationsManager } from './admin/Communications/CommunicationsManager'
@@ -294,6 +295,10 @@ const navigationSections: readonly NavigationSection[] = [
             {
                 module: 'Platform Operations',
                 icon: Activity,
+            },
+            {
+                module: 'Customer Communications',
+                icon: Mail,
             },
         ],
     },
@@ -2481,6 +2486,8 @@ function OperationalAdminPortal({
                     <EnquiriesManager />
                 )
 
+            case 'Customer Communications':
+                return <CustomerCommunications />
             case 'Platform Operations':
                 return (
                     <><BexleyPilotManager /><PlatformOperationsDashboard /></>
