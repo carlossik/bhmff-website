@@ -5,11 +5,15 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { createClient } from '@supabase/supabase-js'
 import ts from 'typescript'
+import { assertInvitationStatus, safeInvitationDiagnostic } from './invitation-diagnostics.mjs'
 
 const api = 'http://127.0.0.1:54321'
 const owner = 'release-auth-owner@example.invalid'
 const recipient = 'release-invited@example.invalid'
 const organisation = 'f2000000-0000-4000-8000-000000000010'
+const portal = 'https://portal.example.invalid'
+const club = 'f2000000-0000-4000-8000-000000000020'
+const otherOrganisation = 'f2000000-0000-4000-8000-000000000011'
 const password = 'CI-only-passphrase-2026!'
 
 test('real disposable Auth and database with captured invitation delivery', { timeout: 60_000 }, async () => {
@@ -38,15 +42,28 @@ test('real disposable Auth and database with captured invitation delivery', { ti
     assert.ifError(provision.error)
     const ownerId = provision.data.user.id
     assert.match(ownerId, /^[a-f0-9-]{36}$/)
-    execFileSync('docker', ['exec', '-i', 'supabase_db_bhmff-phase1-react', 'psql', '-Xq',
-        '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
-        input: `
+    const sql = input => execFileSync('docker', ['exec', '-i', 'supabase_db_bhmff-phase1-react', 'psql', '-Xq',
+        '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-At'], { input, encoding: 'utf8' }).trim()
+    const selection = 'id, name, status, organisation_type, delegated_admin_title'
+    const readOrganisation = () => admin.from('organisations').select(selection).eq('id', organisation).single()
+    const baselineRead = await readOrganisation()
+    if (baselineRead.error) {
+        const diagnostic = safeInvitationDiagnostic(baselineRead.error)
+        console.info('Invitation baseline before CI ACL fixture:', JSON.stringify(diagnostic))
+        assert.equal(diagnostic.code, '42501', 'Unexpected failure reading the synthetic organisation')
+    } else {
+        console.info('Invitation baseline before CI ACL fixture: service_role organisation read already allowed')
+    }
+    sql(await readFile(new URL('./tournament_invitation_acl.sql', import.meta.url), 'utf8'))
+    const organisationRead = await readOrganisation()
+    assert.ok(!organisationRead.error, JSON.stringify(safeInvitationDiagnostic(organisationRead.error)))
+    assert.equal(organisationRead.data.organisation_type, 'competition_organiser')
+    sql(`
           INSERT INTO public.profiles (id, email, active, role)
           VALUES ('${ownerId}','${owner}',true,'match_official')
           ON CONFLICT (id) DO UPDATE SET email=EXCLUDED.email, active=true;
           INSERT INTO public.organisation_memberships (organisation_id,user_id,active,role)
-          VALUES ('${organisation}','${ownerId}',true,'super_admin');`,
-    })
+          VALUES ('${organisation}','${ownerId}',true,'super_admin');`)
     const signIn = await browser.auth.signInWithPassword({ email: owner, password })
     assert.ifError(signIn.error)
     assert.equal(signIn.data.user.id, ownerId)
@@ -57,11 +74,12 @@ test('real disposable Auth and database with captured invitation delivery', { ti
     let handler
     let failDelivery = true
     const deliveries = []
+    const diagnostics = []
     const env = {
         SUPABASE_URL: api,
         SUPABASE_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
         SUPABASE_ANON_KEY: anonKey,
-        TOURNAMENTHQ_APP_URL: 'https://portal.example.invalid',
+        TOURNAMENTHQ_APP_URL: portal,
         RESEND_API_KEY: 'fake-ci-provider-key',
         THQ_EMAIL_FROM: 'setup@example.invalid',
     }
@@ -72,12 +90,30 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             return { createClient: connect }
         },
         Response, URL, URLSearchParams,
-        console: { error() {} },
+        console: { error(label, error) {
+            const phase = {
+                'User invitation action failed:': 'preparation',
+                'Setup email delivery failed:': 'delivery',
+                'Setup email tracking failed:': 'tracking',
+            }[label] ?? 'unknown'
+            diagnostics.push({ phase, ...safeInvitationDiagnostic(error) })
+        } },
         Deno: { env: { get: name => env[name] }, serve: fn => { handler = fn } },
         async fetch(url, options) {
             assert.equal(new URL(url).origin, 'https://api.resend.com')
             const mail = JSON.parse(options.body)
             assert.deepEqual(mail.to, [recipient])
+            if (deliveries.length === 0) {
+                assert.equal(sql(`
+                    SELECT count(*)
+                    FROM auth.users u
+                    JOIN public.organisation_memberships m ON m.user_id = u.id
+                    JOIN public.portal_invitations i ON i.organisation_id = m.organisation_id AND i.user_id = m.user_id
+                    WHERE u.email = '${recipient}' AND m.organisation_id = '${organisation}'
+                      AND m.role = 'delegated_admin' AND m.active
+                      AND i.send_count = 0 AND i.last_sent_at IS NULL;
+                `), '1', 'Invitation must be pending before delivery')
+            }
             deliveries.push(mail)
             return new Response('', { status: failDelivery ? 503 : 200 })
         },
@@ -89,32 +125,62 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             body: JSON.stringify({ action, role, email: recipient, organisationId: organisation, fullName: 'CI Invitee' }),
         }))
     }
-    const failed = await invite('invite', 'delegated_admin')
-    assert.equal(failed.status, 502)
+    const { userId } = await assertInvitationStatus(await invite('invite', 'delegated_admin'), 502, diagnostics)
+    assert.ok(typeof userId === 'string' && /^[a-f0-9-]{36}$/.test(userId), 'Invitation response did not contain a user UUID')
+    assert.equal(deliveries.length, 1, JSON.stringify(diagnostics))
+    const savedInvitation = () => JSON.parse(sql(`
+        SELECT json_build_object(
+            'membershipCount', count(*),
+            'role', min(m.role),
+            'sendCount', min(i.send_count),
+            'sent', bool_or(i.last_sent_at IS NOT NULL)
+        )
+        FROM public.organisation_memberships m
+        LEFT JOIN public.portal_invitations i USING (organisation_id, user_id)
+        WHERE m.organisation_id = '${organisation}' AND m.user_id = '${userId}' AND m.active;
+    `))
+    const pending = { membershipCount: 1, role: 'delegated_admin', sendCount: 0, sent: false }
+    assert.deepEqual(savedInvitation(), pending)
+    await assertInvitationStatus(await invite('invite', 'super_admin'), 409, diagnostics)
     assert.equal(deliveries.length, 1)
-    const { userId } = await failed.json()
-    assert.ok(userId)
-    assert.equal((await invite('invite', 'super_admin')).status, 409)
-    assert.equal(deliveries.length, 1)
+    assert.deepEqual(savedInvitation(), pending)
+
     failDelivery = false
-    assert.equal((await invite('resend_setup', 'super_admin')).status, 200)
+    await assertInvitationStatus(await invite('resend_setup', 'super_admin'), 200, diagnostics)
     assert.equal(deliveries.length, 2)
-    assert.match(deliveries[1].text, /Role: Delegated Administrator/)
+    assert.ok(deliveries[1].text.includes('Role: Delegated Administrator'), 'Resend did not use the saved role')
+    assert.deepEqual(savedInvitation(), { ...pending, sendCount: 1, sent: true })
 
     const link = deliveries[1].text.split('\n').find(line => line.startsWith('Set your password: '))
     assert.ok(link, 'Captured recovery link missing')
-    const verifyLink = new URL(link.slice('Set your password: '.length))
-    assert.equal(verifyLink.origin, api)
+    const verifyLink = URL.parse(link.slice('Set your password: '.length))
+    assert.ok(verifyLink?.origin === api, 'Recovery link did not point to disposable Auth')
+    const target = URL.parse(verifyLink.searchParams.get('redirect_to') ?? '')
+    assert.ok(target?.origin === portal && target.pathname === '/admin/set-password', 'Recovery redirect was not accepted by Auth')
+    assert.equal(target.searchParams.get('organisationId'), organisation)
+    const recoveryToken = verifyLink.searchParams.get('token')
+    assert.ok(recoveryToken, 'Recovery token missing')
     const invitee = connect(api, anonKey)
-    const verified = await invitee.auth.verifyOtp({ token_hash: verifyLink.searchParams.get('token'), type: 'recovery' })
-    assert.ifError(verified.error)
+    const verified = await invitee.auth.verifyOtp({ token_hash: recoveryToken, type: 'recovery' })
+    assert.ok(!verified.error, JSON.stringify(safeInvitationDiagnostic(verified.error)))
     assert.equal(verified.data.user.id, userId)
     const changed = await invitee.auth.updateUser({ password })
-    assert.ifError(changed.error)
-    const signedIn = await invitee.auth.signInWithPassword({ email: recipient, password })
-    assert.ifError(signedIn.error)
+    assert.ok(!changed.error, JSON.stringify(safeInvitationDiagnostic(changed.error)))
+    const recipientSession = connect(api, anonKey)
+    const signedIn = await recipientSession.auth.signInWithPassword({ email: recipient, password })
+    assert.ok(!signedIn.error, JSON.stringify(safeInvitationDiagnostic(signedIn.error)))
     assert.equal(signedIn.data.user.id, userId)
-    const ownAssignments = await invitee.rpc('list_my_delegated_assignments', { p_organisation: organisation })
+    const empty = await recipientSession.rpc('list_my_delegated_assignments', { p_organisation: organisation })
+    assert.ifError(empty.error)
+    assert.deepEqual(empty.data, [])
+    const assignment = await browser.rpc('set_participant_representative_assignment', {
+        p_organisation: organisation, p_user: userId, p_club: club, p_assigned: true,
+    })
+    assert.ifError(assignment.error)
+    const ownAssignments = await recipientSession.rpc('list_my_delegated_assignments', { p_organisation: organisation })
     assert.ifError(ownAssignments.error)
-    assert.deepEqual(ownAssignments.data, [])
+    assert.deepEqual(ownAssignments.data, [{ club_id: club, participant_name: 'Assigned participant' }])
+    const otherAssignments = await recipientSession.rpc('list_my_delegated_assignments', { p_organisation: otherOrganisation })
+    assert.ifError(otherAssignments.error)
+    assert.deepEqual(otherAssignments.data, [])
 })

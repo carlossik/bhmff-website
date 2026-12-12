@@ -83,6 +83,10 @@ jobs:
         run: python3 scripts/ci/verify_migration_dependencies.py
       - name: Prepare atomic CI release migration
         run: python3 scripts/ci/bundle_security_release.py
+      - name: Configure disposable Auth redirect
+        run: |
+          sed -i 's|^site_url = .*|site_url = "https://portal.example.invalid"|' supabase/config.toml
+          grep -Fx 'site_url = "https://portal.example.invalid"' supabase/config.toml
       - name: Start local Supabase (Docker)
         run: npx --no-install supabase start
       - name: Apply migrations to local database only
