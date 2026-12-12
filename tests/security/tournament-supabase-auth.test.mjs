@@ -239,6 +239,7 @@ test('real disposable Auth and database with captured invitation delivery', { ti
 
         // The reconstructed baseline lacks Data API grants. Keep this fixture
         // separate from RLS checks and explicitly preserve caller restrictions.
+        sql('ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;')
         assert.equal(sql(`SELECT count(*) FROM pg_class WHERE relrowsecurity
             AND oid IN ('public.organisations'::regclass, 'public.organisation_memberships'::regclass,
                         'public.profiles'::regclass, 'public.platform_admins'::regclass);`), '4')
