@@ -32,6 +32,7 @@ jobs:
       - name: Existing public and admin source tests
         run: |
           node --test \
+            tests/quality/bhmff-semi-final-publication.test.cjs \
             tests/public/goals-regression.test.cjs \
             tests/public/articles-countdown-standings.test.cjs \
             tests/public/media-publishing.test.cjs \
