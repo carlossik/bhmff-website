@@ -16,7 +16,7 @@ const club = 'f2000000-0000-4000-8000-000000000020'
 const otherOrganisation = 'f2000000-0000-4000-8000-000000000011'
 const password = 'CI-only-passphrase-2026!'
 
-test('real disposable Auth and database with captured invitation delivery', { timeout: 60_000 }, async () => {
+test('real disposable Auth and database with captured invitation delivery', { timeout: 120_000 }, async () => {
     assert.equal(process.env.GITHUB_ACTIONS, 'true')
     assert.equal(process.env.RUNNER_OS, 'Linux')
     const status = JSON.parse(execFileSync('npx', ['--no-install', 'supabase', 'status', '-o', 'json'],
@@ -64,6 +64,20 @@ test('real disposable Auth and database with captured invitation delivery', { ti
           ON CONFLICT (id) DO UPDATE SET email=EXCLUDED.email, active=true;
           INSERT INTO public.organisation_memberships (organisation_id,user_id,active,role)
           VALUES ('${organisation}','${ownerId}',true,'super_admin');`)
+    // The deployed Auth trigger creates an inactive profile before the invitation RPC.
+    sql(`
+        CREATE FUNCTION public.ci_create_inactive_auth_profile() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+        BEGIN
+            INSERT INTO public.profiles(id, full_name, role, active)
+            VALUES (NEW.id, coalesce(NEW.raw_user_meta_data->>'full_name', NEW.email), 'match_official', false)
+            ON CONFLICT (id) DO NOTHING;
+            RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER ci_create_inactive_auth_profile AFTER INSERT ON auth.users
+        FOR EACH ROW EXECUTE FUNCTION public.ci_create_inactive_auth_profile();
+    `)
     const signIn = await browser.auth.signInWithPassword({ email: owner, password })
     assert.ifError(signIn.error)
     assert.equal(signIn.data.user.id, ownerId)
@@ -183,4 +197,73 @@ test('real disposable Auth and database with captured invitation delivery', { ti
     const otherAssignments = await recipientSession.rpc('list_my_delegated_assignments', { p_organisation: otherOrganisation })
     assert.ifError(otherAssignments.error)
     assert.deepEqual(otherAssignments.data, [])
+    if (process.env.THQ_DISPOSABLE_ACCEPTANCE === '1') {
+        const freshEmail = 'release-worker-invited@example.invalid'
+        const endpoint = api + '/functions/v1/invite-admin-user'
+        const request = sessionToken => fetch(endpoint, {
+            method: 'POST',
+            redirect: 'error',
+            headers: {
+                apikey: anonKey,
+                'Content-Type': 'application/json',
+                ...(sessionToken && { Authorization: 'Bearer ' + sessionToken }),
+            },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({
+                organisationId: organisation, role: 'delegated_admin',
+                email: freshEmail, fullName: 'Worker invitee',
+            }),
+        })
+        await assertInvitationStatus(await request(), 401, [])
+        await assertInvitationStatus(await request(signedIn.data.session.access_token), 403, [])
+        assert.equal(sql(`SELECT count(*) FROM auth.users WHERE email = '${freshEmail}';`), '0')
+        await assertInvitationStatus(await request(token), 200, [])
+        assert.equal(sql(`
+            SELECT count(*) FROM auth.users u JOIN public.profiles p ON p.id = u.id
+            JOIN public.organisation_memberships m ON m.user_id = u.id
+            JOIN public.portal_invitations i ON i.user_id = u.id AND i.organisation_id = m.organisation_id
+            WHERE u.email = '${freshEmail}' AND p.active AND m.active AND m.role = 'delegated_admin'
+              AND m.organisation_id = '${organisation}' AND i.send_count = 1;
+        `), '1', 'Worker must persist one active membership and one recorded delivery')
+        let captured = false
+        for (let attempt = 0; attempt < 20 && !captured; attempt++) {
+            const inbox = await fetch('http://127.0.0.1:54324/api/v1/messages', {
+                redirect: 'error', signal: AbortSignal.timeout(5000),
+            })
+            assert.ok(inbox.ok, 'Disposable Mailpit inbox unavailable')
+            captured = (await inbox.json()).messages.some(message =>
+                message.To?.some(address => address.Address === freshEmail))
+            if (!captured) await new Promise(resolve => setTimeout(resolve, 500))
+        }
+        assert.ok(captured, 'Real worker setup mail was not captured by disposable Mailpit')
+
+        // The reconstructed baseline lacks Data API grants. Keep this fixture
+        // separate from RLS checks and explicitly preserve caller restrictions.
+        sql('ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;')
+        assert.equal(sql(`SELECT count(*) FROM pg_class WHERE relrowsecurity
+            AND oid IN ('public.organisations'::regclass, 'public.organisation_memberships'::regclass,
+                        'public.profiles'::regclass, 'public.platform_admins'::regclass);`), '4')
+        sql('GRANT SELECT ON public.organisations, public.organisation_memberships, public.profiles, public.platform_admins TO authenticated;')
+        const { chromium } = await import('playwright')
+        const instance = await chromium.launch()
+        try {
+            const page = await instance.newPage()
+            const origin = 'http://127.0.0.1:4173'
+            await page.route('**/*', route => {
+                const requestOrigin = new URL(route.request().url()).origin
+                return [origin, api].includes(requestOrigin) ? route.continue() : route.abort()
+            })
+            await page.goto(origin + '/admin')
+            await page.getByRole('button', { name: 'Reject', exact: true }).click()
+            await page.locator('input[type="email"]').fill(recipient)
+            await page.locator('input[type="password"]').fill(password)
+            await page.getByRole('button', { name: /^sign in$/i }).click()
+            await page.getByRole('heading', { name: 'My assignments' }).waitFor()
+            await page.getByText('Assigned participant', { exact: true }).waitFor()
+            assert.equal(await page.getByRole('heading', { name: 'My assignments' }).count(), 1)
+        } finally {
+            await instance.close()
+        }
+    }
+
 })
