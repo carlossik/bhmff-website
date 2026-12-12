@@ -26,7 +26,9 @@ export function AdminHeader({
                 ? currentOrganisation.organisation_type === 'club'
                     ? 'Club Administrator'
                     : 'Organisation Administrator'
-                : formatAdminRole(profile.role)
+                : profile.role === 'delegated_admin'
+                    ? currentOrganisation.delegated_admin_title?.trim() || formatAdminRole(profile.role)
+                    : formatAdminRole(profile.role)
 
     return (
         <header className="adminHeader">
@@ -129,7 +131,7 @@ export function AdminHeader({
                     </div>
                 )}
 
-                {currentOrganisation.organisation_type !== 'club' && (
+                {currentOrganisation.organisation_type !== 'club' && profile.role !== 'delegated_admin' && (
                     <CompetitionSelector />
                 )}
 

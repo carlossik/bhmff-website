@@ -37,6 +37,8 @@ def normalize(directory: Path) -> list[tuple[str, str]]:
     # A date-only migration is assigned its original position within its day,
     # preceding any original timestamped (14-digit) migration from that day.
     reserved = {version for _, version, _ in parsed if len(version) == 14}
+    if len(reserved) != sum(len(version) == 14 for _, version, _ in parsed):
+        raise ValueError("Duplicate timestamped migration versions")
     mapping: list[tuple[Path, Path]] = []
     used = set(reserved)
     day_counters: dict[str, int] = {}
@@ -87,8 +89,8 @@ def normalize(directory: Path) -> list[tuple[str, str]]:
 
 
 def main() -> int:
-    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_REF_NAME") != "staging":
-        print("This migration normalizer only runs in GitHub Actions on staging", file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_OS") != "Linux":
+        print("This migration normalizer only runs on a Linux GitHub Actions runner", file=sys.stderr)
         return 2
     directory = Path("supabase/migrations")
     if not directory.is_dir():

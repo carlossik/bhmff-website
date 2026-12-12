@@ -616,7 +616,53 @@ function getSubscriptionSummary(
     return 'Your Starter subscription is active with the TournamentHQ Starter feature set and account limits.'
 }
 
-export function AdminPortal({
+export function AdminPortal(props: AdminPortalProps) {
+    const { currentMembership, currentOrganisation, currentRole } = useOrganisation()
+    if (currentRole === 'delegated_admin') {
+        if (!currentMembership || currentOrganisation?.organisation_type !== 'competition_organiser') {
+            return <p>Access denied for the selected organisation.</p>
+        }
+        const profile = { ...props.profile, role: currentRole, currentMembership, currentOrganisation }
+        return (
+            <section id="admin" className="mx-auto max-w-[1600px] px-4 py-8">
+                <AdminHeader profile={profile} onLogout={props.onLogout} />
+                <DelegatedDashboard key={currentOrganisation.id} organisationId={currentOrganisation.id} />
+            </section>
+        )
+    }
+    return <OperationalAdminPortal {...props} />
+}
+
+function DelegatedDashboard({ organisationId }: { organisationId: string }) {
+    const [assignments, setAssignments] = useState<{ club_id: string; participant_name: string }[]>()
+    const [failed, setFailed] = useState(false)
+
+    useEffect(() => {
+        let cancelled = false
+        async function loadAssignments() {
+            const { data, error } = await supabase.rpc('list_my_delegated_assignments', {
+                p_organisation: organisationId,
+            })
+            if (cancelled) return
+            if (error) setFailed(true)
+            else setAssignments(data ?? [])
+        }
+        void loadAssignments()
+        return () => { cancelled = true }
+    }, [organisationId])
+
+    return (
+        <section className="adminWorkspaceHeader">
+            <h2>My assignments</h2>
+            {failed ? <p role="alert">Could not load your assignments.</p>
+                : !assignments ? <p role="status">Loading assignments…</p>
+                : assignments.length === 0 ? <p>You have no active assignments.</p>
+                : <ul>{assignments.map(row => <li key={row.club_id}>{row.participant_name}</li>)}</ul>}
+        </section>
+    )
+}
+
+function OperationalAdminPortal({
                                 profile,
                                 onLogout,
                             }: AdminPortalProps) {

@@ -23,11 +23,17 @@ test('home page only maps published results through fixtures scoped to this comp
 test('Super Sunday published results are not limited to pre-semi-final kickoff', () => {
   assert.doesNotMatch(spotlight, /Date\.parse\(r\.kickoffTime\)\s*<=\s*FIRST_SEMI/)
   assert.match(spotlight, /const recent = useMemo\(\(\) => \[\.\.\.results\]/)
-  assert.match(spotlight, /resultsByFixtureId\.get\(f\.id\)/)
+  assert.match(spotlight, /resultsByFixtureId\.get\(fixture\.id\)/)
 })
 
 test('Super Sunday fixture cards display an entered and published score', () => {
-  assert.match(spotlight, /publishedScore\.homeScore/)
-  assert.match(spotlight, /publishedScore\.awayScore/)
-  assert.match(spotlight, /publishedScore \? 'FULL TIME' : 'VS'/)
+  assert.match(spotlight, /result\.homeScore/)
+  assert.match(spotlight, /result\.awayScore/)
+  assert.match(spotlight, /result \? 'FULL TIME \u2022 SEMI-FINAL' : 'SEMI-FINAL'/)
+})
+
+test('spotlight preserves the Final Day transition and verified champions display', () => {
+  assert.match(spotlight, /getBhmffSpotlightMode\(now, publishedSemiCount\)/)
+  assert.match(spotlight, /NAIJA BEST \u2014 2026 CHAMPIONS!/)
+  assert.match(spotlight, /Naija Best win 5\u20134 on penalties/)
 })

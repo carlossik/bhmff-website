@@ -9,6 +9,7 @@ const corsHeaders = {
 type AdminRole =
     | 'content_editor'
     | 'match_official'
+    | 'delegated_admin'
     | 'competition_manager'
     | 'super_admin'
 
@@ -25,17 +26,10 @@ type InviteRequest = {
     organisationId: string
     fullName: string
     email: string
-    role: AdminRole
+    role?: AdminRole
     competitionId?: string
     competitionTeamId?: string
     redirectUrl?: string
-}
-
-type ProfileRow = {
-    id: string
-    full_name: string | null
-    email: string | null
-    active: boolean
 }
 
 type OrganisationRow = {
@@ -43,6 +37,7 @@ type OrganisationRow = {
     name: string
     status: string
     organisation_type: OrganisationType
+    delegated_admin_title: string | null
 }
 
 type CommunicationSettingsRow = {
@@ -65,6 +60,7 @@ type BrandedEmailInput = {
     organisationName: string
     organisationType: OrganisationType
     role: AdminRole
+    delegatedAdminTitle: string
     actionLink: string
     actionKind: 'invite' | 'password_setup'
 }
@@ -94,6 +90,7 @@ function isValidRole(
     return [
         'content_editor',
         'match_official',
+        'delegated_admin',
         'competition_manager',
         'super_admin',
     ].includes(value)
@@ -162,7 +159,9 @@ function brandedFromAddress(
 function roleLabel(
     role: AdminRole,
     organisationType: OrganisationType,
+    delegatedAdminTitle: string,
 ): string {
+    if (role === 'delegated_admin') return delegatedAdminTitle
     if (organisationType === 'club') {
         switch (role) {
             case 'super_admin':
@@ -215,6 +214,7 @@ function buildInviteHtml(
         roleLabel(
             input.role,
             input.organisationType,
+            input.delegatedAdminTitle,
         ),
     )
     const workspace = htmlEscape(
@@ -282,7 +282,7 @@ function buildInviteText(
         `Hi ${input.recipientName},`,
         '',
         `${input.senderName} has invited you to access the ${input.organisationName} ${workspaceLabel(input.organisationType)} on TournamentHQ.`,
-        `Role: ${roleLabel(input.role, input.organisationType)}`,
+        `Role: ${roleLabel(input.role, input.organisationType, input.delegatedAdminTitle)}`,
         '',
         `${actionText}: ${input.actionLink}`,
         '',
@@ -565,28 +565,7 @@ Deno.serve(async (request) => {
                 )
             }
 
-            const isConfiguredApplication =
-                parsedRequestedRedirect.origin ===
-                parsedApplicationUrl.origin
-
-            const isLocalDevelopment =
-                (
-                    parsedRequestedRedirect.hostname ===
-                        'localhost' ||
-                    parsedRequestedRedirect.hostname ===
-                        '127.0.0.1'
-                ) &&
-                (
-                    parsedRequestedRedirect.protocol ===
-                        'http:' ||
-                    parsedRequestedRedirect.protocol ===
-                        'https:'
-                )
-
-            if (
-                !isConfiguredApplication &&
-                !isLocalDevelopment
-            ) {
+            if (parsedRequestedRedirect.origin !== parsedApplicationUrl.origin) {
                 throw new Error(
                     'The invitation redirect URL is not an allowed TournamentHQ origin.',
                 )
@@ -626,7 +605,7 @@ Deno.serve(async (request) => {
             )
         }
 
-        if (!fullName) {
+        if (action === 'invite' && !fullName) {
             throw new Error(
                 'Full name is required.',
             )
@@ -644,8 +623,7 @@ Deno.serve(async (request) => {
         }
 
         if (
-            !role ||
-            !isValidRole(role)
+            action === 'invite' && (!role || !isValidRole(role))
         ) {
             throw new Error(
                 'A valid administrator role is required.',
@@ -657,7 +635,7 @@ Deno.serve(async (request) => {
             error: organisationError,
         } = await adminClient
             .from('organisations')
-            .select('id, name, status, organisation_type')
+            .select('id, name, status, organisation_type, delegated_admin_title')
             .eq('id', organisationId)
             .maybeSingle()
 
@@ -700,19 +678,6 @@ Deno.serve(async (request) => {
                 'Users cannot be invited to an inactive organisation.',
             )
         }
-
-        const brandingIdentity =
-            await loadBrandingIdentity(
-                adminClient,
-                organisationId,
-                organisation.name,
-            )
-
-        const customEmailAvailable =
-            Boolean(
-                resendApiKey &&
-                resendFromEmail,
-            )
 
         const {
             data: inviterProfile,
@@ -784,450 +749,108 @@ Deno.serve(async (request) => {
             )
         }
 
-        const {
-            data: existingProfileData,
-            error: existingProfileError,
-        } = await adminClient
-            .from('profiles')
-            .select(
-                'id, full_name, email, active',
-            )
-            .eq('email', email)
-            .maybeSingle()
-
-        if (existingProfileError) {
-            throw existingProfileError
+        if (action === 'invite' && role === 'delegated_admin'
+            && organisation.organisation_type !== 'competition_organiser') {
+            return jsonResponse({ error: 'Delegated administrators require a competition organiser.' }, 403)
         }
 
-        const existingProfile =
-            existingProfileData as
-                | ProfileRow
-                | null
+        const { data: existingUserId, error: lookupError } = await adminClient.rpc('find_portal_invitee', {
+            p_email: email,
+        })
+        if (lookupError) throw lookupError
 
-        if (
-            action ===
-            'resend_setup'
-        ) {
-            if (!existingProfile) {
-                throw new Error(
-                    'No TournamentHQ account exists for this email address.',
-                )
+        let userId = existingUserId
+        if (!userId) {
+            if (action === 'resend_setup') {
+                return jsonResponse({ error: 'No active invitation recipient was found.' }, 404)
             }
+            // Create the account without sending anything. If preparation fails,
+            // the next attempt can find this account by its Auth email.
+            const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+                email,
+                user_metadata: { full_name: fullName },
+            })
+            if (createError) throw createError
+            userId = created.user.id
+        }
 
-            const {
-                data: existingMembership,
-                error:
-                    existingMembershipError,
-            } = await adminClient
-                .from(
-                    'organisation_memberships',
-                )
-                .select('id')
-                .eq(
-                    'organisation_id',
-                    organisationId,
-                )
-                .eq(
-                    'user_id',
-                    existingProfile.id,
-                )
-                .maybeSingle()
+        const { data: persistedRole, error: preparationError } = await adminClient.rpc('prepare_portal_invitation', {
+            p_actor: authenticatedUserData.user.id,
+            p_organisation: organisationId,
+            p_user: userId,
+            p_name: fullName ?? '',
+            p_role: action === 'invite' ? role : null,
+            p_resend: action === 'resend_setup',
+            p_competition: action === 'invite' && role === 'match_official' ? competitionId ?? null : null,
+            p_team: action === 'invite' && role === 'match_official' ? competitionTeamId ?? null : null,
+        })
+        if (preparationError?.code === '23505') {
+            return jsonResponse({
+                error: 'This user already has organisation access. Use Send setup email to retry delivery.',
+            }, 409)
+        }
+        if (preparationError) throw preparationError
+        if (typeof persistedRole !== 'string' || !isValidRole(persistedRole)) {
+            throw new Error('The recipient membership has an invalid role.')
+        }
+        if (persistedRole === 'delegated_admin' && organisation.organisation_type !== 'competition_organiser') {
+            return jsonResponse({ error: 'Delegated administrators require a competition organiser.' }, 403)
+        }
 
-            if (
-                existingMembershipError
-            ) {
-                throw existingMembershipError
-            }
-
-            if (!existingMembership) {
-                throw new Error(
-                    `This user does not have access to ${organisation.name}.`,
-                )
-            }
-
-            if (
-                customEmailAvailable &&
-                resendApiKey &&
-                resendFromEmail
-            ) {
-                const {
-                    data: recoveryData,
-                    error: recoveryError,
-                } = await adminClient.auth.admin.generateLink({
+        const customEmailAvailable = Boolean(resendApiKey && resendFromEmail)
+        try {
+            if (resendApiKey && resendFromEmail) {
+                const brandingIdentity = await loadBrandingIdentity(adminClient, organisationId, organisation.name)
+                const { data: recovery, error: recoveryError } = await adminClient.auth.admin.generateLink({
                     type: 'recovery',
                     email,
-                    options: {
-                        redirectTo:
-                            redirectUrl,
-                        data: {
-                            full_name:
-                                fullName,
-                            organisation_id:
-                                organisationId,
-                            organisation_name:
-                                organisation.name,
-                            organisation_type:
-                                organisation.organisation_type,
-                            role,
-                        },
-                    },
+                    options: { redirectTo: redirectUrl },
                 })
-
-                if (recoveryError) {
-                    throw recoveryError
-                }
-
-                const linkData =
-                    authLinkData(
-                        recoveryData,
-                    )
-
-                const actionLink =
-                    linkData.properties
-                        ?.action_link
-
-                if (!actionLink) {
-                    throw new Error(
-                        'Supabase did not return a password setup link.',
-                    )
-                }
+                if (recoveryError) throw recoveryError
+                const actionLink = authLinkData(recovery).properties?.action_link
+                if (!actionLink) throw new Error('Supabase did not return a password setup link.')
 
                 await sendBrandedEmail({
                     apiKey: resendApiKey,
                     fromEmail: resendFromEmail,
                     to: email,
-                    recipientName:
-                        fullName,
-                    senderName:
-                        brandingIdentity.senderName,
-                    replyToEmail:
-                        brandingIdentity.replyToEmail,
-                    organisationName:
-                        organisation.name,
-                    organisationType:
-                        organisation.organisation_type,
-                    role,
+                    recipientName: fullName || email,
+                    senderName: brandingIdentity.senderName,
+                    replyToEmail: brandingIdentity.replyToEmail,
+                    organisationName: organisation.name,
+                    organisationType: organisation.organisation_type,
+                    role: persistedRole,
+                    delegatedAdminTitle: organisation.delegated_admin_title?.trim() || 'Delegated Administrator',
                     actionLink,
-                    actionKind:
-                        'password_setup',
+                    actionKind: action === 'invite' ? 'invite' : 'password_setup',
                 })
             } else {
-                const {
-                    error: resetError,
-                } =
-                    await publicClient.auth
-                        .resetPasswordForEmail(
-                            email,
-                            {
-                                redirectTo:
-                                    redirectUrl,
-                            },
-                        )
-
-                if (resetError) {
-                    throw resetError
-                }
+                const { error } = await publicClient.auth.resetPasswordForEmail(email, { redirectTo: redirectUrl })
+                if (error) throw error
             }
-
-            // A reset for an already tracked invitation updates the delivery
-            // history without erasing acceptance or inventing a new invite.
-            const { data: trackedInvite, error: trackedInviteError } = await adminClient
-                .from('portal_invitations').select('send_count')
-                .eq('organisation_id', organisationId).eq('user_id', existingProfile.id)
-                .maybeSingle()
-            if (trackedInviteError) throw trackedInviteError
-            if (trackedInvite) {
-                const { error: resendTrackingError } = await adminClient
-                    .from('portal_invitations')
-                    .update({ last_sent_at: new Date().toISOString(), send_count: trackedInvite.send_count + 1 })
-                    .eq('organisation_id', organisationId).eq('user_id', existingProfile.id)
-                if (resendTrackingError) throw resendTrackingError
-            }
-
-            return jsonResponse(
-                {
-                    success: true,
-                    action,
-                    userId:
-                        existingProfile.id,
-                    email,
-                    organisationId,
-                    brandedEmail:
-                        customEmailAvailable,
-                },
-                200,
-            )
-        }
-
-        let userId: string
-        let existingUser = false
-
-        if (existingProfile) {
-            userId =
-                existingProfile.id
-            existingUser = true
-
-            const {
-                data: duplicateMembership,
-                error:
-                    duplicateMembershipError,
-            } = await adminClient
-                .from(
-                    'organisation_memberships',
-                )
-                .select('id')
-                .eq(
-                    'organisation_id',
-                    organisationId,
-                )
-                .eq(
-                    'user_id',
-                    userId,
-                )
-                .maybeSingle()
-
-            if (
-                duplicateMembershipError
-            ) {
-                throw duplicateMembershipError
-            }
-
-            if (duplicateMembership) {
-                throw new Error(
-                    `This user already has access to ${organisation.name}.`,
-                )
-            }
-
-            const {
-                error: profileUpdateError,
-            } = await adminClient
-                .from('profiles')
-                .update({
-                    full_name:
-                        fullName,
-                    updated_at:
-                        new Date()
-                            .toISOString(),
-                })
-                .eq('id', userId)
-
-            if (profileUpdateError) {
-                throw profileUpdateError
-            }
-        } else if (
-            customEmailAvailable &&
-            resendApiKey &&
-            resendFromEmail
-        ) {
-            const {
-                data: inviteData,
-                error: inviteError,
-            } = await adminClient.auth.admin.generateLink({
-                type: 'invite',
-                email,
-                options: {
-                    redirectTo:
-                        redirectUrl,
-                    data: {
-                        full_name:
-                            fullName,
-                        organisation_id:
-                            organisationId,
-                        organisation_name:
-                            organisation.name,
-                        organisation_type:
-                            organisation.organisation_type,
-                        role,
-                    },
-                },
-            })
-
-            if (inviteError) {
-                throw inviteError
-            }
-
-            const linkData =
-                authLinkData(
-                    inviteData,
-                )
-
-            if (!linkData.user) {
-                throw new Error(
-                    'The invitation was created without a user account.',
-                )
-            }
-
-            const actionLink =
-                linkData.properties
-                    ?.action_link
-
-            if (!actionLink) {
-                throw new Error(
-                    'Supabase did not return an invitation link.',
-                )
-            }
-
-            await sendBrandedEmail({
-                apiKey: resendApiKey,
-                fromEmail: resendFromEmail,
-                to: email,
-                recipientName:
-                    fullName,
-                senderName:
-                    brandingIdentity.senderName,
-                replyToEmail:
-                    brandingIdentity.replyToEmail,
-                organisationName:
-                    organisation.name,
-                organisationType:
-                    organisation.organisation_type,
-                role,
-                actionLink,
-                actionKind: 'invite',
-            })
-
-            userId = linkData.user.id
-
-            const {
-                error: profileError,
-            } = await adminClient
-                .from('profiles')
-                .upsert(
-                    {
-                        id: userId,
-                        full_name:
-                            fullName,
-                        email,
-                        active: true,
-                        updated_at:
-                            new Date()
-                                .toISOString(),
-                    },
-                    {
-                        onConflict: 'id',
-                    },
-                )
-
-            if (profileError) {
-                throw profileError
-            }
-        } else {
-            const {
-                data: inviteData,
-                error: inviteError,
-            } =
-                await adminClient.auth.admin
-                    .inviteUserByEmail(
-                        email,
-                        {
-                            redirectTo:
-                                redirectUrl,
-                            data: {
-                                full_name:
-                                    fullName,
-                                organisation_id:
-                                    organisationId,
-                                organisation_name:
-                                    organisation.name,
-                                organisation_type:
-                                    organisation.organisation_type,
-                                role,
-                            },
-                        },
-                    )
-
-            if (inviteError) {
-                throw inviteError
-            }
-
-            if (!inviteData.user) {
-                throw new Error(
-                    'The invitation was created without a user account.',
-                )
-            }
-
-            userId =
-                inviteData.user.id
-
-            const {
-                error: profileError,
-            } = await adminClient
-                .from('profiles')
-                .upsert(
-                    {
-                        id: userId,
-                        full_name:
-                            fullName,
-                        email,
-                        active: true,
-                        updated_at:
-                            new Date()
-                                .toISOString(),
-                    },
-                    {
-                        onConflict: 'id',
-                    },
-                )
-
-            if (profileError) {
-                throw profileError
-            }
-        }
-
-        const {
-            error: membershipInsertError,
-        } = await adminClient
-            .from(
-                'organisation_memberships',
-            )
-            .insert({
-                organisation_id:
-                    organisationId,
-                user_id:
-                    userId,
-                role,
-                active: true,
-                updated_at:
-                    new Date()
-                        .toISOString(),
-            })
-
-        if (membershipInsertError) {
-            throw membershipInsertError
-        }
-
-        if (action === 'invite' && role === 'match_official' && organisation.organisation_type === 'competition_organiser') {
-            const { error: assignmentError } = await adminClient
-                .from('competition_team_official_assignments')
-                .insert({ organisation_id: organisationId, competition_id: competitionId!,
-                    competition_team_id: competitionTeamId!, user_id: userId })
-            if (assignmentError) {
-                await adminClient.from('organisation_memberships').delete()
-                    .eq('organisation_id', organisationId).eq('user_id', userId)
-                throw assignmentError
-            }
-        }
-
-        const { error: invitationTrackingError } = await adminClient
-            .from('portal_invitations')
-            .insert({ organisation_id: organisationId, user_id: userId })
-        if (invitationTrackingError) throw invitationTrackingError
-
-        return jsonResponse(
-            {
-                success: true,
-                action,
+        } catch (deliveryError) {
+            console.error('Setup email delivery failed:', deliveryError)
+            return jsonResponse({
+                error: 'Organisation access is saved. Reload User Access and use Send setup email to retry delivery.',
                 userId,
-                email,
-                organisationId,
-                organisationName:
-                    organisation.name,
-                existingUser,
-                brandedEmail:
-                    customEmailAvailable,
-            },
-            200,
-        )
+            }, 502)
+        }
+
+        const { error: trackingError } = await adminClient.rpc('record_portal_invitation_delivery', {
+            p_organisation: organisationId,
+            p_user: userId,
+        })
+        if (trackingError) console.error('Setup email tracking failed:', trackingError)
+        return jsonResponse({
+            success: true,
+            action,
+            userId,
+            email,
+            organisationId,
+            organisationName: organisation.name,
+            existingUser: Boolean(existingUserId),
+            brandedEmail: customEmailAvailable,
+        }, 200)
     } catch (error) {
         console.error(
             'User invitation action failed:',

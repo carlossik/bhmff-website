@@ -1,6 +1,10 @@
 name: TournamentHQ local Supabase validation
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [staging]
+  push:
+    branches: [staging]
 permissions:
   contents: read
 jobs:
@@ -8,6 +12,12 @@ jobs:
     name: Apply migrations to disposable local Supabase
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        emergency-policy: [absent, present]
+    env:
+      THQ_EMERGENCY_POLICY: ${{ matrix.emergency-policy }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -64,7 +74,6 @@ jobs:
           cp tests/ci/20260920000000_ci_results_goals_competition_scope.sql supabase/migrations/20260920000000_ci_results_goals_competition_scope.sql
       - name: Align historical club-results award field with deployed schema (CI only)
         run: |
-          test "$GITHUB_REF_NAME" = "staging"
           test -f tests/ci/20260820000001_ci_club_result_award_column.sql
           test ! -e supabase/migrations/20260820000001_ci_club_result_award_column.sql
           cp tests/ci/20260820000001_ci_club_result_award_column.sql supabase/migrations/20260820000001_ci_club_result_award_column.sql
@@ -72,14 +81,19 @@ jobs:
         run: python3 scripts/ci/prepare_supabase_migrations.py
       - name: Verify restored migration dependencies before Docker
         run: python3 scripts/ci/verify_migration_dependencies.py
+      - name: Prepare atomic CI release migration
+        run: python3 scripts/ci/bundle_security_release.py
+      - name: Configure disposable Auth redirect
+        run: |
+          sed -i 's|^site_url = .*|site_url = "https://portal.example.invalid"|' supabase/config.toml
+          grep -Fx 'site_url = "https://portal.example.invalid"' supabase/config.toml
       - name: Start local Supabase (Docker)
-        run: npx supabase start
+        run: npx --no-install supabase start
       - name: Apply migrations to local database only
-        run: npx supabase db reset --local --yes
+        run: npx --no-install supabase db reset --local --no-seed --yes
       - name: Run real RLS, role and tenant-isolation smoke tests
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = "staging"
           test -f tests/security/rls_tenant_smoke.sql
           # The hosted runner is disposable; accept exactly one local Supabase DB.
           mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
@@ -92,7 +106,6 @@ jobs:
       - name: Run public club youth safeguarding smoke tests
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = "staging"
           test -f tests/security/youth_safeguarding_smoke.sql
           mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
           if [ "${#dbs[@]}" -ne 1 ]; then
@@ -101,9 +114,10 @@ jobs:
           fi
           docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
             < tests/security/youth_safeguarding_smoke.sql
-      - name: Show local services (no secrets)
-        run: |
-          echo "Local migrations completed. Supabase is disposable and will be destroyed with this runner."
+      - name: Check release RLS and concurrent writes
+        run: python3 scripts/ci/run_security_database.py
+      - name: Check Supabase Auth and invitation flow
+        run: node --test tests/security/tournament-supabase-auth.test.mjs
       - name: Stop local services
         if: always()
-        run: npx supabase stop --no-backup || true
+        run: npx --no-install supabase stop --no-backup || true
