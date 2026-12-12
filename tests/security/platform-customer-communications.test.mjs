@@ -214,6 +214,7 @@ test('disposable platform communications with real Auth, database and captured e
         const link = smsDelivery.payload.get('Body').split('\n')[1]
         const download = await handler(new Request(link))
         assert.equal(download.status, 200)
+        assert.equal(download.headers.get('content-type'), 'application/pdf')
         assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf)
         assert.equal((await handler(new Request(link + '0'))).status, 404)
 

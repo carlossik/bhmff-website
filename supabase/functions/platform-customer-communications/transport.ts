@@ -140,9 +140,11 @@ export async function downloadDocument(request: Request) {
     if (!preferences || !(data.channel === 'sms' ? preferences.sms_allowed : data.channel === 'whatsapp' && preferences.whatsapp_allowed)) return missing()
     const document = (data.documents as Document[])[0]
     if (!document) return missing()
+    const contentType = document.filename.toLowerCase().endsWith('.pdf') ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     return new Response(Uint8Array.from(atob(document.content), byte => byte.charCodeAt(0)), {
         headers: {
-            'Content-Type': 'application/octet-stream',
+            'Content-Type': contentType,
             'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(document.filename).replace(/'/g, '%27'),
             'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',
