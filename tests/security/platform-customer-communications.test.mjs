@@ -194,7 +194,9 @@ test('disposable platform communications with real Auth, database and captured e
         const webhook = api + path + '?resend=events'
         const timestamp = String(Math.floor(Date.now() / 1000))
         const eventId = 'msg_customer_ci'
-        const signature = createHmac('sha256', Buffer.from('Y2ktb25seS1jdXN0b21lci1jb21tdW5pY2F0aW9ucw==', 'base64'))
+        const signingKey = Buffer.from(process.env.THQ_CI_RESEND_SIGNING_KEY ?? '', 'base64')
+        assert.equal(signingKey.length, 32, 'Expected an ephemeral webhook signing key')
+        const signature = createHmac('sha256', signingKey)
             .update(eventId + '.' + timestamp + '.' + event).digest('base64')
         for (const [signed, status] of [['invalid', 400], [signature, 200], [signature, 200]]) {
             const response = await fetch(webhook, {
