@@ -79,7 +79,7 @@ export async function metaRequest(path: string, token: string, method = 'GET', b
     try {
         response = await fetch(`https://graph.facebook.com/${version}/${path}`, {
             method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000),
+            body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000), redirect: 'error',
         })
         data = await response.json()
     } catch {
@@ -88,7 +88,7 @@ export async function metaRequest(path: string, token: string, method = 'GET', b
     }
     if (!response.ok || data.error) {
         // Provider messages can contain sensitive request data. Expose only the error code.
-        throw new Error(`Meta rejected the request (code ${data.error?.code ?? response.status}). Check the account permissions, registration and template status.`)
+        throw Object.assign(new Error(`Meta rejected the request (code ${data.error?.code ?? response.status}). Check the account permissions, registration and template status.`), { providerHttpStatus: response.status })
     }
     return data
 }
@@ -181,15 +181,18 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
 }
 
 export async function listWhatsAppTemplates(connection: WhatsAppConnection): Promise<WhatsAppTemplate[]> {
-    const token = await decryptToken(connection)
+    return listMetaUtilityTemplates(connection.waba_id, await decryptToken(connection))
+}
+
+export async function listMetaUtilityTemplates(wabaId: string, token: string, allowDocumentHeader = false): Promise<WhatsAppTemplate[]> {
     const templates: WhatsAppTemplate[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page += 1) {
-        const data = await metaRequest(`${connection.waba_id}/message_templates?fields=name,language,status,category,components,parameter_format&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
+        const data = await metaRequest(`${wabaId}/message_templates?fields=name,language,status,category,components,parameter_format&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
         for (const item of data.data ?? []) {
             // Service-only communications: no marketing/authentication or media/button templates.
             if (item.status !== 'APPROVED' || item.category !== 'UTILITY' || !Array.isArray(item.components)) continue
-            if (item.components.some((c: any) => !['HEADER', 'BODY', 'FOOTER'].includes(c.type) || (c.type === 'HEADER' && c.format !== 'TEXT'))) continue
+            if (item.components.some((c: any) => !['HEADER', 'BODY', 'FOOTER'].includes(c.type) || (c.type === 'HEADER' && c.format !== 'TEXT' && !(allowDocumentHeader && c.format === 'DOCUMENT')))) continue
             templates.push({ name: item.name, language: item.language, category: item.category,
                 components: item.components.map((c: any) => ({ type: c.type, format: c.format, text: c.text ?? '' })) })
         }
@@ -241,7 +244,11 @@ export async function sendClubWhatsApp(connection: WhatsAppConnection, phone: st
     if (channelDryRunEnabled('whatsapp')) {
         return { provider: 'meta' as const, status: 'accepted' as const, providerMessageId: `dry-run-${crypto.randomUUID()}`, providerRequestId: null }
     }
-    const result = await metaRequest(`${connection.phone_number_id}/messages`, await decryptToken(connection), 'POST', payload)
+    return sendMetaWhatsApp(connection.phone_number_id, await decryptToken(connection), payload)
+}
+
+export async function sendMetaWhatsApp(phoneId: string, token: string, payload: unknown) {
+    const result = await metaRequest(`${phoneId}/messages`, token, 'POST', payload)
     const messageId = result.messages?.[0]?.id
     if (typeof messageId !== 'string') throw new Error('Meta did not return a message receipt.')
     return { provider: 'meta' as const, status: 'accepted' as const, providerMessageId: messageId, providerRequestId: null }

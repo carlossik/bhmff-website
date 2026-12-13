@@ -1,0 +1,257 @@
+import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
+import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
+import { validateDocuments, readJson } from './documents.ts'
+import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'
+
+const emailPattern = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+const phonePattern = /^\+[1-9][0-9]{7,14}$/
+const contactFields = 'id,name,email,phone,organisation_id,email_allowed,sms_allowed,whatsapp_allowed'
+const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names'
+type Admin = ReturnType<typeof createAdminClient>
+
+function value(input: unknown, limit: number): string {
+    if (typeof input !== 'string' || !input.trim() || input.length > limit) {
+        throw new HttpError(400, 'A required field is missing or too long.')
+    }
+    return input.trim()
+}
+function address(input: unknown): string {
+    const email = value(input, 254).toLowerCase()
+    if (!emailPattern.test(email)) throw new HttpError(400, 'Enter a valid email address.')
+    return email
+}
+function phone(input: unknown) {
+    const number = value(input, 16)
+    if (!phonePattern.test(number)) throw new HttpError(400, 'Enter an international number beginning with +.')
+    return number
+}
+function id(input: unknown): string {
+    const identifier = value(input, 36)
+    if (!uuid.test(identifier)) throw new HttpError(400, 'Invalid record identifier.')
+    return identifier
+}
+function subject(input: unknown): string {
+    const title = value(input, 200)
+    if (/[\r\n]/.test(title)) throw new HttpError(400, 'The subject must be on one line.')
+    return title
+}
+function channel(input: unknown) {
+    if (input === 'email' || input === 'sms' || input === 'whatsapp') return input
+    throw new HttpError(400, 'Select a valid channel.')
+}
+function requireResult<T>(result: { data: T; error: unknown }): T {
+    if (result.error) throw new Error('Database operation failed.')
+    return result.data
+}
+
+async function send(admin: Admin, messageId: string, actorId: string | null) {
+    const pending = requireResult(await admin.from('platform_customer_messages')
+        .select('channel,document_names,provider_template,platform_customer_contacts(name)')
+        .eq('id', messageId).maybeSingle())
+    if (!pending) throw new HttpError(404, 'Message not found.')
+    const selected = channel(pending.channel)
+    if (!availableChannels()[selected]) throw new HttpError(503, 'This platform channel is unavailable.')
+    if (selected !== 'email' && pending.document_names.length && config('DOCUMENT_SIGNING_KEY').length < 32) {
+        throw new HttpError(503, 'Secure document links are unavailable.')
+    }
+    const preparedTemplate = selected === 'whatsapp'
+        ? await resolveWhatsAppTemplate(pending.provider_template, Boolean(pending.document_names.length))
+        : undefined
+    const [record] = requireResult(await admin.rpc('claim_platform_customer_send', { p_message: messageId, p_actor: actorId }))
+    if (!record) throw new HttpError(409, 'Message cannot be sent. Check its current state, channel permission and sending limits.')
+    let providerId: string | null = null
+    let status = 'unconfirmed'
+    try {
+        const contact = pending.platform_customer_contacts as unknown as { name: string }
+        providerId = (await deliver(record, contact.name, preparedTemplate)).providerMessageId
+        if (providerId) status = 'sent'
+    } catch (error) {
+        const code = (error as { providerHttpStatus?: number } | null)?.providerHttpStatus
+        if (code && [400, 401, 403, 404, 422, 429].includes(code)) status = 'failed'
+    }
+    requireResult(await admin.rpc('finish_platform_customer_send', {
+        p_message_id: messageId, p_provider_id: providerId, p_status: status,
+    }))
+    const actual = requireResult(await admin.from('platform_customer_messages').select('status').eq('id', messageId).single())
+    if (!actual) throw new Error('Message status is unavailable.')
+    return String(actual.status)
+}
+
+async function dispatch(request: Request) {
+    if (!validScheduleKey(request.headers.get('X-Platform-Scheduler-Key'))) return jsonResponse({ error: 'Forbidden.' }, 403)
+    const admin = createAdminClient()
+    requireResult(await admin.rpc('purge_platform_customer_content'))
+    const due = requireResult(await admin.from('platform_customer_messages')
+        .select('id').eq('status', 'scheduled').lte('scheduled_at', new Date().toISOString()).order('scheduled_at').limit(20))
+    const outcomes = []
+    for (const message of due ?? []) {
+        try { outcomes.push({ id: message.id, status: await send(admin, message.id, null) }) }
+        catch (error) { outcomes.push({ id: message.id, status: error instanceof HttpError ? error.status : 500 }) }
+    }
+    return jsonResponse({ outcomes })
+}
+
+Deno.serve(async request => {
+    if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+    const url = new URL(request.url)
+    try {
+        if (request.method === 'GET' && url.searchParams.has('document')) return await downloadDocument(request)
+        if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
+        if (url.searchParams.get('resend') === 'events') return await handleResend(request)
+        if (url.searchParams.has('twilio')) return await handleTwilio(request)
+        if (url.searchParams.get('dispatch') === 'due') return await dispatch(request)
+        const { admin, user } = await requirePlatformAdmin(request)
+        const input = await readJson(request)
+        switch (input.action) {
+            case 'summary': {
+                const [contacts, sent, documents] = await Promise.all([
+                    admin.from('platform_customer_contacts').select('id', { count: 'exact', head: true }),
+                    admin.from('platform_customer_messages').select('id', { count: 'exact', head: true }).not('sent_at', 'is', null),
+                    admin.from('platform_customer_documents').select('id', { count: 'exact', head: true }),
+                ])
+                for (const result of [contacts, sent, documents]) requireResult(result)
+                return jsonResponse({ contacts: contacts.count ?? 0, sent: sent.count ?? 0, documents: documents.count ?? 0 })
+            }
+            case 'messages': {
+                const messages = requireResult(await admin.from('platform_customer_messages').select(messageFields)
+                    .order('created_at', { ascending: false }).limit(100))
+                return jsonResponse({ records: messages ?? [] })
+            }
+            case 'directory': {
+                const [contacts, templates, acquisition, library, leads] = await Promise.all([
+                    admin.from('platform_customer_contacts').select(contactFields).order('name').limit(500),
+                    admin.from('platform_customer_templates').select('id,name,subject,body,channel,provider_template').order('name').limit(100),
+                    admin.rpc('list_platform_customer_organisations'),
+                    admin.from('platform_customer_documents').select('id,filename').order('created_at', { ascending: false }).limit(100),
+                    admin.rpc('list_platform_customer_leads'),
+                ])
+                const approval = await approvedTemplates().catch(() => [])
+                const channels = { ...availableChannels(), whatsapp: approval.length > 0 }
+                return jsonResponse({ contacts: requireResult(contacts), templates: requireResult(templates),
+                    acquisition: requireResult(acquisition), library: requireResult(library), leads: requireResult(leads),
+                    channels, approved: Object.fromEntries(approval.map(item => [item.key, { document: item.document }])),  scheduler: config('SCHEDULER_KEY').length >= 32 })
+            }
+            case 'add_contact': {
+                const organisationId = input.organisation_id ? id(input.organisation_id) : null
+                const email = input.email ? address(input.email) : null
+                const number = input.phone ? phone(input.phone) : null
+                if (!email && !number) throw new HttpError(400, 'Enter an email address or mobile number.')
+                const result = await admin.from('platform_customer_contacts').insert({
+                    name: value(input.name, 200), email, phone: number, organisation_id: organisationId,
+                }).select(contactFields).single()
+                if (result.error?.code === '23505') throw new HttpError(409, 'A contact already uses that address or number.')
+                return jsonResponse({ contact: requireResult(result) }, 201)
+            }
+            case 'preference': {
+                if (typeof input.allowed !== 'boolean') throw new HttpError(400, 'Choose a communication preference.')
+                requireResult(await admin.rpc('set_platform_customer_preference', {
+                    p_contact: id(input.contact_id), p_actor: user.id, p_channel: channel(input.channel),
+                    p_allowed: input.allowed, p_evidence: value(input.evidence, 500),
+                }))
+                return jsonResponse({ ok: true })
+            }
+            case 'add_document': {
+                const [document] = validateDocuments([input.document])
+                requireResult(await admin.from('platform_customer_documents').insert({ ...document, added_by: user.id }))
+                return jsonResponse({ ok: true }, 201)
+            }
+            case 'add_template': {
+                const selected = channel(input.channel ?? 'email')
+                const template = selected === 'whatsapp' ? value(input.provider_template, 525) : null
+                if (template && !(await approvedTemplates()).some(item => item.key === template)) throw new HttpError(400, 'Choose an approved WhatsApp template.')
+                requireResult(await admin.from('platform_customer_templates').insert({
+                    name: value(input.name, 100), subject: subject(input.subject), body: value(input.body, 20000),
+                    channel: selected, provider_template: template,
+                }))
+                return jsonResponse({ ok: true }, 201)
+            }
+            case 'history': {
+                const contact = id(input.contact_id)
+                const [messages, replies, preferences] = await Promise.all([
+                    admin.from('platform_customer_messages').select(messageFields).eq('contact_id', contact)
+                        .order('created_at', { ascending: false }).limit(100),
+                    admin.from('platform_customer_replies').select('provider_id,channel,body,created_at').eq('contact_id', contact)
+                        .order('created_at', { ascending: false }).limit(100),
+                    admin.from('platform_customer_preference_audit').select('id,actor_id,channel,allowed,evidence,created_at').eq('contact_id', contact)
+                        .order('created_at', { ascending: false }).limit(100),
+                ])
+                return jsonResponse({ records: requireResult(messages), replies: requireResult(replies), preferences: requireResult(preferences) })
+            }
+            case 'draft': {
+                const selected = channel(input.channel ?? 'email')
+                const targets: unknown[] = Array.isArray(input.targets) ? input.targets : [{ contact_id: input.contact_id, id: input.id }]
+                if (!targets.length || targets.length > 20) throw new HttpError(400, 'Choose between 1 and 20 recipients.')
+                const recipients = targets.map(target => {
+                    if (!target || typeof target !== 'object') throw new HttpError(400, 'Invalid recipient selection.')
+                    const entry = target as Record<string, unknown>
+                    return { id: id(entry.id), contact_id: id(entry.contact_id) }
+                })
+                if (new Set(recipients.map(item => item.contact_id)).size !== recipients.length) throw new HttpError(400, 'Remove duplicate recipients.')
+                const contacts = requireResult(await admin.from('platform_customer_contacts').select(contactFields)
+                    .in('id', recipients.map(item => item.contact_id)))
+                const documents = validateDocuments(input.documents)
+                if (input.library_id) {
+                    const saved = requireResult(await admin.from('platform_customer_documents').select('filename,content').eq('id', id(input.library_id)).single())
+                    documents.push(...validateDocuments([...documents, saved]).slice(-1))
+                }
+                if (selected !== 'email' && documents.length > 1) throw new HttpError(400, 'Choose one document for this channel.')
+                if (recipients.length > 1 && documents.reduce((size, doc) => size + doc.content.length, 0) * recipients.length > 8 * 1024 * 1024) {
+                    throw new HttpError(413, 'Reduce the document size or batch size.')
+                }
+                if (!Array.isArray(input.cc) || input.cc.length > 10 || (recipients.length > 1 && input.cc.length)) {
+                    throw new HttpError(400, 'CC is available only for individual email.')
+                }
+                const cc = selected === 'email' ? [...new Set(input.cc.map(address))] : []
+                const template = selected === 'whatsapp' ? value(input.provider_template, 525) : null
+                if (template) await resolveWhatsAppTemplate(template, Boolean(documents.length))
+                const renderedBody = selected === 'whatsapp' ? 'Approved WhatsApp template: ' + template : value(input.body, selected === 'sms' ? 1000 : 20000)
+                const title = subject(input.subject)
+                const result = await admin.from('platform_customer_messages').insert(recipients.map(target => {
+                    const contact = contacts?.find(item => item.id === target.contact_id)
+                    const recipient = selected === 'email' ? contact?.email : contact?.phone
+                    if (!contact || !recipient) throw new HttpError(400, 'A selected contact has no address for this channel.')
+                    return {
+                        ...target, sender_id: user.id, channel: selected, recipient, cc: cc.filter(email => email !== recipient),
+                        subject: title.replaceAll('{{name}}', () => contact.name).slice(0, 200),
+                        body: renderedBody.replaceAll('{{name}}', () => contact.name),
+                        provider_template: template, documents, document_names: documents.map(document => document.filename),
+                    }
+                })).select(messageFields)
+                if (result.error?.code === '23505') throw new HttpError(409, 'A draft already exists. Refresh history.')
+                const messages = requireResult(result) ?? []
+                return jsonResponse({ message: messages[0], messages }, 201)
+            }
+            case 'schedule': {
+                if (config('SCHEDULER_KEY').length < 32) throw new HttpError(503, 'Scheduling is unavailable.')
+                const when = new Date(value(input.scheduled_at, 40)).getTime()
+                const now = Date.now()
+                if (!Number.isFinite(when) || when <= now || when > now + 30 * 86400000) throw new HttpError(400, 'Choose a date within the next 30 days.')
+                const result = requireResult(await admin.from('platform_customer_messages').update({
+                    status: 'scheduled', scheduled_at: new Date(when).toISOString(), sender_id: user.id,
+                }).eq('id', id(input.id)).eq('status', 'draft').select('id').maybeSingle())
+                if (!result) throw new HttpError(409, 'Only drafts can be scheduled.')
+                return jsonResponse({ ok: true })
+            }
+            case 'cancel': {
+                const result = requireResult(await admin.from('platform_customer_messages').update({ status: 'cancelled' })
+                    .eq('id', id(input.id)).in('status', ['draft','scheduled']).select('id').maybeSingle())
+                if (!result) throw new HttpError(409, 'Only drafts and scheduled messages can be cancelled.')
+                return jsonResponse({ ok: true })
+            }
+            case 'send': {
+                const status = await send(admin, id(input.id), user.id)
+                if (['failed','bounced','unconfirmed'].includes(status)) {
+                    return jsonResponse({ status, error: status === 'unconfirmed'
+                        ? 'Delivery is unconfirmed. Check your provider before creating another message.'
+                        : 'The provider could not deliver this message.' }, 502)
+                }
+                return jsonResponse({ status })
+            }
+            default:
+                throw new HttpError(400, 'Unknown customer communications action.')
+        }
+    } catch (error) {
+        if (error instanceof HttpError && (error.status < 500 || error.status === 503)) return jsonResponse({ error: error.message }, error.status)
+        return jsonResponse({ error: 'Customer communications request could not be completed.' }, 500)
+    }
+})

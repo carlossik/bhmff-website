@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { PGlite } from '@electric-sql/pglite'
+import { validateDocuments } from '../../supabase/functions/platform-customer-communications/documents.ts'
+
+const migration = await readFile(new URL('../../supabase/migrations/20261212000100_platform_customer_communications.sql', import.meta.url), 'utf8')
+const pdf = Buffer.from('%PDF-1.7\n%%EOF').toString('base64')
+// Synthetic ZIP with the two required Word package entries.
+const docx = 'UEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLMprswryUgtyUzWtwMAUEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKa7MK8lILclM1rcDAFBLAQIUABQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAAAAAAAAAAAAAAAAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAgAWLiMXUTQIYgOAAAADAAAABEAAAAAAAAAAAAAAAAAPwAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAACAAIAgAAAAHwAAAAAAA=='
+
+test('customer documents enforce type, count and overall size', () => {
+    assert.equal(validateDocuments([{ filename: 'GDPR pack.pdf', content: pdf }, { filename: 'Guide.docx', content: docx }]).length, 2)
+    assert.throws(() => validateDocuments([{ filename: '../GDPR.pdf', content: pdf }]), /Invalid document/)
+    assert.throws(() => validateDocuments([{ filename: 'GDPR.docx', content: pdf }]), /valid PDF or Word/)
+    assert.throws(() => validateDocuments(Array(6).fill({ filename: 'GDPR.pdf', content: pdf })), /five documents/)
+    const oversized = Buffer.from('%PDF-1.7\n' + ' '.repeat(5 * 1024 * 1024) + '%%EOF').toString('base64')
+    assert.throws(() => validateDocuments([{ filename: 'GDPR.pdf', content: oversized }]), /5 MiB/)
+})
+
+test('customer records are private and signed provider events can arrive before the send response', async () => {
+    const db = new PGlite()
+    try {
+        await db.exec(`
+            create role anon;
+            create role authenticated;
+            create role service_role bypassrls;
+            create table public.platform_admins(user_id uuid, active boolean);
+            create table public.organisations(id uuid primary key, name text);
+            create table public.organisation_acquisition(organisation_id uuid);
+            create table public.organisation_whatsapp_connections(organisation_id uuid, phone_number_id text);
+            create table public.demo_requests(id uuid, organisation_id uuid, contact_name text, organisation text, email text, phone text, created_at timestamptz);
+        `)
+        await db.exec(migration)
+        await db.exec(`
+            insert into public.organisations values ('00000000-0000-4000-8000-000000000004','Synthetic tenant');
+            insert into public.organisation_whatsapp_connections values ('00000000-0000-4000-8000-000000000004','48111');
+            insert into public.demo_requests values
+                ('00000000-0000-4000-8000-000000000005',null,'Platform lead','Prospective FC','lead@example.invalid',null,now()),
+                ('00000000-0000-4000-8000-000000000006','00000000-0000-4000-8000-000000000004','Tenant lead','Tenant FC','tenant@example.invalid',null,now());
+        `)
+        for (const role of ['anon', 'authenticated']) {
+            await db.exec('set role ' + role)
+            await assert.rejects(db.query('select documents from public.platform_customer_messages'), { code: '42501' })
+            await assert.rejects(db.query('select * from public.organisation_whatsapp_replies'), { code: '42501' })
+            await assert.rejects(db.query('select public.list_platform_customer_leads()'), { code: '42501' })
+            await assert.rejects(db.query('select public.list_platform_customer_organisations()'), { code: '42501' })
+            await assert.rejects(db.query("select public.record_platform_customer_delivery('p','sent',now(),null)"), { code: '42501' })
+            await db.exec('reset role')
+        }
+        await db.exec(`
+            insert into public.platform_customer_contacts(id,name,email)
+            values ('00000000-0000-4000-8000-000000000001','Synthetic club','prospect@example.invalid');
+            insert into public.platform_customer_messages(id,contact_id,sender_id,recipient,subject,body,status)
+            values ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',
+                '00000000-0000-4000-8000-000000000003','prospect@example.invalid','GDPR','Synthetic','draft');
+            set role service_role;
+        `)
+        const claim = "update public.platform_customer_messages set status='sending', submitted_at=now() where status='draft' returning id"
+        assert.equal((await db.query(claim)).rows.length, 1)
+        assert.equal((await db.query(claim)).rows.length, 0)
+        const event = "select public.record_platform_customer_delivery('abc',$1,$2,'00000000-0000-4000-8000-000000000002')"
+        await db.query(event, ['delivered', '2026-12-12T13:00:01Z'])
+        await db.query(event, ['sent', '2026-12-12T13:00:00Z'])
+        await db.query(event, ['delivered', '2026-12-12T13:00:01Z'])
+        await db.query("select public.finish_platform_customer_send('00000000-0000-4000-8000-000000000002','abc','sent')")
+        assert.deepEqual((await db.query('select status, provider_id from public.platform_customer_messages')).rows,
+            [{ status: 'delivered', provider_id: 'abc' }])
+        assert.deepEqual((await db.query('select name from public.list_platform_customer_leads()')).rows, [{ name: 'Platform lead' }])
+        await db.exec(`
+            reset role;
+            insert into public.platform_admins values ('00000000-0000-4000-8000-000000000003',true);
+            update public.platform_customer_contacts set phone = '+447700900345'
+            where id = '00000000-0000-4000-8000-000000000001';
+            insert into public.platform_customer_messages(id,contact_id,sender_id,recipient,channel,subject,body)
+            values ('00000000-0000-4000-8000-000000000007','00000000-0000-4000-8000-000000000001',
+                '00000000-0000-4000-8000-000000000003','+447700900345','whatsapp','Onboarding','Synthetic');
+            set role service_role;
+        `)
+        const claimWhatsApp = "select id from public.claim_platform_customer_send('00000000-0000-4000-8000-000000000007','00000000-0000-4000-8000-000000000003')"
+        assert.equal((await db.query(claimWhatsApp)).rows.length, 0)
+        await db.exec("select public.set_platform_customer_preference('00000000-0000-4000-8000-000000000001',null,'whatsapp',true,'Explicit synthetic opt-in')")
+        assert.equal((await db.query(claimWhatsApp)).rows.length, 1)
+        assert.equal((await db.query(claimWhatsApp)).rows.length, 0)
+        await db.exec("select public.record_platform_customer_delivery('wamid.wa','delivered',now(),'00000000-0000-4000-8000-000000000007','resend')")
+        assert.equal((await db.query("select status from public.platform_customer_messages where channel = 'whatsapp'")).rows[0].status, 'sending')
+        await db.exec("select public.record_platform_customer_delivery('wamid.wa','delivered',now(),'00000000-0000-4000-8000-000000000007','meta')")
+        const inbound = "select public.route_meta_customer_reply($1,'48111',$2,$3,'+447700900345','STOP',true)"
+        await db.query(inbound, ['48111', 'wamid.tenant', null])
+        assert.equal((await db.query('select count(*)::int as count from public.platform_customer_replies')).rows[0].count, 0)
+        await db.query(inbound, ['48111', 'wamid.platform', 'wamid.wa'])
+        await db.query(inbound, ['48111', 'wamid.platform', 'wamid.wa'])
+        assert.equal((await db.query('select count(*)::int as count from public.platform_customer_replies')).rows[0].count, 1)
+        assert.equal((await db.query('select whatsapp_allowed from public.platform_customer_contacts')).rows[0].whatsapp_allowed, false)
+        await db.exec('reset role')
+        assert.deepEqual((await db.query('select provider_message_id from public.organisation_whatsapp_replies')).rows,
+            [{ provider_message_id: 'wamid.tenant' }])
+    } finally {
+        await db.close()
+    }
+})

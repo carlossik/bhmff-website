@@ -33,11 +33,35 @@ Deno.serve(async (request) => {
                 if (change.field !== 'messages') continue
                 const phoneId = change.value?.metadata?.phone_number_id
                 if (typeof phoneId !== 'string') continue
+                const platformPhone = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
+                for (const message of change.value?.messages ?? []) {
+                    if (message.type !== 'text' || typeof message.text?.body !== 'string' ||
+                        typeof message.id !== 'string' || !/^\d{8,15}$/.test(message.from ?? '')) continue
+                    const text = message.text.body.slice(0, 4000)
+                    const { error } = await admin.rpc('route_meta_customer_reply', {
+                        p_phone_id: phoneId, p_platform_phone_id: platformPhone ?? '',
+                        p_provider_id: message.id, p_reply_to: message.context?.id ?? null,
+                        p_sender: '+' + message.from, p_body: text,
+                        p_stop: /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim()),
+                    })
+                    if (error) return new Response('Please retry.', { status: 503 })
+                }
                 for (const status of change.value?.statuses ?? []) {
                     if (!['sent', 'delivered', 'read', 'failed'].includes(status.status) || typeof status.id !== 'string') continue
                     const seconds = Number(status.timestamp)
                     if (!Number.isFinite(seconds) || seconds <= 0) return new Response('Invalid timestamp.', { status: 400 })
                     const callback = status.biz_opaque_callback_data
+                    if (typeof callback === 'string' && /^platform:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(callback)) {
+                        if (phoneId === platformPhone) {
+                            const { error } = await admin.rpc('record_platform_customer_delivery', {
+                                p_provider_id: status.id, p_message_id: callback.slice(9), p_provider: 'meta',
+                                p_status: status.status === 'read' ? 'delivered' : status.status,
+                                p_event_at: new Date(seconds * 1000).toISOString(),
+                            })
+                            if (error) return new Response('Please retry.', { status: 503 })
+                        }
+                        continue
+                    }
                     const deliveryId = typeof callback === 'string' && /^[0-9a-f-]{36}$/i.test(callback) ? callback : null
                     const eventId = `${phoneId}:${status.id}:${status.status}:${status.timestamp}`
                     // The sender snapshot is committed before the outbound request. Ignore

@@ -41,6 +41,8 @@ jobs:
             tests/public/tournament-matchday.test.cjs \
             tests/admin/modal-focus.test.cjs \
             tests/officials/email-save.test.cjs
+      - name: Customer communications attachment and database tests
+        run: node --test tests/quality/platform-customer-communications.test.mjs
       - name: Isolated database tests
         run: node --test tests/post-demo/database.test.mjs tests/whatsapp/tournamentCommunicationsDb.test.mjs tests/quality/tournament-release-db.test.mjs
   browser-staging:

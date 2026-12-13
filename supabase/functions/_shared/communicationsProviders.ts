@@ -31,6 +31,12 @@ export type ProviderSendRequest = {
     replyToEmail: string | null
     providerTemplateRef: string | null
     variables: Record<string, string>
+    platform?: {
+        messageId: string
+        cc?: string[]
+        attachments?: { filename: string; content: string }[]
+        statusCallback?: string
+    }
 }
 
 export type ProviderSendResult = {
@@ -179,7 +185,7 @@ async function providerError(
             : null) ??
         `${provider} rejected the message (${response.status}).`
 
-    return new Error(message)
+    return Object.assign(new Error(message), { providerHttpStatus: response.status })
 }
 
 function toWhatsAppAddress(phone: string): string {
@@ -191,10 +197,9 @@ function toWhatsAppAddress(phone: string): string {
 async function sendResend(
     request: ProviderSendRequest,
 ): Promise<ProviderSendResult> {
-    const apiKey = env('RESEND_API_KEY')
-    const fromEmail =
-        env('THQ_EMAIL_FROM') ??
-        env('RESEND_FROM_EMAIL')
+    const apiKey = env(request.platform ? 'PLATFORM_CUSTOMER_RESEND_API_KEY' : 'RESEND_API_KEY')
+    const fromEmail = request.platform ? env('PLATFORM_CUSTOMER_FROM_EMAIL')
+        : env('THQ_EMAIL_FROM') ?? env('RESEND_FROM_EMAIL')
 
     if (!apiKey || !fromEmail) {
         throw new Error(
@@ -219,10 +224,14 @@ async function sendResend(
             headers: {
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
+                ...(request.platform && { 'Idempotency-Key': 'platform-customer/' + request.platform.messageId }),
             },
             body: JSON.stringify({
                 from: `${senderName} <${fromEmail}>`,
                 to: [request.email],
+                cc: request.platform?.cc,
+                attachments: request.platform?.attachments,
+                tags: request.platform && [{ name: 'platform_customer_message', value: request.platform.messageId }],
                 subject:
                     request.subject ??
                     `${senderName} update`,
@@ -232,6 +241,7 @@ async function sendResend(
                     request.replyToEmail ??
                     undefined,
             }),
+            ...(request.platform && { redirect: 'error', signal: AbortSignal.timeout(15000) }),
         },
     )
 
@@ -257,8 +267,9 @@ async function sendResend(
 async function sendTwilio(
     request: ProviderSendRequest,
 ): Promise<ProviderSendResult> {
-    const accountSid = env('TWILIO_ACCOUNT_SID')
-    const authToken = env('TWILIO_AUTH_TOKEN')
+    const twilio = (name: string) => env((request.platform ? 'PLATFORM_CUSTOMER_' : '') + 'TWILIO_' + name)
+    const accountSid = twilio('ACCOUNT_SID')
+    const authToken = twilio('AUTH_TOKEN')
 
     if (!accountSid || !authToken) {
         throw new Error(
@@ -275,9 +286,8 @@ async function sendTwilio(
     const params = new URLSearchParams()
 
     if (request.channel === 'sms') {
-        const from = env('TWILIO_SMS_FROM')
-        const messagingServiceSid =
-            env('TWILIO_MESSAGING_SERVICE_SID')
+        const from = twilio('SMS_FROM')
+        const messagingServiceSid = twilio('MESSAGING_SERVICE_SID')
 
         if (messagingServiceSid) {
             params.set(
@@ -295,7 +305,7 @@ async function sendTwilio(
         params.set('To', request.phone)
         params.set('Body', request.body)
     } else {
-        const from = env('TWILIO_WHATSAPP_FROM')
+        const from = twilio('WHATSAPP_FROM')
 
         if (!from) {
             throw new Error(
@@ -326,6 +336,7 @@ async function sendTwilio(
         }
     }
 
+    if (request.platform?.statusCallback) params.set('StatusCallback', request.platform.statusCallback)
     const response = await fetch(
         `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
         {
@@ -340,6 +351,7 @@ async function sendTwilio(
                     'application/x-www-form-urlencoded;charset=UTF-8',
             },
             body: params.toString(),
+            ...(request.platform && { redirect: 'error', signal: AbortSignal.timeout(15000) }),
         },
     )
 
@@ -678,6 +690,11 @@ export function getSelectedProvider(
 export async function sendWithProvider(
     request: ProviderSendRequest,
 ): Promise<ProviderSendResult> {
+    if (request.platform) {
+        if (request.channel === 'email') return sendResend(request)
+        if (request.channel === 'sms' && env('PLATFORM_CUSTOMER_SMS_PROVIDER') === 'twilio') return sendTwilio(request)
+        throw new Error('No platform provider is configured for this channel.')
+    }
     const provider = providerForChannel(
         request.channel,
     )
