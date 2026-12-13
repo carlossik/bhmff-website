@@ -146,6 +146,28 @@ jobs:
             sleep 1
           done
           THQ_DISPOSABLE_ACCEPTANCE=1 node --test tests/security/tournament-supabase-auth.test.mjs
+          kill "$edge_pid" 2>/dev/null || true
+          wait "$edge_pid" || true
+          # Generate a fresh signing key only for the disposable webhook worker.
+          THQ_CI_RESEND_SIGNING_KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$THQ_CI_RESEND_SIGNING_KEY"
+          export THQ_CI_RESEND_SIGNING_KEY
+          printf '%s\n' \
+            "PLATFORM_CUSTOMER_RESEND_WEBHOOK_SECRET=whsec_$THQ_CI_RESEND_SIGNING_KEY" \
+            'PLATFORM_CUSTOMER_TWILIO_ACCOUNT_SID=AC11111111111111111111111111111111' \
+            'PLATFORM_CUSTOMER_TWILIO_AUTH_TOKEN=synthetic-twilio-token' \
+            'PLATFORM_CUSTOMER_PUBLIC_FUNCTION_URL=https://platform.example.invalid/functions/v1/platform-customer-communications' \
+            'THQ_META_APP_SECRET=synthetic-meta-app-secret' \
+            'PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID=10001112222' \
+            > "$RUNNER_TEMP/thq-webhook.env"
+          npx --no-install supabase functions serve --no-verify-jwt --env-file "$RUNNER_TEMP/thq-webhook.env" > "$RUNNER_TEMP/thq-webhook.log" 2>&1 &
+          edge_pid=$!
+          for attempt in {1..60}; do
+            if test "$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
+              -X POST 'http://127.0.0.1:54321/functions/v1/platform-customer-communications?resend=events')" = 400; then break; fi
+            sleep 1
+          done
+          node --test tests/security/platform-customer-communications.test.mjs
       - name: Stop local services
         if: always()
         run: npx --no-install supabase stop --no-backup || true

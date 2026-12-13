@@ -118,6 +118,7 @@ export type AdminModule =
     | 'Club Finance'
     | 'Communications'
     | 'Platform Operations'
+    | 'Customer Communications'
 
 const organisationOwnerModules: readonly AdminModule[] = [
     'Dashboard',
@@ -326,7 +327,8 @@ export function canAccessModule(
 ): boolean {
     if (
         module === 'Organisations' ||
-        module === 'Platform Operations'
+        module === 'Platform Operations' ||
+        module === 'Customer Communications'
     ) {
         return isPlatformAdmin
     }
