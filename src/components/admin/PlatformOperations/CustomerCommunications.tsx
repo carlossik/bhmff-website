@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Ellipsis, FileText, Mail, MessageCircle, Plus, Search, UserRoundPlus, X } from 'lucide-react'
+import './CustomerCommunications.css'
 import { supabase } from '../../../lib/supabaseClient'
 
 const channelNames = { email: 'Email', whatsapp: 'WhatsApp', sms: 'SMS' }
 type Channel = keyof typeof channelNames
-type Contact = { id: string; name: string; email: string | null; phone: string | null; email_allowed: boolean; sms_allowed: boolean; whatsapp_allowed: boolean }
+type Contact = { id: string; organisation_id: string | null; name: string; email: string | null; phone: string | null; email_allowed: boolean; sms_allowed: boolean; whatsapp_allowed: boolean }
 type Template = { id: string; name: string; subject: string; body: string; channel: Channel; provider_template: string | null }
 type Message = {
     id: string; sender_id: string; recipient: string; cc: string[]; subject: string; body: string; channel: Channel
@@ -27,7 +29,51 @@ const emptyDirectory: Directory = {
     contacts: [], templates: [], acquisition: [], library: [], leads: [], channels: { email: false, sms: false, whatsapp: false }, approved: {}, scheduler: false,
 }
 const emptyHistory: History = { records: [], replies: [], preferences: [] }
-const field = 'rounded border border-current/20 bg-transparent p-2'
+const tabs = ['Overview', 'Contacts', 'Messages', 'Templates', 'Documents'] as const
+type Tab = typeof tabs[number]
+type Summary = { contacts: number; sent: number; documents: number }
+
+function Modal({ title, description, children, onClose, busy }: {
+    title: string
+    description: string
+    children: ReactNode
+    onClose: () => void
+    busy: boolean
+}) {
+    const titleId = useId()
+    const descriptionId = useId()
+    const ref = useRef<HTMLDialogElement>(null)
+    useEffect(() => {
+        ref.current?.showModal()
+        return () => ref.current?.close()
+    }, [])
+    return <dialog ref={ref} className="cc cc-modal font-sans" aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={event => {
+        event.preventDefault()
+        if (!busy) onClose()
+    }}>
+        <header className="cc-modal-header">
+            <div className="min-w-0">
+                <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" className="h-9 w-auto object-contain" />
+                <p className="cc-modal-section">Platform Communications</p>
+                <h2 id={titleId}>{title}</h2>
+                <p id={descriptionId} className="cc-modal-description">{description}</p>
+            </div>
+            <button
+                type="button"
+                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-lime-700/60 bg-black/20 text-slate-200 transition hover:border-lime-400 hover:bg-lime-400/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                aria-label="Close"
+                disabled={busy}
+                onClick={onClose}
+            ><X className="h-5 w-5" /></button>
+        </header>
+        {children}
+    </dialog>
+}
+
+const addressFor = (contact: Contact, method: Channel) => method === 'email' ? contact.email : contact.phone
+const allowedFor = (contact: Contact, method: Channel) => contact[`${method}_allowed`]
+const readableDate = (date: string) => new Date(date).toLocaleString()
+const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1)
 
 async function call<T>(action: string, fields: Record<string, unknown> = {}): Promise<T> {
     const result = await supabase.functions.invoke<T>('platform-customer-communications', { body: { action, ...fields } })
@@ -53,6 +99,15 @@ function encode(file: File): Promise<{ filename: string; content: string }> {
 export function CustomerCommunications() {
     const [directory, setDirectory] = useState(emptyDirectory)
     const [contactId, setContactId] = useState('')
+    const [tab, setTab] = useState<Tab>('Overview')
+    const [query, setQuery] = useState('')
+    const [summary, setSummary] = useState<Summary | null>(null)
+    const [messages, setMessages] = useState<Message[]>([])
+    const [overlay, setOverlay] = useState<'contact' | 'compose' | 'upload' | 'review' | null>(null)
+    const [menu, setMenu] = useState('')
+    const [libraryId, setLibraryId] = useState('')
+    const [startingId, setStartingId] = useState('')
+    const [files, setFiles] = useState<File[]>([])
     const [history, setHistory] = useState(emptyHistory)
     const [channel, setChannel] = useState<Channel>('email')
     const [subject, setSubject] = useState('')
@@ -64,10 +119,18 @@ export function CustomerCommunications() {
     const [notice, setNotice] = useState('')
     const [busy, setBusy] = useState(false)
 
-    const reloadDirectory = async () => setDirectory(await call<Directory>('directory'))
+    const reloadSummary = async () => setSummary(await call<Summary>('summary'))
+    const reloadMessages = async () => setMessages((await call<{ records: Message[] }>('messages')).records)
+    const reloadDirectory = async () => {
+        setDirectory(await call<Directory>('directory'))
+        await reloadSummary()
+    }
     const reloadHistory = async (id: string) => setHistory(await call<History>('history', { contact_id: id }))
     const report = (error: unknown) => setNotice(error instanceof Error ? error.message : 'Request failed.')
     useEffect(() => { void reloadDirectory().catch(report) }, [])
+    useEffect(() => {
+        if (tab === 'Messages') void reloadMessages().catch(report)
+    }, [tab])
     useEffect(() => {
         setHistory(emptyHistory)
         if (!contactId) return
@@ -79,8 +142,28 @@ export function CustomerCommunications() {
     }, [contactId])
 
     const contact = directory.contacts.find(item => item.id === contactId)
-    const selected = directory.contacts.filter(item => [contactId, ...extras].includes(item.id))
-    const getAddress = (item: Contact, method: Channel) => method === 'email' ? item.email : item.phone
+    const selected = directory.contacts.filter(item => [startingId, ...extras].includes(item.id))
+    const search = query.trim().toLowerCase()
+    const visibleContacts = directory.contacts.filter(item =>
+        [item.name, item.email, item.phone, item.organisation_id ? 'Customer' : 'Prospect']
+            .some(value => value?.toLowerCase().includes(search)))
+    const openCompose = (method: Channel = 'email', recipient = '', template?: Template, document = '') => {
+        setChannel(method)
+        setStartingId(recipient)
+        setExtras([])
+        setSubject(template?.subject ?? '')
+        setBody(template?.body ?? '')
+        setProviderTemplate(template?.provider_template ?? '')
+        setLibraryId(document)
+        setFiles([])
+        setMenu('')
+        setOverlay('compose')
+    }
+    const openContact = (id: string) => {
+        setContactId(id)
+        setMenu('')
+        setTab('Contacts')
+    }
 
     async function run(work: () => Promise<void>) {
         setBusy(true)
@@ -93,9 +176,9 @@ export function CustomerCommunications() {
         void run(async () => {
             const result = await call<{ contact: Contact }>('add_contact', Object.fromEntries(new FormData(form)))
             await reloadDirectory()
-            setContactId(result.contact.id)
-            setExtras([])
-            form.reset()
+            openContact(result.contact.id)
+            setOverlay(null)
+            setNotice('Contact added.')
         })
     }
     function updatePreference(method: Channel, allowed: boolean) {
@@ -112,7 +195,7 @@ export function CustomerCommunications() {
         const form = event.currentTarget
         const fields = new FormData(form)
         void run(async () => {
-            const files = fields.getAll('documents').filter((file): file is File => file instanceof File && file.size > 0)
+            if (!selected.length) throw new Error('Choose at least one recipient.')
             if (files.length > 5 || files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024) {
                 throw new Error('Attach up to five documents totalling at most 5 MiB.')
             }
@@ -122,18 +205,18 @@ export function CustomerCommunications() {
                 cc: String(fields.get('cc') ?? '').split(/[,;]/).map(email => email.trim()).filter(Boolean),
                 documents: await Promise.all(files.map(encode)),
             })
-            setReview(result.messages.length > 1 ? result.messages : [])
-            form.reset()
-            setSubject('')
-            setBody('')
-            await reloadHistory(contactId)
+            setReview(result.messages)
+            setContactId('')
+            setTab('Messages')
+            setOverlay('review')
+            await reloadMessages()
             setNotice('Draft saved. Review the recipients before sending.')
         })
     }
 
     function processMessages(messages: Message[], action: 'send' | 'schedule' | 'cancel') {
         const recipients = messages.map(message => message.recipient).join(', ')
-        if (!window.confirm(action === 'send' ? 'Send to ' + recipients + '?' : action === 'schedule' ? 'Schedule for ' + recipients + '?' : 'Cancel this message?')) return
+        if (action === 'cancel' && !window.confirm('Cancel this message to ' + recipients + '?')) return
         void run(async () => {
             const scheduled_at = action === 'schedule' ? new Date(scheduleAt).toISOString() : undefined
             let succeeded = 0
@@ -147,157 +230,221 @@ export function CustomerCommunications() {
                     failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
                 }
             }
-            await reloadHistory(contactId)
+            if (contactId) await reloadHistory(contactId)
+            await Promise.all([reloadMessages(), reloadSummary()])
+            if (!failures.length) setOverlay(null)
             const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
             setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
         })
     }
 
-    return <section className="space-y-5 rounded-xl border border-current/20 p-5" aria-labelledby="customer-communications-title">
-        <h2 id="customer-communications-title" className="text-xl font-semibold">Customer Communications</h2>
-        <p role="status">{notice}</p>
-        <form onSubmit={addContact}>
-            <fieldset disabled={busy} className="flex flex-wrap gap-3">
-                <legend>Add a customer or prospect</legend>
-                <label>Name <input name="name" required maxLength={200} className={field} /></label>
-                <label>Email <input name="email" type="email" maxLength={254} className={field} /></label>
-                <label>International mobile <input name="phone" type="tel" placeholder="+44…" maxLength={16} className={field} /></label>
-                <label>Acquisition record <select name="organisation_id" className={field}>
-                    <option value="">Independent prospect</option>
-                    {directory.acquisition.map(item => <option key={item.organisation_id} value={item.organisation_id}>{item.name}{item.has_acquisition ? ' (acquisition)' : ''}</option>)}
+    function renderHistory(records: Message[]) {
+        if (!records.length) return <p className="cc-empty">No messages yet.</p>
+        return <div className="cc-stack">{records.map(message => <article key={message.id} className="cc-card cc-history">
+            <div className="cc-bar"><h4>{message.subject}</h4><span className="cc-status" data-status={message.status}>{statusLabel(message.status)}</span></div>
+            <p>{channelNames[message.channel]} · To {message.recipient}{message.cc.length > 0 && ' · CC ' + message.cc.join(', ')}</p>
+            <time>{readableDate(message.sent_at ?? message.submitted_at ?? message.scheduled_at ?? message.created_at)}</time>
+            <details><summary>Message and audit details</summary>
+                <p className="cc-body">{message.body}</p><p>Sender ID {message.sender_id}</p>
+                {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
+            </details>
+            {message.status === 'draft' && <button type="button" className="cc-button" onClick={() => { setReview([message]); setOverlay('review') }}>Review draft</button>}
+            {['draft', 'scheduled'].includes(message.status) && <button type="button" className="cc-button" disabled={busy} onClick={() => processMessages([message], 'cancel')}>Cancel message</button>}
+        </article>)}</div>
+    }
+
+    return <section className="cc cc-page" aria-labelledby="customer-communications-title">
+        <header className="cc-bar cc-header">
+            <div><h2 id="customer-communications-title">Customer Communications</h2><p>Manage customer engagement and onboarding</p></div>
+            <button type="button" className="cc-button cc-primary" disabled={busy} onClick={() => openCompose()}><Plus size={17} /> Compose</button>
+        </header>
+        <dl className="cc-metrics">
+            {([['Contacts', summary?.contacts], ['Messages sent', summary?.sent], ['Documents', summary?.documents]] as const).map(([label, count]) =>
+                <div className="cc-card" key={label}><dt>{label}</dt><dd>{count ?? '—'}</dd></div>)}
+        </dl>
+        <nav className="cc-tabs" aria-label="Customer Communications sections">
+            {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => { setTab(item); setMenu(''); if (item === 'Messages') setContactId('') }}>{item}</button>)}
+        </nav>
+        {notice && <p className="cc-notice" role="status">{notice}</p>}
+        {(tab === 'Overview' || tab === 'Contacts') && <section className="cc-panel" aria-label="Customers and prospects">
+            <div className="cc-bar"><h3>Customers and prospects</h3>
+                <button type="button" className="cc-button" disabled={busy} onClick={() => setOverlay('contact')}><UserRoundPlus size={16} /> Add contact</button>
+            </div>
+            <label className="cc-search"><Search size={17} /><input value={query} onChange={event => { setQuery(event.target.value); setMenu('') }} placeholder="Search contacts..." aria-label="Search contacts" /></label>
+            {visibleContacts.length === 0 && <p className="cc-empty">{directory.contacts.length ? 'No contacts match your search.' : 'No contacts yet. Add a customer or prospect to get started.'}</p>}
+            <ul className="cc-directory">
+                {visibleContacts.map(item => <li className="cc-contact" key={item.id}>
+                    <button className="cc-person" type="button" onClick={() => openContact(item.id)}>
+                        <span aria-hidden="true" className="cc-avatar">{item.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
+                        <span><strong>{item.name}</strong><small>{item.organisation_id ? 'Customer' : 'Prospect'}</small></span>
+                    </button>
+                    <div className="cc-actions">
+                        <button className="cc-icon" type="button" aria-label={'Email ' + item.name} title={item.email ? 'Compose email' : 'No email address'} disabled={!item.email || busy} onClick={() => openCompose('email', item.id)}><Mail size={17} /></button>
+                        <button className="cc-icon" type="button" aria-label={'WhatsApp ' + item.name} title={item.phone ? 'Compose WhatsApp message' : 'No mobile number'} disabled={!item.phone || busy} onClick={() => openCompose('whatsapp', item.id)}><MessageCircle size={17} /></button>
+                        <div className="cc-context" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu('') }} onKeyDown={event => {
+                            if (event.key === 'Escape') { setMenu(''); event.currentTarget.querySelector('button')?.focus() }
+                        }}>
+                            <button className="cc-icon cc-more" type="button" aria-expanded={menu === item.id} aria-label={'More actions for ' + item.name} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Ellipsis size={19} /></button>
+                            {menu === item.id && <div className="cc-popover">
+                                <button type="button" onClick={() => openContact(item.id)}>Contact details and consent</button>
+                                <button type="button" onClick={() => { setContactId(item.id); setMenu(''); setTab('Messages') }}>Communication history</button>
+                            </div>}
+                        </div>
+                    </div>
+                </li>)}
+            </ul>
+            {tab === 'Contacts' && contact && <div className="cc-card cc-stack">
+                <h3>{contact.name}</h3><p>{contact.email ?? 'No email address'} · {contact.phone ?? 'No mobile number'}</p>
+                <fieldset className="cc-consent" disabled={busy}><legend>Channel permissions</legend>
+                    {(Object.keys(channelNames) as Channel[]).map(method => <label key={method}>
+                        <input type="checkbox" checked={allowedFor(contact, method)} disabled={!addressFor(contact, method)}
+                            onChange={event => updatePreference(method, event.target.checked)} />
+                        {channelNames[method]} <small>{!addressFor(contact, method) ? 'Missing details' : allowedFor(contact, method) ? 'Allowed' : 'Opted out or no consent'}</small>
+                    </label>)}
+                </fieldset>
+                {history.preferences.length > 0 && <details><summary>Permission audit history</summary>
+                    {history.preferences.map(item => <p key={item.id}>{channelNames[item.channel]} · {item.allowed ? 'Allowed' : 'Opted out'} · {readableDate(item.created_at)} · {item.actor_id ?? 'Provider'} · {item.evidence}</p>)}
+                </details>}
+            </div>}
+        </section>}
+        {tab === 'Messages' && <section className="cc-panel">
+            <div className="cc-bar"><h3>Communication history</h3><button className="cc-button" type="button" disabled={busy} onClick={() => void run(async () => {
+                await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
+            })}>Refresh</button></div>
+            <label>Filter by contact<select value={contactId} onChange={event => setContactId(event.target.value)}>
+                <option value="">All contacts</option>{directory.contacts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+            </select></label>
+            {renderHistory(contactId ? history.records : messages)}
+            {contactId && history.replies.length > 0 && <section className="cc-stack"><h3>Incoming replies</h3>{history.replies.map(reply => <article className="cc-card" key={reply.provider_id}>
+                <small>{channelNames[reply.channel]} · {readableDate(reply.created_at)}</small><p className="cc-body">{reply.body}</p>
+            </article>)}</section>}
+        </section>}
+        {tab === 'Templates' && <section className="cc-panel"><div className="cc-bar"><h3>Message templates</h3><button className="cc-button" type="button" onClick={() => openCompose()}>Create from composer</button></div>
+            {!directory.templates.length && <p className="cc-empty">No templates yet. Save a message as a template from the composer.</p>}
+            {directory.templates.map(template => <article className="cc-card cc-resource" key={template.id}>
+                <div><h4>{template.name}</h4><p>{channelNames[template.channel]} · {template.subject}</p></div>
+                <button type="button" className="cc-button" onClick={() => openCompose(template.channel, '', template)}>Use template</button>
+            </article>)}
+        </section>}
+        {tab === 'Documents' && <section className="cc-panel"><div className="cc-bar"><h3>Document library</h3><button className="cc-button" type="button" onClick={() => setOverlay('upload')}><Plus size={17} /> Upload document</button></div>
+            {!directory.library.length && <p className="cc-empty">No documents yet. Upload a PDF or Word document to reuse it in messages.</p>}
+            {directory.library.map(document => <article className="cc-card cc-resource" key={document.id}>
+                <h4><FileText size={17} /> {document.filename}</h4>
+                <button type="button" className="cc-button" onClick={() => openCompose('email', '', undefined, document.id)}>Attach to message</button>
+            </article>)}
+        </section>}
+        {overlay === 'contact' && <Modal title="Add contact" description="Add a prospect or link a contact to an existing customer organisation." busy={busy} onClose={() => setOverlay(null)}>
+            <form className="cc-modal-content" onSubmit={addContact}><div className="cc-modal-body cc-stack"><fieldset disabled={busy} className="cc-form-grid">
+                <label>Name<input name="name" required maxLength={200} autoFocus /></label>
+                <label>Email<input name="email" type="email" maxLength={254} /></label>
+                <label>International mobile<input name="phone" type="tel" placeholder="+44…" maxLength={16} /></label>
+                <label>Acquisition record<select name="organisation_id"><option value="">Independent prospect</option>
+                    {directory.acquisition.map(item => <option key={item.organisation_id} value={item.organisation_id}>{item.name}</option>)}
                 </select></label>
-                <label>Use a demo enquiry <select defaultValue="" className={field} onChange={event => {
+                <label className="cc-wide">Use a demo enquiry<select defaultValue="" onChange={event => {
                     const lead = directory.leads.find(item => item.id === event.target.value)
                     const form = event.currentTarget.form
                     if (!lead || !form) return
-                    const values = { name: lead.name, email: lead.email, phone: lead.phone ?? '' }
-                    for (const [name, value] of Object.entries(values)) {
+                    for (const [name, value] of Object.entries({ name: lead.name, email: lead.email, phone: lead.phone ?? '' })) {
                         const input = form.elements.namedItem(name)
                         if (input instanceof HTMLInputElement) input.value = value
                     }
-                }}>
-                    <option value="">Choose an enquiry</option>
-                    {directory.leads.map(item => <option key={item.id} value={item.id}>{item.organisation} · {item.name}</option>)}
+                }}><option value="">Choose an enquiry</option>
+                    {directory.leads.map(lead => <option key={lead.id} value={lead.id}>{lead.organisation} · {lead.name}</option>)}
                 </select></label>
-                <button className={field}>Add contact</button>
             </fieldset>
-        </form>
-        <form onSubmit={event => {
-            event.preventDefault()
-            const form = event.currentTarget
-            const file = new FormData(form).get('upload')
-            if (!(file instanceof File) || !file.size) return
-            void run(async () => {
-                await call('add_document', { document: await encode(file) })
-                await reloadDirectory()
-                form.reset()
-                setNotice('Document added to the private library.')
-            })
-        }}>
-            <fieldset disabled={busy}>
-                <legend>Document library</legend>
-                <label>Upload PDF or Word <input name="upload" type="file" accept=".pdf,.docx" required /></label>
-                <button className={field}>Add to library</button>
-            </fieldset>
-        </form>
-        <label>Customer directory <select disabled={busy} value={contactId} onChange={event => {
-            setContactId(event.target.value)
-            setExtras([])
-        }} className={field}>
-            <option value="">Choose a contact</option>
-            {directory.contacts.map(item => <option key={item.id} value={item.id}>{item.name} ({item.email ?? item.phone})</option>)}
-        </select></label>
-        {contact && <>
-            <fieldset disabled={busy} className="flex flex-wrap gap-4">
-                <legend>Communication permissions for {contact.name}</legend>
-                {(Object.keys(channelNames) as Channel[]).map(method => <label key={method}>
-                    <input type="checkbox" checked={contact[method + '_allowed' as `${Channel}_allowed`]}
-                        onChange={event => updatePreference(method, event.target.checked)} /> {channelNames[method]}
-                </label>)}
-            </fieldset>
-            <form onSubmit={saveDraft}>
-                <fieldset disabled={busy} className="grid gap-3">
-                    <legend>Compose message</legend>
-                    <label>Channel <select value={channel} className={field} onChange={event => {
-                        setChannel(event.target.value as Channel)
-                        setProviderTemplate('')
-                    }}>
-                        {(Object.keys(channelNames) as Channel[]).map(method => <option key={method} value={method}>
-                            {channelNames[method]}{directory.channels[method] ? '' : method === 'sms' ? ' (Not configured)' : ' (Delivery unavailable)'}
-                        </option>)}
+            {notice && <p role="status" className="cc-notice">{notice}</p>}
+            </div><footer><button type="submit" className="cc-button cc-primary" disabled={busy}>Add contact</button></footer></form>
+        </Modal>}
+        {overlay === 'upload' && <Modal title="Upload document" description="Add a PDF or Word document to the private communications library." busy={busy} onClose={() => setOverlay(null)}>
+            <form className="cc-modal-content" onSubmit={event => {
+                event.preventDefault()
+                const file = new FormData(event.currentTarget).get('upload')
+                if (!(file instanceof File) || !file.size) return
+                void run(async () => {
+                    await call('add_document', { document: await encode(file) })
+                    await reloadDirectory()
+                    setOverlay(null)
+                    setNotice('Document added to the private library.')
+                })
+            }}>
+                <div className="cc-modal-body cc-stack"><label>PDF or Word document<input name="upload" type="file" accept=".pdf,.docx" required disabled={busy} /></label>
+                {notice && <p role="status" className="cc-notice">{notice}</p>}
+                </div><footer><button className="cc-button cc-primary" disabled={busy}>Add to library</button></footer>
+            </form>
+        </Modal>}
+        {overlay === 'compose' && <Modal title="Compose message" description="Choose a channel and recipients, then add your message and any attachments." busy={busy} onClose={() => setOverlay(null)}>
+            <form className="cc-modal-content" onSubmit={saveDraft}>
+                <div className="cc-modal-body cc-stack"><fieldset className="cc-form-grid" disabled={busy}>
+                    <label>Channel<select value={channel} onChange={event => {
+                        setChannel(event.target.value as Channel); setProviderTemplate('')
+                    }}>{(Object.keys(channelNames) as Channel[]).map(method => <option key={method} value={method}
+                        disabled={method === 'sms' && !directory.channels.sms}>
+                        {channelNames[method]}{directory.channels[method] ? '' : method === 'sms' ? ' (Not configured)' : ' (Delivery unavailable)'}
+                    </option>)}</select></label>
+                    <label>Customer directory<select value={startingId} required onChange={event => {
+                        setStartingId(event.target.value); setExtras(items => items.filter(item => item !== event.target.value))
+                    }}><option value="">Choose a recipient</option>
+                        {directory.contacts.map(item => <option key={item.id} value={item.id}>{item.name} ({addressFor(item, channel) ?? 'Missing details'})</option>)}
                     </select></label>
-                    <label>Additional recipients <select multiple value={extras} className={field}
-                        onChange={event => setExtras(Array.from(event.target.selectedOptions, option => option.value))}>
-                        {directory.contacts.filter(item => item.id !== contactId).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select></label>
-                    <ul aria-label="Recipient review">
-                        {selected.map(item => <li key={item.id}>{item.name} · {getAddress(item, channel) ?? 'Missing address'} · {item[channel + '_allowed' as `${Channel}_allowed`] ? 'Allowed' : 'Permission required'}</li>)}
-                    </ul>
-                    <label>Template <select key={channel} defaultValue="" className={field} onChange={event => {
+                    <details className="cc-wide cc-card"><summary>Additional recipients {extras.length ? '(' + extras.length + ')' : ''}</summary>
+                        <div className="cc-checklist">{directory.contacts.filter(item => item.id !== startingId).map(item => <label key={item.id}>
+                            <input type="checkbox" checked={extras.includes(item.id)} onChange={event => {
+                                const checked = event.target.checked
+                                setExtras(items => checked ? [...items, item.id] : items.filter(id => id !== item.id))
+                            }} /> {item.name}
+                        </label>)}</div>
+                    </details>
+                    {!!selected.length && <ul className="cc-wide cc-recipients" aria-label="Recipient review">{selected.map(item => <li key={item.id}>
+                        {item.name} · {addressFor(item, channel) ?? 'Missing address'} · {allowedFor(item, channel) ? 'Allowed' : 'Permission required'}
+                    </li>)}</ul>}
+                    <label className="cc-wide">Template<select key={channel} defaultValue="" onChange={event => {
                         const template = directory.templates.find(item => item.id === event.target.value)
                         if (template) { setSubject(template.subject); setBody(template.body); setProviderTemplate(template.provider_template ?? '') }
-                    }}>
-                        <option value="">Choose a template</option>
-                        {directory.templates.filter(template => template.channel === channel).map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
+                    }}><option value="">Choose a template</option>
+                        {directory.templates.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select></label>
-                    {channel === 'email' && extras.length === 0 && <label>CC <input name="cc" className={field} placeholder="Separate addresses with commas" /></label>}
-                    <label>{channel === 'email' ? 'Subject' : 'Internal message title'} <input value={subject} onChange={event => setSubject(event.target.value)} required maxLength={200} className={'w-full ' + field} /></label>
-                    {channel === 'whatsapp' ? <label>Approved WhatsApp template <select required value={providerTemplate} onChange={event => setProviderTemplate(event.target.value)} className={field}>
+                    {channel === 'email' && extras.length === 0 && <label className="cc-wide">CC<input name="cc" placeholder="Separate addresses with commas" /></label>}
+                    <label className="cc-wide">{channel === 'email' ? 'Subject' : 'Internal message title'}<input value={subject} onChange={event => setSubject(event.target.value)} required maxLength={200} /></label>
+                    {channel === 'whatsapp' ? <label className="cc-wide">Approved WhatsApp template<select required value={providerTemplate} onChange={event => setProviderTemplate(event.target.value)}>
                         <option value="">Choose an approved template</option>
-                        {Object.entries(directory.approved).map(([sid, item]) => <option key={sid} value={sid}>{sid}{item.document ? ' (document)' : ''}</option>)}
-                    </select></label> : <label>Message <textarea value={body} onChange={event => setBody(event.target.value)} required maxLength={channel === 'sms' ? 1000 : 20000} className={'w-full ' + field} rows={6} /></label>}
-                    <label>Documents <input name="documents" type="file" multiple={channel === 'email'} accept=".pdf,.docx" /> PDF or Word (.docx), up to 5 MiB total.</label>
-                    <label>Library document <select name="library" className={field}>
-                        <option value="">None</option>
+                        {Object.entries(directory.approved).map(([key, item]) => <option key={key} value={key}>{key}{item.document ? ' (document)' : ''}</option>)}
+                    </select></label> : <label className="cc-wide">Message<textarea value={body} onChange={event => setBody(event.target.value)} required rows={6} maxLength={channel === 'sms' ? 1000 : 20000} /></label>}
+                    <label>Documents<input name="documents" type="file" multiple={channel === 'email'} accept=".pdf,.docx" onChange={event => setFiles(Array.from(event.target.files ?? []))} /><small>PDF or Word (.docx), up to 5 MiB total.</small></label>
+                    <label>Library document<select name="library" value={libraryId} onChange={event => setLibraryId(event.target.value)}><option value="">None</option>
                         {directory.library.map(item => <option key={item.id} value={item.id}>{item.filename}</option>)}
                     </select></label>
-                    <div className="flex gap-3">
-                        <button className={field}>Save draft</button>
-                        <button type="button" className={field} disabled={!subject.trim() || !(channel === 'whatsapp' ? providerTemplate : body.trim())} onClick={() => {
-                            const name = window.prompt('Template name')
-                            if (name?.trim()) void run(async () => {
-                                await call('add_template', { name, subject, body: body || 'Approved WhatsApp template', channel, provider_template: providerTemplate })
-                                await reloadDirectory()
-                                setNotice('Template saved.')
-                            })
-                        }}>Save as template</button>
-                    </div>
                 </fieldset>
+                {notice && <p role="status" className="cc-notice">{notice}</p>}
+                </div><footer>
+                    <button type="button" className="cc-button" disabled={busy || !subject.trim() || !(channel === 'whatsapp' ? providerTemplate : body.trim())} onClick={() => {
+                        const name = window.prompt('Template name')
+                        if (name?.trim()) void run(async () => {
+                            await call('add_template', { name, subject, body: body || 'Approved WhatsApp template', channel, provider_template: providerTemplate })
+                            await reloadDirectory()
+                            setNotice('Template saved.')
+                        })
+                    }}>Save as template</button>
+                    <button type="submit" className="cc-button cc-primary" disabled={busy}>Save draft</button>
+                </footer>
             </form>
-            {directory.scheduler && <label>Schedule date and time <input type="datetime-local" value={scheduleAt} onChange={event => setScheduleAt(event.target.value)} className={field} /></label>}
-            {review.length > 0 && <div className="space-y-2 rounded border border-current/20 p-3">
-                <h3>Review bulk recipients</h3>
-                <ul>{review.map(message => <li key={message.id}>{channelNames[message.channel]} · {message.recipient} · {message.subject}</li>)}</ul>
-                <button type="button" className={field} disabled={busy || !review.every(item => directory.channels[item.channel])}
-                    onClick={() => processMessages(review, 'send')}>Send reviewed batch</button>
-                {directory.scheduler && <button type="button" className={field} disabled={busy || !scheduleAt} onClick={() => processMessages(review, 'schedule')}>Schedule reviewed batch</button>}
-            </div>}
-            <div className="space-y-3">
-                <div className="flex items-center gap-3"><h3 className="font-semibold">Communication history</h3>
-                    <button type="button" disabled={busy} onClick={() => void run(() => reloadHistory(contactId))}>Refresh</button></div>
-                {history.records.length === 0 && <p>No messages yet.</p>}
-                {history.records.map(message => <article key={message.id} className="space-y-1 rounded border border-current/20 p-3">
-                    <h4 className="font-semibold">{message.subject}</h4>
-                    <p>{message.status} · {new Date(message.sent_at ?? message.submitted_at ?? message.scheduled_at ?? message.created_at).toLocaleString()} · {channelNames[message.channel]}</p>
-                    <p>To {message.recipient}{message.cc.length > 0 && ' · CC ' + message.cc.join(', ')}</p>
-                    <p>Sender ID {message.sender_id}</p>
-                    <p className="whitespace-pre-wrap">{message.body}</p>
-                    {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
-                    {message.status === 'draft' && <>
-                        <button type="button" disabled={busy || !directory.channels[message.channel]} className={field} onClick={() => processMessages([message], 'send')}>Send message</button>
-                        {directory.scheduler && <button type="button" disabled={busy || !scheduleAt} className={field} onClick={() => processMessages([message], 'schedule')}>Schedule</button>}
-                    </>}
-                    {['draft','scheduled'].includes(message.status) && <button type="button" disabled={busy} className={field} onClick={() => processMessages([message], 'cancel')}>Cancel message</button>}
-                </article>)}
-                {!!history.replies.length && <section>
-                    <h3 className="font-semibold">Incoming replies</h3>
-                    {history.replies.map(reply => <p key={reply.provider_id}>{channelNames[reply.channel]} · {new Date(reply.created_at).toLocaleString()} · {reply.body}</p>)}
-                </section>}
-                {!!history.preferences.length && <details>
-                    <summary>Communication permissions history</summary>
-                    {history.preferences.map(preference => <p key={preference.id}>{channelNames[preference.channel]} · {preference.allowed ? 'Allowed' : 'Opted out'} · {new Date(preference.created_at).toLocaleString()} · {preference.actor_id ?? 'Provider'} · {preference.evidence}</p>)}
-                </details>}
-            </div>
-        </>}
+        </Modal>}
+        {overlay === 'review' && <Modal title="Review draft" description="Check the recipients, message and attached documents before sending." busy={busy} onClose={() => setOverlay(null)}>
+            <div className="cc-modal-content"><div className="cc-modal-body cc-stack">{review.map(message => <article className="cc-card cc-stack" key={message.id}>
+                <div className="cc-bar"><h4>{message.subject}</h4><span className="cc-status" data-status={message.status}>{statusLabel(message.status)}</span></div>
+                <p>{channelNames[message.channel]} · To {message.recipient}</p>
+                {!!message.cc.length && <p>CC {message.cc.join(', ')}</p>}
+                <p className="cc-body">{message.body}</p>
+                {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
+            </article>)}
+            {directory.scheduler && <label>Schedule date and time<input type="datetime-local" value={scheduleAt} onChange={event => setScheduleAt(event.target.value)} /></label>}
+            {notice && <p role="status" className="cc-notice">{notice}</p>}
+            </div><footer>
+                <button type="button" className="cc-button" disabled={busy} onClick={() => setOverlay(null)}>Keep draft</button>
+                {directory.scheduler && <button type="button" className="cc-button" disabled={busy || !scheduleAt} onClick={() => processMessages(review, 'schedule')}>Schedule</button>}
+                <button type="button" className="cc-button cc-primary" disabled={busy || !review.length || !review.every(item => directory.channels[item.channel])}
+                    onClick={() => processMessages(review, 'send')}>Confirm send</button>
+            </footer></div>
+        </Modal>}
     </section>
 }

@@ -2757,10 +2757,12 @@ function OperationalAdminPortal({
                         </nav>
                     </aside>
 
-                    <main className="min-w-0">
-                        <CompetitionRulesGate profile={effectiveProfile}>
-                            {renderActiveModule()}
-                        </CompetitionRulesGate>
+                    <main className={activeTab === 'Customer Communications' ? 'order-first min-w-0 lg:order-none' : 'min-w-0'}>
+                        {activeTab === 'Customer Communications' ? renderActiveModule() : (
+                            <CompetitionRulesGate profile={effectiveProfile}>
+                                {renderActiveModule()}
+                            </CompetitionRulesGate>
+                        )}
                     </main>
                 </div>
             </div>

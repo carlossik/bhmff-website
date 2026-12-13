@@ -160,13 +160,20 @@ test('disposable platform communications with real Auth, database and captured e
         const platformSection = page.getByRole('button', { name: 'TournamentHQ Platform', exact: true })
         if ((await platformSection.getAttribute('aria-expanded')) === 'false') await platformSection.click()
         await page.getByRole('button', { name: 'Customer Communications', exact: true }).click()
-        await page.getByLabel('Customer directory').selectOption(id)
+        await page.getByRole('button', { name: 'Compose', exact: true }).click()
+        const composer = page.getByRole('dialog', { name: 'Compose message' })
+        await composer.getByRole('img', { name: 'TournamentHQ' }).waitFor()
+        await composer.getByText('Platform Communications', { exact: true }).waitFor()
+        await composer.getByLabel('Customer directory').selectOption(id)
         await page.getByLabel('Subject', { exact: true }).fill('Synthetic GDPR pack')
         await page.getByLabel('CC', { exact: true }).fill('copy@example.invalid')
         await page.getByLabel('Message', { exact: true }).fill('Synthetic onboarding')
         await page.locator('input[name=documents]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
         await page.getByRole('button', { name: 'Save draft' }).click()
-        await page.getByText('Documents GDPR.pdf').waitFor()
+        const review = page.getByRole('dialog', { name: 'Review draft' })
+        await review.getByRole('img', { name: 'TournamentHQ' }).waitFor()
+        await review.getByText('Documents GDPR.pdf').waitFor()
+        await review.getByRole('button', { name: 'Keep draft' }).click()
         const snapshot = await (await call(operator.token, 'history', { contact_id: id })).json()
         assert.equal(snapshot.records.length, 1)
         const draft = snapshot.records[0]
@@ -179,7 +186,7 @@ test('disposable platform communications with real Auth, database and captured e
         assert.deepEqual(deliveries[0].message.attachments, [{ filename: 'GDPR.pdf', content: pdf.toString('base64') }])
         assert.deepEqual(deliveries[0].message.cc, ['copy@example.invalid'])
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-        await page.getByText(/^sent ·/).waitFor()
+        await page.getByText('Sent', { exact: true }).waitFor()
         const event = JSON.stringify({
             type: 'email.delivered', created_at: new Date().toISOString(),
             data: { email_id: providerId, tags: { platform_customer_message: draft.id } },
@@ -197,7 +204,7 @@ test('disposable platform communications with real Auth, database and captured e
             assert.equal(response.status, status)
         }
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-        await page.getByText(/^delivered ·/).waitFor()
+        await page.getByText('Delivered', { exact: true }).waitFor()
         const makeDraft = async (channel, extra = {}) => {
             const response = await call(operator.token, 'draft', {
                 id: crypto.randomUUID(), contact_id: id, channel, cc: [], subject: 'Synthetic onboarding', body: 'Welcome {{name}}',

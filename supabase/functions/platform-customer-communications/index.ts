@@ -103,6 +103,20 @@ Deno.serve(async request => {
         const { admin, user } = await requirePlatformAdmin(request)
         const input = await readJson(request)
         switch (input.action) {
+            case 'summary': {
+                const [contacts, sent, documents] = await Promise.all([
+                    admin.from('platform_customer_contacts').select('id', { count: 'exact', head: true }),
+                    admin.from('platform_customer_messages').select('id', { count: 'exact', head: true }).not('sent_at', 'is', null),
+                    admin.from('platform_customer_documents').select('id', { count: 'exact', head: true }),
+                ])
+                for (const result of [contacts, sent, documents]) requireResult(result)
+                return jsonResponse({ contacts: contacts.count ?? 0, sent: sent.count ?? 0, documents: documents.count ?? 0 })
+            }
+            case 'messages': {
+                const messages = requireResult(await admin.from('platform_customer_messages').select(messageFields)
+                    .order('created_at', { ascending: false }).limit(100))
+                return jsonResponse({ records: messages ?? [] })
+            }
             case 'directory': {
                 const [contacts, templates, acquisition, library, leads] = await Promise.all([
                     admin.from('platform_customer_contacts').select(contactFields).order('name').limit(500),
