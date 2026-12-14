@@ -128,6 +128,15 @@ Deno.test('webhook signatures reject modified payloads and different app secrets
     assert(!await validMetaSignature(raw, signature, 'other-secret'))
     assert(!await validMetaSignature(raw, null, 'secret'))
 })
+Deno.test('tenant setup rejects the platform sender before session, database or Meta operations', async () => {
+    const unavailableAdmin = new Proxy({}, { get() { throw new Error('Unexpected database access') } })
+    const input = { wabaId: '100', phoneNumberId: '1338033572733418' }
+    await rejects(() => connectWhatsApp(unavailableAdmin as any, 'club-a', 'user-a',
+        { ...input, code: 'code', sessionId: 'session' }), 'reserved for TournamentHQ')
+    await rejects(() => provisionWhatsAppConnection(unavailableAdmin as any, 'club-a', 'user-a',
+        { ...input, token: 'synthetic', onboardingMode: 'platform' }), 'reserved for TournamentHQ')
+})
+
 Deno.test('connection rejects expired sessions before making any Meta request', async () => {
     setup()
     const original = globalThis.fetch
