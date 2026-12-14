@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { validateDocuments } from '../../supabase/functions/platform-customer-communications/documents.ts'
 
 const migration = await readFile(new URL('../../supabase/migrations/20261212000100_platform_customer_communications.sql', import.meta.url), 'utf8')
+const senderReservation = await readFile(new URL('../../supabase/migrations/20261214000100_reserve_platform_whatsapp_sender.sql', import.meta.url), 'utf8')
 const pdf = Buffer.from('%PDF-1.7\n%%EOF').toString('base64')
 // Synthetic ZIP with the two required Word package entries.
 const docx = 'UEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLMprswryUgtyUzWtwMAUEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKa7MK8lILclM1rcDAFBLAQIUABQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAAAAAAAAAAAAAAAAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAgAWLiMXUTQIYgOAAAADAAAABEAAAAAAAAAAAAAAAAAPwAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAACAAIAgAAAAHwAAAAAAA=='
@@ -16,6 +17,30 @@ test('customer documents enforce type, count and overall size', () => {
     assert.throws(() => validateDocuments(Array(6).fill({ filename: 'GDPR.pdf', content: pdf })), /five documents/)
     const oversized = Buffer.from('%PDF-1.7\n' + ' '.repeat(5 * 1024 * 1024) + '%%EOF').toString('base64')
     assert.throws(() => validateDocuments([{ filename: 'GDPR.pdf', content: oversized }]), /5 MiB/)
+})
+
+test('the database reserves the platform sender on tenant inserts and updates', async () => {
+    const db = new PGlite()
+    try {
+        await db.exec(`
+            create role service_role bypassrls;
+            create table public.organisation_whatsapp_connections (
+                organisation_id text primary key, phone_number_id text not null unique
+            );
+            grant select, insert, update on public.organisation_whatsapp_connections to service_role;
+            insert into public.organisation_whatsapp_connections values ('existing-club', '48111');
+        `)
+        await db.exec(senderReservation)
+        await db.exec('set role service_role')
+        const reserved = { code: '23514', constraint: 'organisation_whatsapp_connections_exclude_platform_sender' }
+        await assert.rejects(db.exec("insert into public.organisation_whatsapp_connections values ('club', '1338033572733418')"), reserved)
+        await assert.rejects(db.exec("update public.organisation_whatsapp_connections set phone_number_id = '1338033572733418'"), reserved)
+        await db.exec("update public.organisation_whatsapp_connections set phone_number_id = '48112'")
+        assert.deepEqual((await db.query('select phone_number_id from public.organisation_whatsapp_connections')).rows,
+            [{ phone_number_id: '48112' }])
+    } finally {
+        await db.close()
+    }
 })
 
 test('customer records are private and signed provider events can arrive before the send response', async () => {
