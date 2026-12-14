@@ -39,17 +39,26 @@ function metaSender() {
     return /^\d+$/.test(waba) && /^\d+$/.test(phone) && token ? { waba, phone, token } : null
 }
 
+const platformTemplates = new Map([
+    ['thq_customer_welcome', false],
+    ['thq_document_delivery', true],
+    ['thq_information_request', false],
+    ['thq_support_update', false],
+    ['thq_onboarding_update', false],
+    ['thq_demo_confirmation', false],
+])
+
 export async function approvedTemplates() {
     const sender = metaSender()
     if (!sender) return []
     const templates = await listMetaUtilityTemplates(sender.waba, sender.token, true)
     // The onboarding composer supports one recipient-name variable and an optional document header.
-    return templates.filter(template => templateFields(template).every(field =>
-        field.key === 'body:1' || field.key === 'body:name'))
-        .map(template => ({
-            key: template.name + ':' + template.language, template,
-            document: template.components.some(component => component.type === 'HEADER' && component.format === 'DOCUMENT'),
-        }))
+    return templates.flatMap(template => {
+        const document = template.components.some(component => component.type === 'HEADER' && component.format === 'DOCUMENT')
+        if (platformTemplates.get(template.name) !== document || templateFields(template).some(field =>
+            field.key !== 'body:1' && field.key !== 'body:name')) return []
+        return [{ key: template.name + ':' + template.language, template, document }]
+    })
 }
 
 export async function resolveWhatsAppTemplate(ref: string | null, hasDocument: boolean) {

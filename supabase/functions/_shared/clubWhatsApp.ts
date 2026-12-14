@@ -114,11 +114,19 @@ export function connectionReady(connection: WhatsAppConnection | null): boolean 
         new Date(connection.token_expires_at).getTime() > Date.now()))
 }
 
+function assertTenantWhatsAppSender(phoneNumberId: string) {
+    if (phoneNumberId === '1338033572733418' ||
+        phoneNumberId === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+        throw new Error('This WhatsApp number is reserved for TournamentHQ Platform Administration.')
+    }
+}
+
 export async function connectWhatsApp(admin: SupabaseClient, organisationId: string, userId: string,
     input: { code: string; wabaId: string; phoneNumberId: string; sessionId: string }): Promise<void> {
     if (!/^\d+$/.test(input.wabaId) || !/^\d+$/.test(input.phoneNumberId) || input.code.length > 4096) {
         throw new Error('Invalid WhatsApp connection response.')
     }
+    assertTenantWhatsAppSender(input.phoneNumberId)
     const { data: session, error: sessionError } = await admin.from('whatsapp_onboarding_sessions')
         .delete().eq('id', input.sessionId).eq('organisation_id', organisationId).eq('user_id', userId)
         .gt('expires_at', new Date().toISOString()).select('onboarding_mode').maybeSingle()
@@ -141,6 +149,7 @@ export async function connectWhatsApp(admin: SupabaseClient, organisationId: str
 export async function provisionWhatsAppConnection(admin: SupabaseClient, organisationId: string, userId: string,
     input: { token: string; wabaId: string; phoneNumberId: string; onboardingMode: 'business_app' | 'platform' }): Promise<void> {
     if (!/^\d+$/.test(input.wabaId) || !/^\d+$/.test(input.phoneNumberId) || !input.token.trim()) throw new Error('Invalid WhatsApp sender configuration.')
+    assertTenantWhatsAppSender(input.phoneNumberId)
     const appId = metaEnvironment('THQ_META_APP_ID')
     const appSecret = metaEnvironment('THQ_META_APP_SECRET')
     const token = input.token

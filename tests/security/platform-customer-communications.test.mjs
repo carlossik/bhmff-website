@@ -18,11 +18,58 @@ const password = 'CI-only-communications-2026!'
 const pdf = Buffer.from('%PDF-1.7\n%%EOF')
 const providerId = 'synthetic-provider-id'
 const phone = '+447700900123'
-const template = 'gdpr_onboarding:en_GB'
+const template = 'thq_document_delivery:en'
 const metaPhone = '10001112222'
 const metaWaba = '20001112222'
 const twilioAccount = 'AC' + '1'.repeat(32)
 const platformUrl = 'https://platform.example.invalid' + path
+
+const body = { type: 'BODY', text: 'Hello {{1}}' }
+const documentHeader = { type: 'HEADER', format: 'DOCUMENT' }
+const entry = (name, components = [body], overrides = {}) => ({
+    name, language: 'en', category: 'UTILITY', status: 'APPROVED', components, ...overrides,
+})
+const platformInventory = [
+    entry('fixture_update'),
+    entry('thq_customer_welcome'),
+    entry('thq_document_delivery', [documentHeader, body]),
+    entry('thq_information_request', [body], { status: 'PENDING' }),
+    entry('thq_onboarding_update', [body], { category: 'MARKETING' }),
+    entry('thq_support_update', [{ ...body, text: 'Hello {{2}}' }]),
+    entry('thq_demo_confirmation', [documentHeader, body]),
+    entry('thq_document_delivery', [body], { language: 'en_US' }),
+]
+
+test('platform WhatsApp lists and resolves only approved compatible platform templates', async () => {
+    const env = {
+        PLATFORM_CUSTOMER_META_WABA_ID: metaWaba, PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID: metaPhone,
+        PLATFORM_CUSTOMER_META_ACCESS_TOKEN: 'synthetic-token', THQ_META_GRAPH_VERSION: 'v23.0',
+    }
+    const fetchTemplates = async input => {
+        assert.equal(new URL(input).pathname, '/v23.0/' + metaWaba + '/message_templates')
+        return Response.json({ data: platformInventory })
+    }
+    const modules = new Map()
+    function load(file) {
+        if (modules.has(file)) return modules.get(file)
+        const exports = {}
+        modules.set(file, exports)
+        const require = specifier => specifier.startsWith('npm:') ? {} : load(resolve(dirname(file), specifier))
+        const source = ts.transpileModule(readFileSync(file, 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+        }).outputText
+        runInNewContext(source, {
+            exports, require, TextEncoder, AbortSignal, fetch: fetchTemplates, Deno: { env: { get: key => env[key] } },
+        }, { filename: file })
+        return exports
+    }
+    const { approvedTemplates, resolveWhatsAppTemplate } = load(resolve('supabase/functions/platform-customer-communications/transport.ts'))
+    assert.deepEqual(Array.from(await approvedTemplates(), item => item.key), ['thq_customer_welcome:en', template])
+    assert.equal((await resolveWhatsAppTemplate(template, true)).name, 'thq_document_delivery')
+    for (const [key, attachment] of [['fixture_update:en', false], [template, false], ['thq_customer_welcome:en', true]]) {
+        await assert.rejects(resolveWhatsAppTemplate(key, attachment), { status: 400 })
+    }
+})
 
 test('disposable platform communications with real Auth, database and captured email', { timeout: 120000 }, async () => {
     assert.equal(process.env.GITHUB_ACTIONS, 'true')
@@ -45,8 +92,7 @@ test('disposable platform communications with real Auth, database and captured e
         if (url.origin === 'https://graph.facebook.com') {
             assert.equal(options.headers.Authorization, 'Bearer synthetic-meta-platform-token')
             if (url.pathname === '/v23.0/' + metaWaba + '/message_templates') return Promise.resolve(Response.json({
-                data: [{ name: 'gdpr_onboarding', language: 'en_GB', category: 'UTILITY', status: 'APPROVED',
-                    components: [{ type: 'HEADER', format: 'DOCUMENT' }, { type: 'BODY', text: 'Hello {{1}}' }] }],
+                data: platformInventory,
             }))
             assert.equal(url.pathname, '/v23.0/' + metaPhone + '/messages')
             const payload = JSON.parse(options.body)
@@ -247,10 +293,18 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal((await call(operator.token, 'send', { id: await makeDraft('sms') })).status, 409)
 
         assert.equal((await preference('whatsapp', true)).status, 200)
+        const directory = await (await call(operator.token, 'directory')).json()
+        assert.deepEqual(Object.keys(directory.approved).sort(), ['thq_customer_welcome:en', template].sort())
+        assert.equal((await call(operator.token, 'draft', {
+            id: crypto.randomUUID(), contact_id: id, channel: 'whatsapp', cc: [], subject: 'Synthetic fixture',
+            provider_template: 'fixture_update:en',
+        })).status, 400)
         const whatsapp = await makeDraft('whatsapp', { provider_template: template })
         assert.equal((await call(operator.token, 'send', { id: whatsapp })).status, 200)
         const whatsappDelivery = deliveries.at(-1).meta
-        assert.equal(whatsappDelivery.template.name, 'gdpr_onboarding')
+        assert.equal(whatsappDelivery.template.name, 'thq_document_delivery')
+        assert.equal(whatsappDelivery.template.language.code, 'en')
+        assert.equal(whatsappDelivery.template.components[1].parameters[0].text, 'Synthetic prospect')
         assert.match(whatsappDelivery.template.components[0].parameters[0].document.link, /signature=/)
         assert.equal(whatsappDelivery.biz_opaque_callback_data, 'platform:' + whatsapp)
         const meta = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{
