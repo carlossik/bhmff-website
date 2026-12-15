@@ -6,6 +6,7 @@ import { validateDocuments } from '../../supabase/functions/platform-customer-co
 
 const migration = await readFile(new URL('../../supabase/migrations/20261212000100_platform_customer_communications.sql', import.meta.url), 'utf8')
 const senderReservation = await readFile(new URL('../../supabase/migrations/20261214000100_reserve_platform_whatsapp_sender.sql', import.meta.url), 'utf8')
+const whatsappDiagnostics = await readFile(new URL('../../supabase/migrations/20261215000100_platform_whatsapp_failure_diagnostics.sql', import.meta.url), 'utf8')
 const pdf = Buffer.from('%PDF-1.7\n%%EOF').toString('base64')
 // Synthetic ZIP with the two required Word package entries.
 const docx = 'UEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLMprswryUgtyUzWtwMAUEsDBBQAAAAIAFi4jF1E0CGIDgAAAAwAAAARAAAAd29yZC9kb2N1bWVudC54bWyzKa7MK8lILclM1rcDAFBLAQIUABQAAAAIAFi4jF1E0CGIDgAAAAwAAAATAAAAAAAAAAAAAAAAAAAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQAFAAAAAgAWLiMXUTQIYgOAAAADAAAABEAAAAAAAAAAAAAAAAAPwAAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAACAAIAgAAAAHwAAAAAAA=='
@@ -57,6 +58,7 @@ test('customer records are private and signed provider events can arrive before 
             create table public.demo_requests(id uuid, organisation_id uuid, contact_name text, organisation text, email text, phone text, created_at timestamptz);
         `)
         await db.exec(migration)
+        await db.exec(whatsappDiagnostics)
         await db.exec(`
             insert into public.organisations values ('00000000-0000-4000-8000-000000000004','Synthetic tenant');
             insert into public.organisation_whatsapp_connections values ('00000000-0000-4000-8000-000000000004','48111');
@@ -71,6 +73,7 @@ test('customer records are private and signed provider events can arrive before 
             await assert.rejects(db.query('select public.list_platform_customer_leads()'), { code: '42501' })
             await assert.rejects(db.query('select public.list_platform_customer_organisations()'), { code: '42501' })
             await assert.rejects(db.query("select public.record_platform_customer_delivery('p','sent',now(),null)"), { code: '42501' })
+            await assert.rejects(db.query("select public.finish_platform_whatsapp_rejection(null,'failed',400,132012,null,null)"), { code: '42501' })
             await db.exec('reset role')
         }
         await db.exec(`
@@ -107,6 +110,11 @@ test('customer records are private and signed provider events can arrive before 
         await db.exec("select public.set_platform_customer_preference('00000000-0000-4000-8000-000000000001',null,'whatsapp',true,'Explicit synthetic opt-in')")
         assert.equal((await db.query(claimWhatsApp)).rows.length, 1)
         assert.equal((await db.query(claimWhatsApp)).rows.length, 0)
+        await db.query("select public.finish_platform_whatsapp_rejection($1,'failed',400,132012,1234,$2)",
+            ['00000000-0000-4000-8000-000000000007', 'https://example.invalid/?signature=private'])
+        assert.deepEqual((await db.query("select status, provider_failure from public.platform_customer_messages where channel = 'whatsapp'")).rows,
+            [{ status: 'failed', provider_failure: { kind: 'http_rejection', http_status: 400, code: 132012, subcode: 1234 } }])
+        await db.exec("update public.platform_customer_messages set status = 'sending', provider_failure = null where channel = 'whatsapp'")
         await db.exec("select public.record_platform_customer_delivery('wamid.wa','delivered',now(),'00000000-0000-4000-8000-000000000007','resend')")
         assert.equal((await db.query("select status from public.platform_customer_messages where channel = 'whatsapp'")).rows[0].status, 'sending')
         await db.exec("select public.record_platform_customer_delivery('wamid.wa','delivered',now(),'00000000-0000-4000-8000-000000000007','meta')")
