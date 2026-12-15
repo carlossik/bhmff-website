@@ -358,7 +358,7 @@ test('disposable platform communications with real Auth, database and captured e
         const rejectionHistory = await (await call(operator.token, 'history', { contact_id: id })).json()
         const rejectedMessage = rejectionHistory.records.find(item => item.id === rejectedId)
         assert.equal(rejectedMessage.status, 'failed')
-        const diagnostic = { http_status: 400, code: 132012, subcode: 1234, trace_id: 'Synthetic_trace123' }
+        const diagnostic = { kind: 'http_rejection', http_status: 400, code: 132012, subcode: 1234, trace_id: 'Synthetic_trace123' }
         assert.deepEqual(rejectedMessage.provider_failure, diagnostic)
         assert.deepEqual(providerLogs.map(value => JSON.parse(value)), [{ event: 'platform_whatsapp_provider_rejection', ...diagnostic }])
         assert.equal((await call(outsider.token, 'history', { contact_id: id })).status, 403)

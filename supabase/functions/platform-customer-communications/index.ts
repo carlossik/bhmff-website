@@ -1,5 +1,5 @@
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
-import { MetaRequestError, type MetaFailure } from '../_shared/clubWhatsApp.ts'
+import { MetaRequestError, MetaSubmissionUnconfirmed, type MetaFailure } from '../_shared/clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
 import { validateDocuments, readJson } from './documents.ts'
 import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'
@@ -70,14 +70,14 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     } catch (error) {
         const code = (error as { providerHttpStatus?: number } | null)?.providerHttpStatus
         if (code && [400, 401, 403, 404, 422, 429].includes(code)) status = 'failed'
-        if (selected === 'whatsapp' && error instanceof MetaRequestError) {
+        if (selected === 'whatsapp' && (error instanceof MetaRequestError || error instanceof MetaSubmissionUnconfirmed)) {
             metaFailure = error.diagnostics
             console.warn(JSON.stringify({ event: 'platform_whatsapp_provider_rejection', ...metaFailure }))
         }
     }
     if (metaFailure) {
         requireResult(await admin.rpc('finish_platform_whatsapp_rejection', {
-            p_message_id: messageId, p_status: status, p_http_status: metaFailure.http_status,
+            p_message_id: messageId, p_status: status, p_kind: metaFailure.kind, p_http_status: metaFailure.http_status ?? null,
             p_code: metaFailure.code ?? null, p_subcode: metaFailure.subcode ?? null,
             p_trace_id: metaFailure.trace_id ?? null,
         }))

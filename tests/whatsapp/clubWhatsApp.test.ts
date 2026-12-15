@@ -11,6 +11,7 @@ import {
     listWhatsAppTemplates,
     metaRequest,
     MetaRequestError,
+    MetaSubmissionUnconfirmed,
     buildWhatsAppTemplate,
     renderWhatsAppTemplate,
     sendClubWhatsApp,
@@ -48,14 +49,21 @@ Deno.test('Meta errors retain only typed diagnostics and discard raw provider te
         const error = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
         assert(error instanceof MetaRequestError)
         assert(error.providerHttpStatus === 400)
-        assert(JSON.stringify(error.diagnostics) === '{"http_status":400,"code":132012,"subcode":21,"trace_id":"Synthetic_trace123"}')
+        assert(JSON.stringify(error.diagnostics) === '{"kind":"http_rejection","http_status":400,"code":132012,"subcode":21,"trace_id":"Synthetic_trace123"}')
         assert(!JSON.stringify(error).includes('signature'))
         assert(!error.message.includes('RAW_PROVIDER_MESSAGE'))
 
         globalThis.fetch = async () => new Response('not JSON', { status: 502 })
         const gatewayError = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
         assert(gatewayError instanceof MetaRequestError)
-        assert(JSON.stringify(gatewayError.diagnostics) === '{"http_status":502}')
+        assert(JSON.stringify(gatewayError.diagnostics) === '{"kind":"http_rejection","http_status":502}')
+        globalThis.fetch = async () => { throw new DOMException('private request details', 'TimeoutError') }
+        const timeout = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(timeout instanceof MetaSubmissionUnconfirmed && timeout.diagnostics.kind === 'timeout')
+        assert(!timeout.message.includes('private request details'))
+        globalThis.fetch = async () => new Response('not JSON', { status: 200 })
+        const invalid = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(invalid instanceof MetaSubmissionUnconfirmed && invalid.diagnostics.kind === 'invalid_response')
     } finally {
         globalThis.fetch = originalFetch
     }
