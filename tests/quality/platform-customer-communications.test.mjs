@@ -129,7 +129,7 @@ test('customer records are private and signed provider events can arrive before 
         await db.query("select public.finish_platform_whatsapp_rejection($1,'failed',400,132012,1234,$2)",
             ['00000000-0000-4000-8000-000000000007', 'https://example.invalid/?signature=private'])
         assert.deepEqual((await db.query("select status, provider_failure from public.platform_customer_messages where channel = 'whatsapp'")).rows,
-            [{ status: 'failed', provider_failure: { http_status: 400, code: 132012, subcode: 1234 } }])
+            [{ status: 'failed', provider_failure: { kind: 'http_rejection', http_status: 400, code: 132012, subcode: 1234 } }])
         await db.exec("update public.platform_customer_messages set status = 'sending', provider_failure = null where channel = 'whatsapp'")
         await db.exec("select public.record_platform_customer_delivery('wamid.wa','delivered',now(),'00000000-0000-4000-8000-000000000007','resend')")
         assert.equal((await db.query("select status from public.platform_customer_messages where channel = 'whatsapp'")).rows[0].status, 'sending')

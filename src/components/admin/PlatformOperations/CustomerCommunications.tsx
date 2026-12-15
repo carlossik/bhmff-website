@@ -10,15 +10,18 @@ type Template = { id: string; name: string; subject: string; body: string; chann
 type Message = {
     id: string; contact_id: string; sender_id: string; recipient: string; cc: string[]; bcc?: string[]; subject: string; body: string; channel: Channel
     status: string; created_at: string; submitted_at: string | null; sent_at: string | null; scheduled_at: string | null; document_names: string[]
-    provider_failure?: { http_status: number; code?: number; subcode?: number; trace_id?: string } | null
+    provider_failure?: { kind?: string; http_status?: number; code?: number; subcode?: number; trace_id?: string } | null
 }
 
 function whatsappFailureAdvice(failure: NonNullable<Message['provider_failure']>) {
+    if (failure.kind === 'timeout') return 'Meta did not respond before the request timed out. Verify delivery before retrying.'
+    if (failure.kind === 'transport_error') return 'The connection to Meta failed. Verify delivery before retrying.'
+    if (failure.kind === 'invalid_response') return 'Meta returned an unreadable response or no message receipt. Verify delivery before retrying.'
     if (failure.code === 131042) return 'Check the WhatsApp account payment method and billing status in Meta.'
     if (failure.code === 132001 || failure.code === 132000 || failure.code === 132012) return 'Check the approved template language, header and body parameters.'
     if (failure.code === 131052 || failure.code === 131053) return 'Check that Meta can retrieve the attachment and that its format is supported.'
     if (failure.code === 133010) return 'Check that the platform sender is registered in Meta.'
-    if (failure.code === 190 || failure.code === 131005 || [401, 403].includes(failure.http_status)) return 'Check the dedicated platform token and its sender permissions.'
+    if (failure.code === 190 || failure.code === 131005 || failure.http_status === 401 || failure.http_status === 403) return 'Check the dedicated platform token and its sender permissions.'
     if (failure.http_status === 429) return 'Check the sender limits in Meta before initiating another send.'
     return 'Use the provider codes and trace ID to investigate before initiating another send.'
 }
@@ -289,7 +292,7 @@ export function CustomerCommunications() {
                 {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
                 {!!message.bcc?.length && <p>BCC {message.bcc.join(', ')}</p>}
                 {message.provider_failure && ['failed', 'unconfirmed'].includes(message.status) && <div>
-                    <p>Meta response: HTTP {message.provider_failure.http_status}
+                    <p>Meta submission{message.provider_failure.http_status != null && ` · HTTP ${message.provider_failure.http_status}`}
                         {message.provider_failure.code != null && ` · Code ${message.provider_failure.code}`}
                         {message.provider_failure.subcode != null && ` · Subcode ${message.provider_failure.subcode}`}
                         {message.provider_failure.trace_id && ` · Trace ${message.provider_failure.trace_id}`}</p>
