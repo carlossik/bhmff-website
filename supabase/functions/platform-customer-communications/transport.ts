@@ -151,9 +151,11 @@ export async function downloadDocument(request: Request) {
     if (!document) return missing()
     const contentType = document.filename.toLowerCase().endsWith('.pdf') ? 'application/pdf'
         : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    return new Response(Uint8Array.from(atob(document.content), byte => byte.charCodeAt(0)), {
+    const bytes = Uint8Array.from(atob(document.content), byte => byte.charCodeAt(0))
+    return new Response(request.method === 'HEAD' ? null : bytes, {
         headers: {
             'Content-Type': contentType,
+            'Content-Length': String(bytes.byteLength),
             'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(document.filename).replace(/'/g, '%27'),
             'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',

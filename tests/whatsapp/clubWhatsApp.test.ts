@@ -9,6 +9,9 @@ import {
     provisionWhatsAppConnection,
     metaConfigured,
     listWhatsAppTemplates,
+    metaRequest,
+    MetaRequestError,
+    MetaSubmissionUnconfirmed,
     buildWhatsAppTemplate,
     renderWhatsAppTemplate,
     sendClubWhatsApp,
@@ -34,6 +37,37 @@ function setup() {
         THQ_WHATSAPP_ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) })) Deno.env.set(key, value)
     Deno.env.delete('THQ_COMMUNICATIONS_DRY_RUN')
 }
+
+Deno.test('Meta errors retain only typed diagnostics and discard raw provider text', async () => {
+    setup()
+    const originalFetch = globalThis.fetch
+    try {
+        globalThis.fetch = async () => Response.json({
+            error: { code: 132012, error_subcode: 21, fbtrace_id: 'Synthetic_trace123',
+                message: 'RAW_PROVIDER_MESSAGE', error_data: { details: 'https://private.invalid/?signature=private' } },
+        }, { status: 400 })
+        const error = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(error instanceof MetaRequestError)
+        assert(error.providerHttpStatus === 400)
+        assert(JSON.stringify(error.diagnostics) === '{"kind":"http_rejection","http_status":400,"code":132012,"subcode":21,"trace_id":"Synthetic_trace123"}')
+        assert(!JSON.stringify(error).includes('signature'))
+        assert(!error.message.includes('RAW_PROVIDER_MESSAGE'))
+
+        globalThis.fetch = async () => new Response('not JSON', { status: 502 })
+        const gatewayError = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(gatewayError instanceof MetaRequestError)
+        assert(JSON.stringify(gatewayError.diagnostics) === '{"kind":"http_rejection","http_status":502}')
+        globalThis.fetch = async () => { throw new DOMException('private request details', 'TimeoutError') }
+        const timeout = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(timeout instanceof MetaSubmissionUnconfirmed && timeout.diagnostics.kind === 'timeout')
+        assert(!timeout.message.includes('private request details'))
+        globalThis.fetch = async () => new Response('not JSON', { status: 200 })
+        const invalid = await metaRequest('123/messages', 'synthetic-token').catch(error => error)
+        assert(invalid instanceof MetaSubmissionUnconfirmed && invalid.diagnostics.kind === 'invalid_response')
+    } finally {
+        globalThis.fetch = originalFetch
+    }
+})
 const connection: WhatsAppConnection = { organisation_id: 'club-a', waba_id: '100', phone_number_id: '200',
     display_phone_number: '+441234567890', verified_name: 'Test Club', token_ciphertext: '',
     token_expires_at: null, onboarding_mode: 'business_app' }
