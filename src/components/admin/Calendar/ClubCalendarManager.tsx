@@ -29,6 +29,15 @@ type Fixture = {
   status: string;
   club_opponents: { name: string } | null;
 };
+const responseFilters = [
+  ["all", "All"],
+  ["yes", "Yes"],
+  ["no", "No"],
+  ["maybe", "Maybe"],
+  ["outstanding", "Outstanding"],
+] as const;
+type ResponseFilter = (typeof responseFilters)[number][0];
+
 const fresh = (): CalendarDraft => ({
   teamId: "",
   seasonId: "",
@@ -75,6 +84,11 @@ export function ClubCalendarManager() {
   const [responses, setResponses] = useState<
     Awaited<ReturnType<typeof clubCalendarService.responses>>
   >([]);
+  const [responseFilter, setResponseFilter] = useState<ResponseFilter>("all");
+  const responseGroup = (response: string | null) => response || "outstanding";
+  const visibleResponses = responses.filter(
+    (row) => responseFilter === "all" || responseGroup(row.response) === responseFilter,
+  );
   const [members, setMembers] = useState<AdminUser[]>([]);
   const [coachTeam, setCoachTeam] = useState("");
   const [coachUser, setCoachUser] = useState("");
@@ -248,6 +262,7 @@ export function ClubCalendarManager() {
   }
   async function open(e: CalendarEvent) {
     setSelected(e);
+    setResponseFilter("all");
     setRoster([]);
     setResponses([]);
     setError("");
@@ -866,7 +881,21 @@ export function ClubCalendarManager() {
               receive their private reply link.
             </p>
           )}
-          {responses.map((r, i) => (
+          {responses.length > 0 && (
+            <>
+              <p className="mb-2 text-sm text-slate-400">Totals are per invitation and channel.</p>
+              <div className="mb-4 flex flex-wrap gap-2" aria-label="RSVP response filters">
+                {responseFilters.map(([filter, label]) => (
+                  <button key={filter} type="button" className={button} aria-pressed={responseFilter === filter}
+                    onClick={() => setResponseFilter(filter)}>
+                    {label} ({filter === "all" ? responses.length : responses.filter((row) => responseGroup(row.response) === filter).length})
+                  </button>
+                ))}
+              </div>
+              {!visibleResponses.length && <p className="text-sm text-slate-400">No invitations match this filter.</p>}
+            </>
+          )}
+          {visibleResponses.map((r, i) => (
             <p key={i} className="mb-2 text-sm">
               {r.contactName}{r.playerName ? ` · ${r.playerName}` : ''} · {r.channel} · {r.status} ·{" "}
               {r.response || "No reply"}
