@@ -53,12 +53,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if (jobError) throw jobError;
         const event = job.club_calendar_events,
           contact = job.communication_contacts;
-        const eligibility = await admin.rpc("calendar_contact_is_eligible", {
+        const eligibility = await admin.rpc("calendar_guardian_targets", {
           p_event: event.id,
           p_contact: contact.id,
           p_channel: job.channel,
         });
-        if (eligibility.error || eligibility.data !== true)
+        if (eligibility.error || !eligibility.data?.some((target: { squad_member_id: string | null }) =>
+          target.squad_member_id === job.squad_member_id))
           throw new Error("This recipient no longer meets the calendar safeguarding requirements.");
         const [
           { data: org, error: orgError },

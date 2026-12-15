@@ -167,6 +167,7 @@ export const clubCalendarService = {
       await supabase.rpc("get_calendar_responses", { p_event: eventId }),
     ) as {
       contactName: string;
+      playerName?: string | null;
       channel: string;
       status: string;
       response: string | null;

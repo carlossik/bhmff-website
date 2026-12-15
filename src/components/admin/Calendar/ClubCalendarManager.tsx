@@ -868,7 +868,7 @@ export function ClubCalendarManager() {
           )}
           {responses.map((r, i) => (
             <p key={i} className="mb-2 text-sm">
-              {r.contactName} · {r.channel} · {r.status} ·{" "}
+              {r.contactName}{r.playerName ? ` · ${r.playerName}` : ''} · {r.channel} · {r.status} ·{" "}
               {r.response || "No reply"}
               {r.error ? ` · ${r.error}` : ""}
             </p>
