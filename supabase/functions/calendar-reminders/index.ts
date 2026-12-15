@@ -53,6 +53,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if (jobError) throw jobError;
         const event = job.club_calendar_events,
           contact = job.communication_contacts;
+        const eligibility = await admin.rpc("calendar_contact_is_eligible", {
+          p_event: event.id,
+          p_contact: contact.id,
+          p_channel: job.channel,
+        });
+        if (eligibility.error || eligibility.data !== true)
+          throw new Error("This recipient no longer meets the calendar safeguarding requirements.");
         const [
           { data: org, error: orgError },
           { data: settings, error: settingsError },
