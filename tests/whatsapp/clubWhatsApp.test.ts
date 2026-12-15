@@ -9,6 +9,7 @@ import {
     provisionWhatsAppConnection,
     metaConfigured,
     listWhatsAppTemplates,
+    listClubTemplateReviews,
     buildWhatsAppTemplate,
     renderWhatsAppTemplate,
     sendClubWhatsApp,
@@ -232,5 +233,24 @@ Deno.test('operator provisioning rejects expired tokens before saving or subscri
         await rejects(() => provisionWhatsAppConnection({ from: () => { throw new Error('Must not write') } } as any,
             'club-a', 'user-a', { token: 'secret', wabaId: '100', phoneNumberId: '200', onboardingMode: 'platform' }), 'expired')
         assert(calls === 1)
+    } finally { globalThis.fetch = original }
+})
+
+Deno.test('club administrators can track pending Utility reviews without a provider write', async () => {
+    setup()
+    const original = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+        assert(new URL(String(input)).pathname === '/v25.0/100/message_templates')
+        assert(init?.method === 'GET')
+        assert(new Headers(init.headers).get('Authorization') === 'Bearer private-token')
+        return Response.json({ data: [
+            { id: '111', name: 'club_reminder', language: 'en', status: 'PENDING', category: 'UTILITY', components: ['excluded'] },
+            { id: '222', name: 'club_offer', language: 'en', status: 'APPROVED', category: 'MARKETING' },
+        ] })
+    }
+    try {
+        const token_ciphertext = await encryptToken('private-token', 'club-a')
+        const result = await listClubTemplateReviews({ ...connection, token_ciphertext })
+        assert(JSON.stringify(result) === JSON.stringify([{ id: '111', name: 'club_reminder', language: 'en', status: 'PENDING' }]))
     } finally { globalThis.fetch = original }
 })

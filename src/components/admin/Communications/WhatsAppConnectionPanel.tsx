@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { whatsAppConnectionService, type WhatsAppConnectionStatus } from '../../../services/whatsAppConnectionService'
+import { whatsAppConnectionService, type WhatsAppConnectionStatus, type WhatsAppTemplateReview } from '../../../services/whatsAppConnectionService'
 
 export function WhatsAppConnectionPanel({ organisationId, competitionId, onChanged, initialMode = 'business_app' }: { organisationId: string; competitionId?: string; onChanged: () => void; initialMode?: 'business_app' | 'platform' }) {
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -10,11 +10,13 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
+    const [templateReviews, setTemplateReviews] = useState<WhatsAppTemplateReview[] | null>(null)
     const [revision, setRevision] = useState(0)
     const cancelRef = useRef<(() => void) | null>(null)
 
     useEffect(() => {
         let active = true
+        setTemplateReviews(null)
         setPrepared(null)
         setStatus(null)
         setBusy(false)
@@ -54,6 +56,15 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to renew the sender token.') }
         finally { setBusy(false) }
     }
+    async function loadTemplateReviews() {
+        setBusy(true)
+        setError('')
+        try {
+            setTemplateReviews((await whatsAppConnectionService.templateReviews(organisationId, competitionId)).templates)
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to load template reviews.')
+        } finally { setBusy(false) }
+    }
     async function disconnect() {
         setBusy(true)
         setError('')
@@ -62,7 +73,7 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         finally { setBusy(false) }
     }
     const button = 'rounded-xl border border-white/20 px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
-    return <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5 sm:p-6">
+    return <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5 font-sans sm:p-6">
         <h3 className="text-xl font-black text-white">Your organisation’s WhatsApp Business account</h3>
         <p className="mt-2 text-sm leading-6 text-slate-400">Connect your business number to send service messages directly from your organisation. You can also share announcements manually to existing groups.</p>
         {status?.sender && <p className="mt-3 text-sm font-bold text-emerald-200">{status.sender.verifiedName} · {status.sender.displayPhoneNumber} · {status.ready ? 'Credentials configured — test delivery before use' : 'Reconnect required'}</p>}
@@ -77,6 +88,26 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
             <button className={button} disabled={busy || !prepared} onClick={connect}>{busy ? 'Connecting…' : status.connected ? 'Reconnect with Meta' : 'Connect with Meta'}</button>
             <button className={button} disabled={busy} onClick={() => setRevision((value) => value + 1)}>Refresh options</button>
         </div>}
+        {status?.ready && status.canManage && status.sender?.onboardingMode === 'business_app' && <section className="mt-4 rounded-xl border border-white/15 p-4">
+            <h4 className="font-bold text-white">Utility template approvals</h4>
+            <button className={`${button} mt-3`} disabled={busy} onClick={() => void loadTemplateReviews()}>
+                {templateReviews ? 'Refresh approval status' : 'View approval status'}
+            </button>
+            {templateReviews && <div className="mt-3 space-y-3">
+                <dl className="grid grid-cols-3 gap-2">
+                    {['APPROVED', 'PENDING', 'REJECTED'].map(review => <div key={review} className="rounded-lg border border-white/15 p-2">
+                        <dt className="text-xs capitalize text-slate-300">{review.toLowerCase()}</dt>
+                        <dd className="text-lg font-bold text-lime-300">{templateReviews.filter(template => template.status === review).length}</dd>
+                    </div>)}
+                </dl>
+                {templateReviews.length ? <ul className="divide-y divide-white/10 text-sm text-slate-200">
+                    {templateReviews.map(template => <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2">
+                        <span className="min-w-0 break-all">{template.name} · {template.language}</span>
+                        <span>{template.status}</span>
+                    </li>)}
+                </ul> : <p className="text-sm text-slate-300">No utility templates found.</p>}
+            </div>}
+        </section>}
         {status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">
             <h4 className="font-bold text-white">Platform sender credentials</h4>
             <p className="mt-1 text-sm text-slate-300">Platform administrators can renew an existing test or system-user token here. Club-owned accounts use Meta onboarding instead.</p>

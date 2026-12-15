@@ -180,6 +180,22 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (error) throw new Error('Unable to save this WhatsApp connection. A sender can belong to only one organisation.')
 }
 
+export async function listClubTemplateReviews(connection: WhatsAppConnection) {
+    const token = await decryptToken(connection)
+    const templates: { id: string; name: string; language: string; status: string }[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 20; page += 1) {
+        const data = await metaRequest(`${connection.waba_id}/message_templates?fields=id,name,language,status,category&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
+        for (const item of data.data ?? []) {
+            if (item.category !== 'UTILITY' || !['id', 'name', 'language', 'status'].every(key => typeof item[key] === 'string')) continue
+            templates.push({ id: item.id, name: item.name, language: item.language, status: item.status })
+        }
+        cursor = data.paging?.next ? data.paging?.cursors?.after : undefined
+        if (!cursor) return templates
+    }
+    throw new Error('Too many templates to display. Contact TournamentHQ support.')
+}
+
 export async function listWhatsAppTemplates(connection: WhatsAppConnection): Promise<WhatsAppTemplate[]> {
     return listMetaUtilityTemplates(connection.waba_id, await decryptToken(connection))
 }

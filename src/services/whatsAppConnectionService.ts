@@ -14,6 +14,7 @@ export type WhatsAppTemplate = {
     category: string
     components: { type: string; format?: string; text?: string }[]
 }
+export type WhatsAppTemplateReview = { id: string; name: string; language: string; status: string }
 type Signup = { sessionId: string; appId: string; configId: string; graphVersion: string }
 type FacebookSdk = {
     init: (options: Record<string, unknown>) => void
@@ -48,6 +49,8 @@ export const whatsAppConnectionService = {
         const result = await communicationsService.whatsAppAction<{ templates: WhatsAppTemplate[] }>(organisationId, 'whatsapp_templates', { competitionId })
         return result.templates
     },
+    templateReviews: (organisationId: string, competitionId?: string) =>
+        communicationsService.whatsAppAction<{ templates: WhatsAppTemplateReview[] }>(organisationId, 'whatsapp_template_reviews', { competitionId }),
     refreshToken: (organisationId: string, accessToken: string, competitionId?: string) => communicationsService.whatsAppAction<{ updated: boolean }>(organisationId, 'whatsapp_refresh_token', { accessToken, competitionId }),
     disconnect: (organisationId: string, competitionId?: string) => communicationsService.whatsAppAction(organisationId, 'whatsapp_disconnect', { competitionId }),
     async prepare(organisationId: string, onboardingMode: 'business_app' | 'platform', competitionId?: string): Promise<PreparedWhatsAppSignup> {
