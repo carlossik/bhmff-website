@@ -862,7 +862,44 @@ export function ClubCalendarManager() {
               )}
             </div>
           )}
-          <h3 className="my-3 font-bold">Attendance</h3>
+          <h3 className="mb-3 mt-6 font-bold">RSVP and attendance</h3>
+          {responses.length === 0 && (
+            <p className="text-sm text-slate-400">
+              No reminders processed yet. Responses appear here once contacts
+              receive their private reply link.
+            </p>
+          )}
+          {responses.length > 0 && (
+            <>
+              <p className="mb-2 text-sm text-slate-400">{responseRate}% response rate. Each invited player counts once.</p>
+              <div className="mb-4 flex flex-wrap gap-2" aria-label="RSVP response filters">
+                {responseFilters.map(([filter, label]) => (
+                  <button key={filter} type="button" className={`${button} ${responseFilter === filter ? "bg-lime-300 text-black" : ""}`} aria-pressed={responseFilter === filter}
+                    onClick={() => setResponseFilter(filter)}>
+                    {label} ({filter === "all" ? invited.length : invited.filter((row) => responseGroup(row.response) === filter).length})
+                  </button>
+                ))}
+              </div>
+              {!visibleResponses.length && <p className="text-sm text-slate-400">No invitations match this filter.</p>}
+            </>
+          )}
+          {visibleResponses.map((r) => (
+            <p key={r.playerId ?? r.contactId} className="mb-2 text-sm">
+              {r.playerName ? `${r.playerName} · ${r.contactName}` : r.contactName} · {r.response || "No reply"}
+              {r.respondedAt && ` · ${calendarDate(r.respondedAt)}`}
+            </p>
+          ))}
+          {responses.length > 0 && <details className="mt-3 text-sm">
+            <summary>Delivery details by channel</summary>
+            {responses.map((r) => (
+              <p key={`${r.contactId}:${r.playerId ?? ""}:${r.channel}`}>
+                {r.contactName}{r.playerName ? ` · ${r.playerName}` : ""} · {r.channel} · {r.status}
+                {r.error ? ` · ${r.error}` : ""}
+              </p>
+            ))}
+          </details>}
+          <details className="mt-5">
+            <summary className="mb-3 cursor-pointer font-bold text-lime-200">Record actual attendance</summary>
           {roster.length === 0 && (
             <p className="text-sm text-slate-400">
               No active squad members for this team and season.
@@ -887,42 +924,7 @@ export function ClubCalendarManager() {
               </select>
             </label>
           ))}
-          <h3 className="mb-3 mt-6 font-bold">Reminder delivery and RSVP</h3>
-          {responses.length === 0 && (
-            <p className="text-sm text-slate-400">
-              No reminders processed yet. Responses appear here once contacts
-              receive their private reply link.
-            </p>
-          )}
-          {responses.length > 0 && (
-            <>
-              <p className="mb-2 text-sm text-slate-400">{responseRate}% response rate. Each invited player counts once.</p>
-              <div className="mb-4 flex flex-wrap gap-2" aria-label="RSVP response filters">
-                {responseFilters.map(([filter, label]) => (
-                  <button key={filter} type="button" className={button} aria-pressed={responseFilter === filter}
-                    onClick={() => setResponseFilter(filter)}>
-                    {label} ({filter === "all" ? invited.length : invited.filter((row) => responseGroup(row.response) === filter).length})
-                  </button>
-                ))}
-              </div>
-              {!visibleResponses.length && <p className="text-sm text-slate-400">No invitations match this filter.</p>}
-            </>
-          )}
-          {visibleResponses.map((r) => (
-            <p key={r.playerId ?? r.contactId} className="mb-2 text-sm">
-              {r.playerName ? `${r.playerName} · ${r.contactName}` : r.contactName} · {r.response || "No reply"}
-              {r.respondedAt && ` · ${calendarDate(r.respondedAt)}`}
-            </p>
-          ))}
-          {responses.length > 0 && <details className="mt-3 text-sm">
-            <summary>Delivery details by channel</summary>
-            {responses.map((r) => (
-              <p key={`${r.contactId}:${r.playerId ?? ""}:${r.channel}`}>
-                {r.contactName}{r.playerName ? ` · ${r.playerName}` : ""} · {r.channel} · {r.status}
-                {r.error ? ` · ${r.error}` : ""}
-              </p>
-            ))}
-          </details>}
+          </details>
         </Modal>
       )}
     </div>
