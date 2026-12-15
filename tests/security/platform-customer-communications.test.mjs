@@ -210,6 +210,7 @@ test('disposable platform communications with real Auth, database and captured e
     const browser = await chromium.launch()
     try {
         const page = await browser.newPage()
+        const composerFailures = []
         await page.route('**/*', async route => {
             const request = route.request()
             const url = new URL(request.url())
@@ -217,6 +218,11 @@ test('disposable platform communications with real Auth, database and captured e
                 const response = await handler(new Request(request.url(), {
                     method: request.method(), headers: await request.allHeaders(), body: request.postData() ?? undefined,
                 }))
+                if (response.status >= 400) {
+                    const body = request.postDataJSON()
+                    const detail = await response.clone().json().catch(() => ({}))
+                    composerFailures.push({ action: body.action, status: response.status, error: detail.error })
+                }
                 return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() })
             }
             return [origin, api].includes(url.origin) ? route.continue() : route.abort()
@@ -244,7 +250,12 @@ test('disposable platform communications with real Auth, database and captured e
         await page.locator('input[name=documents]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
         await page.getByRole('button', { name: 'Save draft' }).click()
         const review = page.getByRole('dialog', { name: 'Review draft' })
-        await review.getByRole('img', { name: 'TournamentHQ' }).waitFor()
+        try {
+            await review.getByRole('img', { name: 'TournamentHQ' }).waitFor({ timeout: 12000 })
+        } catch (error) {
+            const notice = await composer.getByRole('status').allTextContents()
+            throw new Error('Draft review did not open. ' + JSON.stringify({ notice, composerFailures }), { cause: error })
+        }
         await review.getByText('Documents GDPR.pdf').waitFor()
         await review.getByRole('button', { name: 'Keep draft' }).click()
         const snapshot = await (await call(operator.token, 'history', { contact_id: id })).json()
