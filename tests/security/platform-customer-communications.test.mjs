@@ -99,6 +99,10 @@ test('disposable platform communications with real Auth, database and captured e
             assert.equal(url.pathname, '/v23.0/' + metaPhone + '/messages')
             const payload = JSON.parse(options.body)
             assert.equal(payload.to, phone.slice(1))
+            if (payload.type === 'text') {
+                deliveries.push({ meta: payload })
+                return Response.json({ messages: [{ id: 'wamid.synthetic-reply' }] })
+            }
             const documentLink = payload.template.components[0].parameters[0].document.link
             // Simulate Meta fetching the attachment before acknowledging submission.
             const download = await handler(new Request(documentLink))
@@ -206,6 +210,7 @@ test('disposable platform communications with real Auth, database and captured e
     const browser = await chromium.launch()
     try {
         const page = await browser.newPage()
+        const composerFailures = []
         await page.route('**/*', async route => {
             const request = route.request()
             const url = new URL(request.url())
@@ -213,6 +218,11 @@ test('disposable platform communications with real Auth, database and captured e
                 const response = await handler(new Request(request.url(), {
                     method: request.method(), headers: await request.allHeaders(), body: request.postData() ?? undefined,
                 }))
+                if (response.status >= 400) {
+                    const body = request.postDataJSON()
+                    const detail = await response.clone().json().catch(() => ({}))
+                    composerFailures.push({ action: body.action, status: response.status, error: detail.error })
+                }
                 return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() })
             }
             return [origin, api].includes(url.origin) ? route.continue() : route.abort()
@@ -225,31 +235,43 @@ test('disposable platform communications with real Auth, database and captured e
         const platformSection = page.getByRole('button', { name: 'TournamentHQ Platform', exact: true })
         if ((await platformSection.getAttribute('aria-expanded')) === 'false') await platformSection.click()
         await page.getByRole('button', { name: 'Customer Communications', exact: true }).click()
-        await page.getByRole('button', { name: 'Compose', exact: true }).click()
-        const composer = page.getByRole('dialog', { name: 'Compose message' })
-        await composer.getByRole('img', { name: 'TournamentHQ' }).waitFor()
-        await composer.getByText('Platform Communications', { exact: true }).waitFor()
-        await composer.getByLabel('Customer directory').selectOption(id)
+        await page.getByRole('button', { name: 'New Email', exact: true }).click()
+        const composer = page.getByRole('dialog', { name: 'New email', exact: true })
+        await composer.getByRole('button', { name: 'Close', exact: true }).waitFor()
+        assert.equal(await composer.getByRole('img', { name: 'TournamentHQ' }).count(), 0)
+        await composer.getByLabel('To', { exact: true }).fill(prospect)
         await page.getByLabel('Subject', { exact: true }).fill('Synthetic GDPR pack')
-        await page.getByLabel('CC', { exact: true }).fill('copy@example.invalid')
+        await composer.getByRole('button', { name: 'Cc', exact: true }).click()
+        await composer.getByLabel('Cc', { exact: true }).fill('copy@example.invalid')
+        await composer.getByRole('button', { name: 'Bcc', exact: true }).click()
+        await composer.getByLabel('Bcc', { exact: true }).fill('hidden-copy@example.invalid')
         await page.getByLabel('Message', { exact: true }).fill('Synthetic onboarding')
-        await page.locator('input[name=documents]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
-        await page.getByRole('button', { name: 'Save draft' }).click()
-        const review = page.getByRole('dialog', { name: 'Review draft' })
-        await review.getByRole('img', { name: 'TournamentHQ' }).waitFor()
-        await review.getByText('Documents GDPR.pdf').waitFor()
-        await review.getByRole('button', { name: 'Keep draft' }).click()
+        await composer.locator('input[type=file]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
+        await composer.getByRole('button', { name: 'Discard draft', exact: true }).click()
+        await composer.getByRole('button', { name: 'Keep editing', exact: true }).click()
+        assert.equal(await composer.getByLabel('To', { exact: true }).inputValue(), prospect)
+        await composer.getByRole('button', { name: 'Send email', exact: true }).click()
+        try {
+            await composer.waitFor({ state: 'hidden', timeout: 12000 })
+        } catch (error) {
+            const notice = await composer.getByRole('status').allTextContents()
+            throw new Error('Individual email did not submit. ' + JSON.stringify({ notice, composerFailures }), { cause: error })
+        }
         const snapshot = await (await call(operator.token, 'history', { contact_id: id })).json()
         assert.equal(snapshot.records.length, 1)
         const draft = snapshot.records[0]
-        assert.equal(draft.status, 'draft')
+        assert.equal(draft.status, 'sent')
+        assert.equal(draft.operational_email, true)
         assert.equal(draft.documents, undefined)
         const results = await Promise.all([call(operator.token, 'send', { id: draft.id }), call(operator.token, 'send', { id: draft.id })])
-        assert.deepEqual(results.map(result => result.status).sort(), [200, 409])
+        assert.deepEqual(results.map(result => result.status).sort(), [409, 409])
         assert.equal(deliveries.length, 1)
         assert.equal(deliveries[0].headers['Idempotency-Key'], 'platform-customer/' + draft.id)
         assert.deepEqual(deliveries[0].message.attachments, [{ filename: 'GDPR.pdf', content: pdf.toString('base64') }])
         assert.deepEqual(deliveries[0].message.cc, ['copy@example.invalid'])
+        assert.deepEqual(deliveries[0].message.bcc, ['hidden-copy@example.invalid'])
+        const afterEmail = await (await call(operator.token, 'directory')).json()
+        assert.ok(!afterEmail.contacts.some(contact => ['copy@example.invalid', 'hidden-copy@example.invalid'].includes(contact.email)))
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
         await page.getByText('Sent', { exact: true }).waitFor()
         const event = JSON.stringify({
@@ -337,7 +359,8 @@ test('disposable platform communications with real Auth, database and captured e
             field: 'messages', value: { metadata: { phone_number_id: metaPhone },
                 statuses: [{ id: 'wamid.synthetic', biz_opaque_callback_data: 'platform:' + whatsapp,
                     status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)) }],
-                messages: [{ type: 'text', id: 'wamid.reply-ci', from: phone.slice(1), text: { body: 'Received, thank you' } }],
+                messages: [{ type: 'text', id: 'wamid.reply-ci', from: phone.slice(1),
+                    timestamp: String(Math.floor(Date.now() / 1000)), text: { body: 'Received, thank you' } }],
             },
         }] }] })
         const sha = createHmac('sha256', 'synthetic-meta-app-secret').update(meta).digest('hex')
@@ -352,6 +375,39 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(latest.records.find(item => item.id === whatsapp).status, 'delivered')
         assert.equal(latest.replies.filter(reply => reply.body === 'Received, thank you').length, 1)
         assert.equal(latest.replies.filter(reply => reply.body === 'STOP').length, 1)
+        const suppressedPhone = '+447700900198'
+        const inspectWhatsAppPermission = async () => {
+            const result = await call(operator.token, 'resolve_recipient', { channel: 'whatsapp', address: suppressedPhone })
+            assert.equal(result.status, 200)
+            return result.json()
+        }
+        const withoutPermission = await inspectWhatsAppPermission()
+        assert.equal(withoutPermission.contact.whatsapp_allowed, false)
+        assert.equal(withoutPermission.whatsapp_opted_out, false)
+        const optOut = await call(operator.token, 'preference', {
+            contact_id: withoutPermission.contact.id, channel: 'whatsapp', allowed: false, evidence: 'Synthetic explicit opt-out',
+        })
+        assert.equal(optOut.status, 200)
+        assert.equal((await inspectWhatsAppPermission()).whatsapp_opted_out, true)
+        const readWindow = () => call(operator.token, 'whatsapp_window', { address: phone })
+        const openWindow = await readWindow()
+        assert.equal(openWindow.status, 200)
+        assert.ok(Date.parse((await openWindow.json()).expires_at) > Date.now())
+        const draftReply = () => call(operator.token, 'draft', {
+            id: crypto.randomUUID(), contact_id: id, channel: 'whatsapp', whatsapp_reply: true,
+            cc: [], subject: 'Synthetic free-form reply', body: 'Thanks for confirming.',
+        })
+        const reply = await draftReply()
+        assert.equal(reply.status, 201, await reply.clone().text())
+        const replyId = (await reply.json()).message.id
+        sql("update public.platform_customer_replies set provider_received_at=now()-interval '25 hours' where provider_id='wamid.reply-ci'")
+        assert.equal((await call(operator.token, 'send', { id: replyId })).status, 409)
+        assert.equal((await draftReply()).status, 409)
+        assert.equal((await (await readWindow()).json()).expires_at, null)
+        sql("update public.platform_customer_replies set provider_received_at=now()-interval '1 minute' where provider_id='wamid.reply-ci'")
+        assert.equal((await call(operator.token, 'send', { id: replyId })).status, 200)
+        assert.equal(deliveries.at(-1).meta.type, 'text')
+        assert.equal(deliveries.at(-1).meta.text.body, 'Thanks for confirming.')
         rejectMeta = true
         const rejectedId = await makeDraft('whatsapp', { provider_template: template })
         await call(operator.token, 'send', { id: rejectedId })

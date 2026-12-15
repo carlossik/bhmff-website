@@ -1,13 +1,13 @@
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
-import { MetaRequestError, MetaSubmissionUnconfirmed, type MetaFailure } from '../_shared/clubWhatsApp.ts'
+import { MetaRequestError, MetaSubmissionUnconfirmed, renderWhatsAppTemplate, templateFields, type MetaFailure } from '../_shared/clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
 import { validateDocuments, readJson } from './documents.ts'
 import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'
 
-const emailPattern = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
+const emailPattern = /^[^\s@<>,;"()\\]+@[^\s@<>,;"()\\]+\.[^\s@<>,;"()\\]+$/
 const phonePattern = /^\+[1-9][0-9]{7,14}$/
 const contactFields = 'id,name,email,phone,organisation_id,email_allowed,sms_allowed,whatsapp_allowed'
-const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure'
+const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,bcc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure,whatsapp_reply,operational_email'
 type Admin = ReturnType<typeof createAdminClient>
 
 function value(input: unknown, limit: number): string {
@@ -22,7 +22,7 @@ function address(input: unknown): string {
     return email
 }
 function phone(input: unknown) {
-    const number = value(input, 16)
+    const number = value(input, 40).replace(/[\s()-]/g, '')
     if (!phonePattern.test(number)) throw new HttpError(400, 'Enter an international number beginning with +.')
     return number
 }
@@ -47,15 +47,17 @@ function requireResult<T>(result: { data: T; error: unknown }): T {
 
 async function send(admin: Admin, messageId: string, actorId: string | null) {
     const pending = requireResult(await admin.from('platform_customer_messages')
-        .select('channel,document_names,provider_template,platform_customer_contacts(name)')
+        .select('contact_id,channel,cc,bcc,document_names,provider_template,whatsapp_reply,operational_email,platform_customer_contacts(name)')
         .eq('id', messageId).maybeSingle())
     if (!pending) throw new HttpError(404, 'Message not found.')
     const selected = channel(pending.channel)
+    if (selected === 'email' && !pending.operational_email) await requireCopyPermissions(admin, [...pending.cc, ...pending.bcc])
     if (!availableChannels()[selected]) throw new HttpError(503, 'This platform channel is unavailable.')
     if (selected !== 'email' && pending.document_names.length && config('DOCUMENT_SIGNING_KEY').length < 32) {
         throw new HttpError(503, 'Secure document links are unavailable.')
     }
-    const preparedTemplate = selected === 'whatsapp'
+    if (selected === 'whatsapp' && pending.whatsapp_reply) await requireWhatsAppWindow(admin, pending.contact_id)
+    const preparedTemplate = selected === 'whatsapp' && !pending.whatsapp_reply
         ? await resolveWhatsAppTemplate(pending.provider_template, Boolean(pending.document_names.length))
         : undefined
     const [record] = requireResult(await admin.rpc('claim_platform_customer_send', { p_message: messageId, p_actor: actorId }))
@@ -91,6 +93,29 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     return String(actual.status)
 }
 
+async function requireCopyPermissions(admin: Admin, copies: string[]) {
+    if (!copies.length) return
+    const contacts = requireResult(await admin.from('platform_customer_contacts').select('email')
+        .in('email', copies).eq('email_allowed', true))
+    if (contacts?.length !== copies.length) throw new HttpError(409, 'Confirm current email permission for every CC and BCC recipient.')
+}
+
+async function whatsappWindowExpiry(admin: Admin, contactId: string) {
+    const now = Date.now()
+    const duration = 24 * 60 * 60 * 1000
+    const recent = requireResult(await admin.from('platform_customer_replies').select('provider_received_at')
+        .eq('contact_id', contactId).eq('channel', 'whatsapp')
+        .gt('provider_received_at', new Date(now - duration).toISOString())
+        .lte('provider_received_at', new Date(now).toISOString())
+        .order('provider_received_at', { ascending: false }).limit(1))
+    const timestamp = recent?.[0]?.provider_received_at
+    return timestamp ? new Date(Date.parse(timestamp) + duration).toISOString() : null
+}
+
+async function requireWhatsAppWindow(admin: Admin, contactId: string) {
+    if (!(await whatsappWindowExpiry(admin, contactId))) throw new HttpError(409, 'The WhatsApp reply window is closed. Choose an approved template.')
+}
+
 async function dispatch(request: Request) {
     if (!validScheduleKey(request.headers.get('X-Platform-Scheduler-Key'))) return jsonResponse({ error: 'Forbidden.' }, 403)
     const admin = createAdminClient()
@@ -121,7 +146,7 @@ Deno.serve(async request => {
         switch (input.action) {
             case 'summary': {
                 const [contacts, sent, documents] = await Promise.all([
-                    admin.from('platform_customer_contacts').select('id', { count: 'exact', head: true }),
+                    admin.from('platform_customer_contacts').select('id', { count: 'exact', head: true }).eq('directory_visible', true),
                     admin.from('platform_customer_messages').select('id', { count: 'exact', head: true }).not('sent_at', 'is', null),
                     admin.from('platform_customer_documents').select('id', { count: 'exact', head: true }),
                 ])
@@ -135,7 +160,7 @@ Deno.serve(async request => {
             }
             case 'directory': {
                 const [contacts, templates, acquisition, library, leads] = await Promise.all([
-                    admin.from('platform_customer_contacts').select(contactFields).order('name').limit(500),
+                    admin.from('platform_customer_contacts').select(contactFields).eq('directory_visible', true).order('name').limit(500),
                     admin.from('platform_customer_templates').select('id,name,subject,body,channel,provider_template').order('name').limit(100),
                     admin.rpc('list_platform_customer_organisations'),
                     admin.from('platform_customer_documents').select('id,filename').order('created_at', { ascending: false }).limit(100),
@@ -145,7 +170,34 @@ Deno.serve(async request => {
                 const channels = { ...availableChannels(), whatsapp: approval.length > 0 }
                 return jsonResponse({ contacts: requireResult(contacts), templates: requireResult(templates),
                     acquisition: requireResult(acquisition), library: requireResult(library), leads: requireResult(leads),
-                    channels, approved: Object.fromEntries(approval.map(item => [item.key, { document: item.document }])),  scheduler: config('SCHEDULER_KEY').length >= 32 })
+                    channels, senderEmail: config('FROM_EMAIL'), approved: Object.fromEntries(approval.map(item => [item.key, {
+                        document: item.document,
+                        preview: renderWhatsAppTemplate(item.template, Object.fromEntries(
+                            templateFields(item.template).map(field => [field.key, 'Recipient name']))).trim(),
+                    }])), scheduler: config('SCHEDULER_KEY').length >= 32 })
+            }
+            case 'whatsapp_window': {
+                const contact = requireResult(await admin.from('platform_customer_contacts').select('id')
+                    .eq('phone', phone(input.address)).maybeSingle())
+                return jsonResponse({ expires_at: contact ? await whatsappWindowExpiry(admin, contact.id) : null })
+            }
+            case 'resolve_recipient': {
+                const selected = channel(input.channel)
+                if (selected === 'sms') throw new HttpError(400, 'Choose an existing contact for SMS.')
+                const recipientAddress = selected === 'email' ? address(input.address) : phone(input.address)
+                const result = await admin.rpc('resolve_platform_composer_recipient', {
+                    p_channel: selected, p_address: recipientAddress, p_save: input.save === true, p_actor: user.id,
+                    p_evidence: input.confirm_permission === true ? value(input.evidence, 500) : null,
+                })
+                if (result.error?.code === '23514') throw new HttpError(409, 'A recipient has opted out. The composer cannot override that preference.')
+                const contact = requireResult(await admin.from('platform_customer_contacts').select(contactFields)
+                    .eq('id', requireResult(result)).single())
+                if (!contact) throw new HttpError(404, 'Resolved recipient is unavailable.')
+                const previousOptOut = selected === 'whatsapp' && !contact.whatsapp_allowed
+                    ? requireResult(await admin.from('platform_customer_preference_audit').select('id')
+                        .eq('contact_id', contact.id).eq('channel', 'whatsapp').eq('allowed', false).limit(1))
+                    : []
+                return jsonResponse({ contact, whatsapp_opted_out: Boolean(previousOptOut?.length) })
             }
             case 'add_contact': {
                 const organisationId = input.organisation_id ? id(input.organisation_id) : null
@@ -183,15 +235,16 @@ Deno.serve(async request => {
             }
             case 'history': {
                 const contact = id(input.contact_id)
-                const [messages, replies, preferences] = await Promise.all([
+                const [messages, replies, preferences, whatsapp_window_expires_at] = await Promise.all([
                     admin.from('platform_customer_messages').select(messageFields).eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
                     admin.from('platform_customer_replies').select('provider_id,channel,body,created_at').eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
                     admin.from('platform_customer_preference_audit').select('id,actor_id,channel,allowed,evidence,created_at').eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
+                    whatsappWindowExpiry(admin, contact),
                 ])
-                return jsonResponse({ records: requireResult(messages), replies: requireResult(replies), preferences: requireResult(preferences) })
+                return jsonResponse({ records: requireResult(messages), replies: requireResult(replies), preferences: requireResult(preferences), whatsapp_window_expires_at })
             }
             case 'draft': {
                 const selected = channel(input.channel ?? 'email')
@@ -205,7 +258,7 @@ Deno.serve(async request => {
                 if (new Set(recipients.map(item => item.contact_id)).size !== recipients.length) throw new HttpError(400, 'Remove duplicate recipients.')
                 const contacts = requireResult(await admin.from('platform_customer_contacts').select(contactFields)
                     .in('id', recipients.map(item => item.contact_id)))
-                const documents = validateDocuments(input.documents)
+                const documents = validateDocuments(input.documents === undefined ? [] : input.documents)
                 if (input.library_id) {
                     const saved = requireResult(await admin.from('platform_customer_documents').select('filename,content').eq('id', id(input.library_id)).single())
                     documents.push(...validateDocuments([...documents, saved]).slice(-1))
@@ -214,23 +267,40 @@ Deno.serve(async request => {
                 if (recipients.length > 1 && documents.reduce((size, doc) => size + doc.content.length, 0) * recipients.length > 8 * 1024 * 1024) {
                     throw new HttpError(413, 'Reduce the document size or batch size.')
                 }
-                if (!Array.isArray(input.cc) || input.cc.length > 10 || (recipients.length > 1 && input.cc.length)) {
-                    throw new HttpError(400, 'CC is available only for individual email.')
+                const bccInput = input.bcc ?? []
+                if (!Array.isArray(input.cc) || !Array.isArray(bccInput) || input.cc.length > 10 || bccInput.length > 10) {
+                    throw new HttpError(400, 'Enter up to ten CC and ten BCC email addresses.')
                 }
-                const cc = selected === 'email' ? [...new Set(input.cc.map(address))] : []
-                const template = selected === 'whatsapp' ? value(input.provider_template, 525) : null
+                const copies = input.cc.length + bccInput.length
+                if (copies && (selected !== 'email' || recipients.length > 1)) {
+                    throw new HttpError(400, 'CC and BCC are available for email with one To recipient.')
+                }
+                const cc = input.cc.map(address)
+                const bcc = bccInput.map(address)
+                if (new Set([...cc, ...bcc]).size !== copies || contacts?.some(contact => contact.email && [...cc, ...bcc].includes(contact.email))) {
+                    throw new HttpError(400, 'Use each address only once across To, CC and BCC.')
+                }
+                const operationalEmail = selected === 'email' && input.operational_email === true
+                if (!operationalEmail) await requireCopyPermissions(admin, [...cc, ...bcc])
+                const whatsappReply = selected === 'whatsapp' && input.whatsapp_reply === true
+                if (whatsappReply && (recipients.length !== 1 || documents.length)) {
+                    throw new HttpError(400, 'A free-form WhatsApp reply takes one recipient and no attachments.')
+                }
+                if (whatsappReply) await requireWhatsAppWindow(admin, recipients[0].contact_id)
+                const template = selected === 'whatsapp' && !whatsappReply ? value(input.provider_template, 525) : null
                 if (template) await resolveWhatsAppTemplate(template, Boolean(documents.length))
-                const renderedBody = selected === 'whatsapp' ? 'Approved WhatsApp template: ' + template : value(input.body, selected === 'sms' ? 1000 : 20000)
+                const renderedBody = template ? 'Approved WhatsApp template: ' + template
+                    : value(input.body, whatsappReply ? 4096 : selected === 'sms' ? 1000 : 20000)
                 const title = subject(input.subject)
                 const result = await admin.from('platform_customer_messages').insert(recipients.map(target => {
                     const contact = contacts?.find(item => item.id === target.contact_id)
                     const recipient = selected === 'email' ? contact?.email : contact?.phone
                     if (!contact || !recipient) throw new HttpError(400, 'A selected contact has no address for this channel.')
                     return {
-                        ...target, sender_id: user.id, channel: selected, recipient, cc: cc.filter(email => email !== recipient),
+                        ...target, sender_id: user.id, channel: selected, recipient, cc, bcc,
                         subject: title.replaceAll('{{name}}', () => contact.name).slice(0, 200),
                         body: renderedBody.replaceAll('{{name}}', () => contact.name),
-                        provider_template: template, documents, document_names: documents.map(document => document.filename),
+                        provider_template: template, whatsapp_reply: whatsappReply, operational_email: operationalEmail, documents, document_names: documents.map(document => document.filename),
                     }
                 })).select(messageFields)
                 if (result.error?.code === '23505') throw new HttpError(409, 'A draft already exists. Refresh history.')
