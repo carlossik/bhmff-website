@@ -26,6 +26,7 @@ function whatsappFailureAdvice(failure: NonNullable<Message['provider_failure']>
     return 'Use the provider codes and trace ID to investigate before initiating another send.'
 }
 type History = {
+    whatsapp_window_expires_at?: string | null
     records: Message[]
     replies: { provider_id: string; channel: Channel; body: string; created_at: string }[]
     preferences: { id: number; actor_id: string | null; channel: Channel; allowed: boolean; evidence: string; created_at: string }[]
@@ -210,6 +211,13 @@ export function CustomerCommunications() {
             id: item.provider_id, body: item.body, time: item.created_at, status: 'received', incoming: true,
         })),
     ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+    const threadWindow = history.whatsapp_window_expires_at
+    const threadWindowOpen = Boolean(threadWindow && Date.parse(threadWindow) > windowClock)
+    useEffect(() => {
+        if (!threadWindow || Date.parse(threadWindow) <= Date.now()) return
+        const timer = window.setTimeout(() => setWindowClock(Date.now()), Date.parse(threadWindow) - Date.now() + 1)
+        return () => window.clearTimeout(timer)
+    }, [threadWindow])
     const search = query.trim().toLowerCase()
     const visibleContacts = directory.contacts.filter(item =>
         [item.name, item.email, item.phone, item.organisation_id ? 'Customer' : 'Prospect']
@@ -428,13 +436,15 @@ export function CustomerCommunications() {
             <label>Filter by contact<select value={contactId} onChange={event => setContactId(event.target.value)}>
                 <option value="">All contacts</option>{Array.from(knownConversations, ([id, name]) => <option value={id} key={id}>{name}</option>)}
             </select></label>
-            {renderHistory(contactId ? history.records : messages)}
             {contactId && whatsappThread.length > 0 && <section className="cc-stack">
                 <div className="cc-bar"><h3>WhatsApp conversation</h3><button type="button" className="cc-button" onClick={() => {
                     const thread = history.records.find(item => item.channel === 'whatsapp')
                     openCompose('whatsapp', contact?.id)
                     if (!contact && thread) setInitialAddress(thread.recipient)
                 }}>Open composer</button></div>
+                <p className="cc-status" role="status">{threadWindowOpen && threadWindow
+                    ? 'Reply window open until ' + readableDate(threadWindow)
+                    : 'Reply window closed · Approved template required'}</p>
                 <ol className="cc-whatsapp-thread">{whatsappThread.map(item => <li key={item.id} data-direction={item.incoming ? 'in' : 'out'}>
                     <p className="cc-body">{item.body}</p>
                     <small>{item.incoming ? 'Received' : statusLabel(item.status)} · {readableDate(item.time)}</small>
@@ -443,6 +453,9 @@ export function CustomerCommunications() {
             {contactId && history.replies.filter(reply => reply.channel !== 'whatsapp').map(reply => <article className="cc-card" key={reply.provider_id}>
                 <small>{channelNames[reply.channel]} · {readableDate(reply.created_at)}</small><p className="cc-body">{reply.body}</p>
             </article>)}
+            {contactId && whatsappThread.length > 0 ? <details className="cc-stack"><summary>Delivery and audit history</summary>
+                {renderHistory(history.records)}
+            </details> : renderHistory(contactId ? history.records : messages)}
         </section>}
         {tab === 'Templates' && <section className="cc-panel"><div className="cc-bar"><h3>Message templates</h3><button className="cc-button" type="button" onClick={() => openCompose()}>Create from composer</button></div>
             {!directory.templates.length && <p className="cc-empty">No templates yet. Save a message as a template from the composer.</p>}

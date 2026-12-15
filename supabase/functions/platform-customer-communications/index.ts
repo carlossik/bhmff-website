@@ -230,15 +230,16 @@ Deno.serve(async request => {
             }
             case 'history': {
                 const contact = id(input.contact_id)
-                const [messages, replies, preferences] = await Promise.all([
+                const [messages, replies, preferences, whatsapp_window_expires_at] = await Promise.all([
                     admin.from('platform_customer_messages').select(messageFields).eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
                     admin.from('platform_customer_replies').select('provider_id,channel,body,created_at').eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
                     admin.from('platform_customer_preference_audit').select('id,actor_id,channel,allowed,evidence,created_at').eq('contact_id', contact)
                         .order('created_at', { ascending: false }).limit(100),
+                    whatsappWindowExpiry(admin, contact),
                 ])
-                return jsonResponse({ records: requireResult(messages), replies: requireResult(replies), preferences: requireResult(preferences) })
+                return jsonResponse({ records: requireResult(messages), replies: requireResult(replies), preferences: requireResult(preferences), whatsapp_window_expires_at })
             }
             case 'draft': {
                 const selected = channel(input.channel ?? 'email')
