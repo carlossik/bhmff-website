@@ -196,6 +196,28 @@ export async function listClubTemplateReviews(connection: WhatsAppConnection) {
     throw new Error('Too many templates to display. Contact TournamentHQ support.')
 }
 
+export async function submitClubUtilityTemplate(connection: WhatsAppConnection, input: { name: string; text: string }) {
+    if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
+        throw new Error('Connect a customer-owned WhatsApp Business app account before submitting templates.')
+    }
+    if (!/^[a-z][a-z0-9_]{0,79}$/.test(input.name) || input.text.length < 1 || input.text.length > 1024 || /[{}]/.test(input.text)) {
+        throw new Error('Use a lowercase template name with underscores and up to 1,024 characters of text without variables.')
+    }
+    const token = await decryptToken(connection)
+    const endpoint = `${connection.waba_id}/message_templates`
+    const existing = await metaRequest(`${endpoint}?name=${encodeURIComponent(input.name)}&fields=id,name,language,status,category`, token)
+    const match = existing.data?.find((item: Record<string, unknown>) => item.name === input.name && item.language === 'en')
+    if (match) throw new Error('A template already uses that name and language. Refresh approval status before trying again.')
+    const result = await metaRequest(endpoint, token, 'POST', {
+        name: input.name, language: 'en', category: 'UTILITY',
+        components: [{ type: 'BODY', text: input.text }],
+    })
+    if (!/^[0-9]+$/.test(String(result.id ?? '')) || !/^[A-Z_]+$/.test(String(result.status ?? ''))) {
+        throw new Error('Meta returned no usable submission receipt. Refresh approval status before trying again.')
+    }
+    return { id: String(result.id), name: input.name, language: 'en', status: String(result.status) }
+}
+
 export async function listWhatsAppTemplates(connection: WhatsAppConnection): Promise<WhatsAppTemplate[]> {
     return listMetaUtilityTemplates(connection.waba_id, await decryptToken(connection))
 }

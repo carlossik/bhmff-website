@@ -10,6 +10,8 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
+    const [templateDraft, setTemplateDraft] = useState({ name: "", text: "" })
+    const [submissionNote, setSubmissionNote] = useState("")
     const [templateReviews, setTemplateReviews] = useState<WhatsAppTemplateReview[] | null>(null)
     const [revision, setRevision] = useState(0)
     const cancelRef = useRef<(() => void) | null>(null)
@@ -56,6 +58,18 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to renew the sender token.') }
         finally { setBusy(false) }
     }
+    async function submitTemplate() {
+        setBusy(true)
+        setError('')
+        setSubmissionNote('')
+        try {
+            const { template } = await whatsAppConnectionService.submitUtilityTemplate(organisationId, templateDraft.name, templateDraft.text, competitionId)
+            setSubmissionNote(`Meta returned ${template.status} for ${template.name}. Refresh approval status to check for updates.`)
+            setTemplateDraft({ name: '', text: '' })
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to submit the template. Check approval status before trying again.')
+        } finally { setBusy(false) }
+    }
     async function loadTemplateReviews() {
         setBusy(true)
         setError('')
@@ -93,6 +107,22 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
             <button className={`${button} mt-3`} disabled={busy} onClick={() => void loadTemplateReviews()}>
                 {templateReviews ? 'Refresh approval status' : 'View approval status'}
             </button>
+            <details className="mt-3">
+                <summary className="cursor-pointer text-lime-200">Create English Utility template</summary>
+                <form className="mt-3 grid gap-3" onSubmit={event => { event.preventDefault(); void submitTemplate() }}>
+                    <label className="grid gap-1 text-sm">Template name
+                        <input className="rounded-lg bg-[#142019] p-2" required maxLength={80} pattern="[a-z][a-z0-9_]*"
+                            value={templateDraft.name} onChange={event => setTemplateDraft({ ...templateDraft, name: event.target.value })} />
+                    </label>
+                    <label className="grid gap-1 text-sm">Service message
+                        <textarea className="rounded-lg bg-[#142019] p-2" required rows={4} maxLength={1024}
+                            value={templateDraft.text} onChange={event => setTemplateDraft({ ...templateDraft, text: event.target.value })} />
+                    </label>
+                    <p className="text-xs text-slate-300">Use text without variables. Meta reviews the category and content before the template can be sent.</p>
+                    <button className={`${button} justify-self-start`} disabled={busy || !templateDraft.name.trim() || !templateDraft.text.trim()}>Submit to Meta for review</button>
+                </form>
+            </details>
+            {submissionNote && <p className="mt-2 text-sm" role="status">{submissionNote}</p>}
             {templateReviews && <div className="mt-3 space-y-3">
                 <dl className="grid grid-cols-3 gap-2">
                     {['APPROVED', 'PENDING', 'REJECTED'].map(review => <div key={review} className="rounded-lg border border-white/15 p-2">

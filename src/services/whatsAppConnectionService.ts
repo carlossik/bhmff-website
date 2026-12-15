@@ -49,6 +49,8 @@ export const whatsAppConnectionService = {
         const result = await communicationsService.whatsAppAction<{ templates: WhatsAppTemplate[] }>(organisationId, 'whatsapp_templates', { competitionId })
         return result.templates
     },
+    submitUtilityTemplate: (organisationId: string, name: string, text: string, competitionId?: string) =>
+        communicationsService.whatsAppAction<{ template: WhatsAppTemplateReview }>(organisationId, 'whatsapp_submit_utility_template', { competitionId, name, text }),
     templateReviews: (organisationId: string, competitionId?: string) =>
         communicationsService.whatsAppAction<{ templates: WhatsAppTemplateReview[] }>(organisationId, 'whatsapp_template_reviews', { competitionId }),
     refreshToken: (organisationId: string, accessToken: string, competitionId?: string) => communicationsService.whatsAppAction<{ updated: boolean }>(organisationId, 'whatsapp_refresh_token', { accessToken, competitionId }),
