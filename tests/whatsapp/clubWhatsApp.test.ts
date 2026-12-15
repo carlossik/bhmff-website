@@ -10,6 +10,7 @@ import {
     metaConfigured,
     listWhatsAppTemplates,
     listClubTemplateReviews,
+    checkClubWhatsAppReadiness,
     submitClubUtilityTemplate,
     buildWhatsAppTemplate,
     renderWhatsAppTemplate,
@@ -281,5 +282,33 @@ Deno.test('submits a text-only Utility template to the customer WABA and guards 
         await rejects(() => submitClubUtilityTemplate({ ...customer, onboarding_mode: 'platform' }, draft), 'customer-owned')
         await rejects(() => submitClubUtilityTemplate(customer, { ...draft, text: '{{1}}' }), 'without variables')
         assert(submitted === 1)
+    } finally { globalThis.fetch = original }
+})
+
+Deno.test('customer readiness checks effective tasks and funding without provider writes or credential disclosure', async () => {
+    setup()
+    const original = globalThis.fetch
+    const token_ciphertext = await encryptToken('synthetic-token', connection.organisation_id)
+    const customer = { ...connection, token_ciphertext }
+    const paths: string[] = []
+    globalThis.fetch = async (input, init) => {
+        const url = new URL(String(input))
+        assert(init?.method === 'GET')
+        assert(new Headers(init?.headers).get('Authorization') === 'Bearer synthetic-token')
+        paths.push(url.pathname)
+        if (url.pathname.endsWith('/me')) return Response.json({ id: '900' })
+        if (url.pathname.endsWith('/assigned_whatsapp_business_accounts')) {
+            return Response.json({ data: [{ id: '500', tasks: ['MANAGE'] }, { id: '100', tasks: ['MESSAGING', 'invalid value'] }] })
+        }
+        if (url.searchParams.get('fields') === 'primary_funding_id') return Response.json({ id: '100', primary_funding_id: '54321' })
+        return Response.json({ status: 'CONNECTED', health_status: { can_send_message: 'AVAILABLE' } })
+    }
+    try {
+        const result = await checkClubWhatsAppReadiness(customer)
+        assert(result.assignment === 'found' && result.tasks.join(',') === 'MESSAGING')
+        assert(result.accountHealth === 'AVAILABLE' && result.senderStatus === 'CONNECTED' && result.funding === 'linked')
+        assert(!JSON.stringify(result).includes('54321') && !JSON.stringify(result).includes('synthetic-token'))
+        assert(paths.includes('/v25.0/900/assigned_whatsapp_business_accounts'))
+        await rejects(() => checkClubWhatsAppReadiness({ ...customer, onboarding_mode: 'platform' }), 'customer-owned')
     } finally { globalThis.fetch = original }
 })

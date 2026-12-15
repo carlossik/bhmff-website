@@ -16,7 +16,7 @@ import {
 } from '../_shared/communicationsProviders.ts'
 
 // @ts-ignore -- Deno requires explicit .ts paths.
-import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, listClubTemplateReviews, submitClubUtilityTemplate, listWhatsAppTemplates, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
+import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, listClubTemplateReviews, checkClubWhatsAppReadiness, submitClubUtilityTemplate, listWhatsAppTemplates, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -46,6 +46,7 @@ type CommunicationAction =
     | 'whatsapp_disconnect'
     | 'whatsapp_templates'
     | 'whatsapp_template_reviews'
+    | 'whatsapp_customer_readiness'
     | 'whatsapp_submit_utility_template'
 
 type MessageClass = 'service' | 'marketing'
@@ -272,7 +273,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        ['whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_template_reviews', 'whatsapp_submit_utility_template'].includes(value)
+        ['whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_template_reviews', 'whatsapp_submit_utility_template', 'whatsapp_customer_readiness'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -873,6 +874,10 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         return jsonResponse({ templates: await listWhatsAppTemplates(connection!) })
     }
     if (!context.canSendGeneral) throw new CommunicationsError(403, 'Organisation administrator access is required to manage the WhatsApp connection.')
+    if (action === 'whatsapp_customer_readiness') {
+        if (!connection) throw new CommunicationsError(409, 'Connect a customer-owned WhatsApp account first.')
+        return jsonResponse(await checkClubWhatsAppReadiness(connection))
+    }
     if (action === 'whatsapp_submit_utility_template') {
         if (!connection || !connectionReady(connection) || connection.onboarding_mode !== 'business_app') {
             throw new CommunicationsError(409, 'Connect the organisation’s customer-owned WhatsApp account before submitting templates.')

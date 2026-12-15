@@ -180,6 +180,49 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (error) throw new Error('Unable to save this WhatsApp connection. A sender can belong to only one organisation.')
 }
 
+export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection) {
+    if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
+        throw new Error('Connect the customer-owned WhatsApp Business account first.')
+    }
+    const token = await decryptToken(connection)
+    const read = (path: string) => metaRequest(path, token).catch(() => null)
+    const [subject, health, funding, phone] = await Promise.all([
+        read('me?fields=id'),
+        read(`${connection.waba_id}?fields=health_status`),
+        read(`${connection.waba_id}?fields=primary_funding_id`),
+        read(`${connection.phone_number_id}?fields=status,health_status`),
+    ])
+    let tasks: string[] = []
+    let assignment: 'found' | 'missing' | 'unverified' = 'unverified'
+    if (/^\d+$/.test(String(subject?.id ?? ''))) {
+        let cursor = ''
+        for (let page = 0; page < 20; page++) {
+            const result = await read(`${subject.id}/assigned_whatsapp_business_accounts?fields=id,tasks&limit=100${cursor}`)
+            if (!Array.isArray(result?.data)) break
+            const own = result.data.find((row: { id?: string }) => row.id === connection.waba_id)
+            if (own) {
+                assignment = 'found'
+                tasks = Array.isArray(own.tasks) ? own.tasks.filter((task: unknown) => typeof task === 'string' && /^[A-Z_]{1,40}$/.test(task)) : []
+                break
+            }
+            if (!result.paging?.next) { assignment = 'missing'; break }
+            if (!result.paging?.cursors?.after) break
+            cursor = '&after=' + encodeURIComponent(result.paging.cursors.after)
+        }
+    }
+    const availability = (value: unknown) =>
+        typeof value === 'string' && /^[A-Z_]{1,40}$/.test(value) ? value : 'UNVERIFIED'
+    return {
+        assignment, tasks,
+        accountHealth: availability(health?.health_status?.can_send_message),
+        senderHealth: availability(phone?.health_status?.can_send_message),
+        senderStatus: availability(phone?.status),
+        funding: funding?.id === connection.waba_id
+            ? (/^[1-9]\d*$/.test(String(funding.primary_funding_id ?? '')) ? 'linked' : 'not_returned')
+            : 'unverified',
+    }
+}
+
 export async function listClubTemplateReviews(connection: WhatsAppConnection) {
     const token = await decryptToken(connection)
     const templates: { id: string; name: string; language: string; status: string }[] = []

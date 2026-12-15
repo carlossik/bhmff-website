@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { whatsAppConnectionService, type WhatsAppConnectionStatus, type WhatsAppTemplateReview } from '../../../services/whatsAppConnectionService'
+import { whatsAppConnectionService, type WhatsAppConnectionStatus, type WhatsAppTemplateReview, type WhatsAppCustomerReadiness } from '../../../services/whatsAppConnectionService'
 
 export function WhatsAppConnectionPanel({ organisationId, competitionId, onChanged, initialMode = 'business_app' }: { organisationId: string; competitionId?: string; onChanged: () => void; initialMode?: 'business_app' | 'platform' }) {
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -10,6 +10,7 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
+    const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
     const [templateDraft, setTemplateDraft] = useState({ name: "", text: "" })
     const [submissionNote, setSubmissionNote] = useState("")
     const [templateReviews, setTemplateReviews] = useState<WhatsAppTemplateReview[] | null>(null)
@@ -18,6 +19,7 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
 
     useEffect(() => {
         let active = true
+        setReadiness(null)
         setTemplateReviews(null)
         setPrepared(null)
         setStatus(null)
@@ -58,12 +60,29 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to renew the sender token.') }
         finally { setBusy(false) }
     }
-    async function submitTemplate() {
+    async function checkReadiness() {
+        setBusy(true)
+        setError('')
+        try {
+            setReadiness(await whatsAppConnectionService.customerReadiness(organisationId, competitionId))
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to verify customer-owned WhatsApp readiness.')
+        } finally { setBusy(false) }
+    }
+
+    const starterTemplates = [
+        { name: 'training_invitation', text: 'Please confirm availability for the training session arranged by your club.' },
+        { name: 'match_availability', text: 'Please confirm availability for the upcoming match arranged by your club.' },
+        { name: 'rsvp_reminder', text: 'Your club is waiting for your response to an outstanding invitation. Please update your availability.' },
+        { name: 'training_cancellation', text: 'Your scheduled club training session has been cancelled. Please check with your club for the revised arrangements.' },
+        { name: 'payment_request', text: 'Your club has issued a payment request. Please sign in to review the request and the available payment options.' },
+    ]
+    async function submitTemplate(draft = templateDraft) {
         setBusy(true)
         setError('')
         setSubmissionNote('')
         try {
-            const { template } = await whatsAppConnectionService.submitUtilityTemplate(organisationId, templateDraft.name, templateDraft.text, competitionId)
+            const { template } = await whatsAppConnectionService.submitUtilityTemplate(organisationId, draft.name, draft.text, competitionId)
             setSubmissionNote(`Meta returned ${template.status} for ${template.name}. Refresh approval status to check for updates.`)
             setTemplateDraft({ name: '', text: '' })
         } catch (caught) {
@@ -103,6 +122,24 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
             <button className={button} disabled={busy} onClick={() => setRevision((value) => value + 1)}>Refresh options</button>
         </div>}
         {status?.ready && status.canManage && status.sender?.onboardingMode === 'business_app' && <section className="mt-4 rounded-xl border border-white/15 p-4">
+            <h4 className="font-bold text-white">Verify messaging access and billing</h4>
+            <button type="button" className={`${button} mt-3`} disabled={busy} onClick={() => void checkReadiness()}>Check customer account</button>
+            {readiness && <div className="mt-3 space-y-2 text-sm text-slate-200" role="status">
+                <p>Messaging account assignment · {readiness.assignment}</p>
+                <p>Effective asset tasks · {readiness.tasks.join(', ') || 'Not returned'}</p>
+                <p>Account health · {readiness.accountHealth} · Sender health · {readiness.senderHealth}</p>
+                <p>Sender status · {readiness.senderStatus} · Funding link · {readiness.funding.replaceAll('_', ' ')}</p>
+                <p>For Meta code 10, review effective Messages access on this customer’s Messaging account. Verify delivery, a document attachment and inbound reply separately before go-live.</p>
+            </div>}
+            <details className="mt-4">
+                <summary className="cursor-pointer text-lime-200">Starter Utility templates</summary>
+                <ul className="mt-3 grid gap-3">
+                    {starterTemplates.map(draft => <li className="rounded-lg border border-white/15 p-3" key={draft.name}>
+                        <p className="font-bold">{draft.name}</p><p className="my-2 text-sm">{draft.text}</p>
+                        <button type="button" className={button} disabled={busy} onClick={() => void submitTemplate(draft)}>Submit {draft.name.replaceAll('_', ' ')} to Meta</button>
+                    </li>)}
+                </ul>
+            </details>
             <h4 className="font-bold text-white">Utility template approvals</h4>
             <button className={`${button} mt-3`} disabled={busy} onClick={() => void loadTemplateReviews()}>
                 {templateReviews ? 'Refresh approval status' : 'View approval status'}
