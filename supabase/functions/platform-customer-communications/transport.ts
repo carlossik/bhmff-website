@@ -7,7 +7,7 @@ import { sendWithProvider, type ProviderChannel } from '../_shared/communication
 type Document = { filename: string; content: string }
 type Message = {
     id: string; channel: ProviderChannel; recipient: string; subject: string; body: string;
-    cc: string[]; documents: Document[]; provider_template: string | null;
+    cc: string[]; bcc?: string[]; documents: Document[]; provider_template: string | null; whatsapp_reply?: boolean;
 }
 
 const prefix = 'PLATFORM_CUSTOMER_'
@@ -171,7 +171,14 @@ export async function deliver(record: Message, name: string, preparedTemplate?: 
     const link = channel !== 'email' && record.documents.length ? await documentLink(id) : null
     if (channel === 'whatsapp') {
         const sender = metaSender()
-        if (!sender || !preparedTemplate) throw new HttpError(503, 'Platform WhatsApp is unavailable.')
+        if (!sender) throw new HttpError(503, 'Platform WhatsApp is unavailable.')
+        if (record.whatsapp_reply) {
+            return sendMetaWhatsApp(sender.phone, sender.token, {
+                messaging_product: 'whatsapp', to: record.recipient.slice(1), type: 'text',
+                text: { body: record.body, preview_url: false }, biz_opaque_callback_data: 'platform:' + id,
+            })
+        }
+        if (!preparedTemplate) throw new HttpError(503, 'Platform WhatsApp is unavailable.')
         const values = Object.fromEntries(templateFields(preparedTemplate).map(field => [field.key, name.replace(/\s+/g,' ')]))
         const template = buildWhatsAppTemplate(preparedTemplate, values)
         if (link) template.components.unshift({
@@ -191,7 +198,7 @@ export async function deliver(record: Message, name: string, preparedTemplate?: 
         body, senderName: 'TournamentHQ', replyToEmail: config('REPLY_TO') || null,
         providerTemplateRef: null, variables: {},
         platform: {
-            messageId: id, cc: channel === 'email' ? record.cc : undefined,
+            messageId: id, cc: channel === 'email' ? record.cc : undefined, bcc: channel === 'email' ? record.bcc : undefined,
             attachments: channel === 'email' ? record.documents : undefined,
             statusCallback: channel !== 'email' ? callback?.href : undefined,
         },

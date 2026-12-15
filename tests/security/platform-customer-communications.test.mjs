@@ -99,6 +99,10 @@ test('disposable platform communications with real Auth, database and captured e
             assert.equal(url.pathname, '/v23.0/' + metaPhone + '/messages')
             const payload = JSON.parse(options.body)
             assert.equal(payload.to, phone.slice(1))
+            if (payload.type === 'text') {
+                deliveries.push({ meta: payload })
+                return Response.json({ messages: [{ id: 'wamid.synthetic-reply' }] })
+            }
             const documentLink = payload.template.components[0].parameters[0].document.link
             // Simulate Meta fetching the attachment before acknowledging submission.
             const download = await handler(new Request(documentLink))
@@ -225,13 +229,17 @@ test('disposable platform communications with real Auth, database and captured e
         const platformSection = page.getByRole('button', { name: 'TournamentHQ Platform', exact: true })
         if ((await platformSection.getAttribute('aria-expanded')) === 'false') await platformSection.click()
         await page.getByRole('button', { name: 'Customer Communications', exact: true }).click()
-        await page.getByRole('button', { name: 'Compose', exact: true }).click()
+        await page.getByRole('button', { name: 'New Email', exact: true }).click()
         const composer = page.getByRole('dialog', { name: 'Compose message' })
         await composer.getByRole('img', { name: 'TournamentHQ' }).waitFor()
         await composer.getByText('Platform Communications', { exact: true }).waitFor()
-        await composer.getByLabel('Customer directory').selectOption(id)
+        await composer.getByLabel('To', { exact: true }).fill(prospect)
         await page.getByLabel('Subject', { exact: true }).fill('Synthetic GDPR pack')
         await page.getByLabel('CC', { exact: true }).fill('copy@example.invalid')
+        await page.getByLabel('BCC', { exact: true }).fill('hidden-copy@example.invalid')
+        await composer.getByText('Recipient permission', { exact: true }).click()
+        await composer.getByRole('checkbox', { name: /valid communication basis/ }).check()
+        await composer.getByLabel('Permission evidence').fill('Synthetic explicit consent for the acceptance email')
         await page.getByLabel('Message', { exact: true }).fill('Synthetic onboarding')
         await page.locator('input[name=documents]').setInputFiles({ name: 'GDPR.pdf', mimeType: 'application/pdf', buffer: pdf })
         await page.getByRole('button', { name: 'Save draft' }).click()
@@ -250,6 +258,9 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(deliveries[0].headers['Idempotency-Key'], 'platform-customer/' + draft.id)
         assert.deepEqual(deliveries[0].message.attachments, [{ filename: 'GDPR.pdf', content: pdf.toString('base64') }])
         assert.deepEqual(deliveries[0].message.cc, ['copy@example.invalid'])
+        assert.deepEqual(deliveries[0].message.bcc, ['hidden-copy@example.invalid'])
+        const afterEmail = await (await call(operator.token, 'directory')).json()
+        assert.ok(!afterEmail.contacts.some(contact => ['copy@example.invalid', 'hidden-copy@example.invalid'].includes(contact.email)))
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
         await page.getByText('Sent', { exact: true }).waitFor()
         const event = JSON.stringify({
@@ -337,7 +348,8 @@ test('disposable platform communications with real Auth, database and captured e
             field: 'messages', value: { metadata: { phone_number_id: metaPhone },
                 statuses: [{ id: 'wamid.synthetic', biz_opaque_callback_data: 'platform:' + whatsapp,
                     status: 'delivered', timestamp: String(Math.floor(Date.now() / 1000)) }],
-                messages: [{ type: 'text', id: 'wamid.reply-ci', from: phone.slice(1), text: { body: 'Received, thank you' } }],
+                messages: [{ type: 'text', id: 'wamid.reply-ci', from: phone.slice(1),
+                    timestamp: String(Math.floor(Date.now() / 1000)), text: { body: 'Received, thank you' } }],
             },
         }] }] })
         const sha = createHmac('sha256', 'synthetic-meta-app-secret').update(meta).digest('hex')
@@ -352,6 +364,20 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(latest.records.find(item => item.id === whatsapp).status, 'delivered')
         assert.equal(latest.replies.filter(reply => reply.body === 'Received, thank you').length, 1)
         assert.equal(latest.replies.filter(reply => reply.body === 'STOP').length, 1)
+        const draftReply = () => call(operator.token, 'draft', {
+            id: crypto.randomUUID(), contact_id: id, channel: 'whatsapp', whatsapp_reply: true,
+            cc: [], subject: 'Synthetic free-form reply', body: 'Thanks for confirming.',
+        })
+        const reply = await draftReply()
+        assert.equal(reply.status, 201, await reply.clone().text())
+        const replyId = (await reply.json()).message.id
+        sql("update public.platform_customer_replies set provider_received_at=now()-interval '25 hours' where provider_id='wamid.reply-ci'")
+        assert.equal((await call(operator.token, 'send', { id: replyId })).status, 409)
+        assert.equal((await draftReply()).status, 409)
+        sql("update public.platform_customer_replies set provider_received_at=now()-interval '1 minute' where provider_id='wamid.reply-ci'")
+        assert.equal((await call(operator.token, 'send', { id: replyId })).status, 200)
+        assert.equal(deliveries.at(-1).meta.type, 'text')
+        assert.equal(deliveries.at(-1).meta.text.body, 'Thanks for confirming.')
         rejectMeta = true
         const rejectedId = await makeDraft('whatsapp', { provider_template: template })
         await call(operator.token, 'send', { id: rejectedId })

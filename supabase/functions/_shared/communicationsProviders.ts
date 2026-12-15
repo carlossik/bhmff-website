@@ -34,6 +34,7 @@ export type ProviderSendRequest = {
     platform?: {
         messageId: string
         cc?: string[]
+        bcc?: string[]
         attachments?: { filename: string; content: string }[]
         statusCallback?: string
     }
@@ -230,6 +231,7 @@ async function sendResend(
                 from: `${senderName} <${fromEmail}>`,
                 to: [request.email],
                 cc: request.platform?.cc,
+                bcc: request.platform?.bcc,
                 attachments: request.platform?.attachments,
                 tags: request.platform && [{ name: 'platform_customer_message', value: request.platform.messageId }],
                 subject:
