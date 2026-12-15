@@ -240,7 +240,7 @@ Deno.serve(async request => {
                 if (new Set(recipients.map(item => item.contact_id)).size !== recipients.length) throw new HttpError(400, 'Remove duplicate recipients.')
                 const contacts = requireResult(await admin.from('platform_customer_contacts').select(contactFields)
                     .in('id', recipients.map(item => item.contact_id)))
-                const documents = validateDocuments(input.documents)
+                const documents = validateDocuments(input.documents === undefined ? [] : input.documents)
                 if (input.library_id) {
                     const saved = requireResult(await admin.from('platform_customer_documents').select('filename,content').eq('id', id(input.library_id)).single())
                     documents.push(...validateDocuments([...documents, saved]).slice(-1))
