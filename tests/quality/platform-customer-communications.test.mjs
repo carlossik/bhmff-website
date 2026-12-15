@@ -117,6 +117,21 @@ test('customer records are private and signed provider events can arrive before 
         const direct = (await resolve(actor, null)).rows[0].id
         const readDirect = async () => (await db.query('select directory_visible, email_allowed from public.platform_customer_contacts where id=$1', [direct])).rows[0]
         assert.deepEqual(await readDirect(), { directory_visible: false, email_allowed: false })
+        const operationalId = '00000000-0000-4000-8000-000000000027'
+        await db.query(`insert into public.platform_customer_messages(id,contact_id,sender_id,recipient,channel,subject,body,operational_email)
+            values ($1,$2,$3,'direct@example.invalid','email','Requested document','Synthetic',true)`, [operationalId, direct, actor])
+        const claimEmail = () => db.query('select id from public.claim_platform_customer_send($1,$2)', [operationalId, actor])
+        assert.equal((await claimEmail()).rows.length, 1)
+        assert.equal((await claimEmail()).rows.length, 0)
+        assert.equal((await readDirect()).email_allowed, false)
+        await db.query("select public.finish_platform_customer_send($1,'synthetic-operational','sent')", [operationalId])
+        await db.query("select public.record_platform_customer_complaint($1,'synthetic-operational')", [operationalId])
+        assert.equal((await db.query("select count(*)::int as count from public.platform_customer_preference_audit where contact_id=$1 and channel='email' and not allowed", [direct])).rows[0].count, 1)
+        const optOutDraftId = '00000000-0000-4000-8000-000000000028'
+        await db.query(`insert into public.platform_customer_messages(id,contact_id,sender_id,recipient,channel,subject,body,operational_email)
+            values ($1,$2,$3,'direct@example.invalid','email','Requested document','Synthetic',true)`, [optOutDraftId, direct, actor])
+        assert.equal((await db.query('select id from public.claim_platform_customer_send($1,$2)', [optOutDraftId, actor])).rows.length, 0)
+        await db.query("select public.set_platform_customer_preference($1,$2,'email',true,'Separately verified renewed service permission')", [direct, actor])
         assert.equal((await resolve(actor, 'Synthetic explicit consent', true)).rows[0].id, direct)
         assert.deepEqual(await readDirect(), { directory_visible: true, email_allowed: true })
         await db.query("select public.set_platform_customer_preference($1,$2,'email',false,'Synthetic opt-out')", [direct, actor])

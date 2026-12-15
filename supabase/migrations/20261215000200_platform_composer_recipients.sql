@@ -67,3 +67,69 @@ $$;
 revoke all on function public.resolve_platform_composer_recipient(text,text,boolean,uuid,text)
     from public, anon, authenticated;
 grant execute on function public.resolve_platform_composer_recipient(text,text,boolean,uuid,text) to service_role;
+
+-- Transactional email does not establish a reusable communication preference.
+alter table public.platform_customer_messages add column operational_email boolean not null default false;
+
+create or replace function public.claim_platform_customer_send(p_message uuid, p_actor uuid)
+returns setof public.platform_customer_messages language plpgsql security definer set search_path = '' as $$
+declare
+    m public.platform_customer_messages;
+    c public.platform_customer_contacts;
+    v_actor uuid;
+begin
+    perform pg_catalog.pg_advisory_xact_lock(90272601);
+    select * into m from public.platform_customer_messages where id = p_message for update;
+    if not found or not (
+        (p_actor is not null and m.status = 'draft') or
+        (p_actor is null and m.status = 'scheduled' and m.scheduled_at <= now())
+    ) then return; end if;
+    v_actor := coalesce(p_actor,m.sender_id);
+    if not exists(select from public.platform_admins where user_id = v_actor and active) then
+        if p_actor is null then update public.platform_customer_messages set status = 'cancelled' where id = m.id; end if;
+        return;
+    end if;
+    select * into c from public.platform_customer_contacts where id = m.contact_id for update;
+    if not coalesce(case m.channel when 'email' then c.email = m.recipient and (c.email_allowed or (m.operational_email and not exists (
+            select 1 from public.platform_customer_preference_audit
+            where contact_id=c.id and channel='email' and not allowed)))
+        when 'sms' then c.sms_allowed and c.phone = m.recipient
+        when 'whatsapp' then c.whatsapp_allowed and c.phone = m.recipient end,false) then
+        if p_actor is null then update public.platform_customer_messages set status = 'cancelled' where id = m.id; end if;
+        return;
+    end if;
+    if m.channel = 'email' and m.operational_email and cardinality(m.cc || m.bcc) > 0 then
+        if (select count(*) from (
+            select other.id from public.platform_customer_contacts other
+            where lower(other.email)=any(m.cc || m.bcc)
+                and (other.email_allowed or not exists (
+                    select 1 from public.platform_customer_preference_audit
+                    where contact_id=other.id and channel='email' and not allowed))
+            order by other.id for update of other
+        ) eligible) <> cardinality(m.cc || m.bcc) then return; end if;
+    end if;
+    if (select count(*) from public.platform_customer_messages where submitted_at > now() - interval '1 hour') >= 100
+        or (select count(*) from public.platform_customer_messages where contact_id = c.id and submitted_at > now() - interval '1 hour') >= 10
+    then return; end if;
+    return query update public.platform_customer_messages
+    set status = 'sending', submitted_at = now(), sender_id = v_actor where id = m.id returning *;
+end;
+$$;
+
+create or replace function public.record_platform_customer_complaint(p_message uuid, p_provider_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_contact uuid;
+begin
+    select m.contact_id into v_contact from public.platform_customer_messages m
+    join public.platform_customer_contacts c on c.id = m.contact_id
+    where m.id = p_message and m.channel = 'email' and
+        (m.provider_id = p_provider_id or (m.provider_id is null and m.status in ('sending','unconfirmed')))
+        and (c.email_allowed or not exists (
+            select 1 from public.platform_customer_preference_audit
+            where contact_id=c.id and channel='email' and not allowed))
+    for update of c;
+    if v_contact is not null then
+        perform public.set_platform_customer_preference(v_contact,null,'email',false,'Verified provider complaint');
+    end if;
+end;
+$$;

@@ -21,7 +21,7 @@ function whatsappFailureAdvice(failure: NonNullable<Message['provider_failure']>
     if (failure.code === 132001 || failure.code === 132000 || failure.code === 132012) return 'Check the approved template language, header and body parameters.'
     if (failure.code === 131052 || failure.code === 131053) return 'Check that Meta can retrieve the attachment and that its format is supported.'
     if (failure.code === 133010) return 'Check that the platform sender is registered in Meta.'
-    if (failure.code === 190 || failure.code === 131005 || failure.http_status === 401 || failure.http_status === 403) return 'Check the dedicated platform token and its sender permissions.'
+    if (failure.code === 10 || failure.code === 190 || failure.code === 131005 || failure.http_status === 401 || failure.http_status === 403) return 'Check the dedicated platform token and its sender permissions.'
     if (failure.http_status === 429) return 'Check the sender limits in Meta before initiating another send.'
     return 'Use the provider codes and trace ID to investigate before initiating another send.'
 }
@@ -149,6 +149,7 @@ export function CustomerCommunications() {
     const [composerDirty, setComposerDirty] = useState(false)
     const [discard, setDiscard] = useState(false)
     const [templateName, setTemplateName] = useState<string | null>(null)
+    const [missingWhatsApp, setMissingWhatsApp] = useState(false)
     const [sendReview, setSendReview] = useState<Message[]>([])
     const [confirmAction, setConfirmAction] = useState<{ label: string; evidence: boolean; apply: (value: string) => void } | null>(null)
     const [busy, setBusy] = useState(false)
@@ -241,6 +242,7 @@ export function CustomerCommunications() {
         setDiscard(false)
         setTemplateName(null)
         setSendReview([])
+        setMissingWhatsApp(false)
         setOverlay('compose')
     }
     const openContact = (id: string) => {
@@ -289,35 +291,46 @@ export function CustomerCommunications() {
             }
             const documents = replyMode ? [] : await Promise.all(files.map(encode))
             const evidence = String(fields.get('permission_evidence') ?? '').trim()
-            const confirmed = fields.get('confirm_permission') === 'on'
-            if (confirmed && !evidence) throw new Error('Record the basis for the permission you confirmed.')
             const known = selected.map(item => addressFor(item, channel))
             if (known.some(item => !item)) throw new Error('A selected contact has no address for this channel.')
             const all = [...known, ...direct, ...cc, ...bcc].map(item =>
                 channel === 'whatsapp' ? item!.replace(/[\s()-]/g, '') : item!.toLowerCase())
             if (new Set(all).size !== all.length) throw new Error('Use each recipient address only once.')
-            const resolve = (address: string, save: boolean) => call<{ contact: Contact }>('resolve_recipient', {
-                address, channel, save, confirm_permission: confirmed, evidence,
+            const resolve = (address: string, save: boolean, permission = '') => call<{ contact: Contact }>('resolve_recipient', {
+                address, channel, save, confirm_permission: Boolean(permission), evidence: permission,
             }).then(result => result.contact)
-            const directContacts = await Promise.all(direct.map(item => resolve(item, fields.get('save_recipients') === 'on')))
-            if (confirmed) await Promise.all([
-                ...selected.filter(item => !allowedFor(item, channel)).map(item => resolve(addressFor(item, channel)!, false)),
-                ...[...cc, ...bcc].map(item => resolve(item, false)),
-            ])
+            const oneWhatsApp = channel === 'whatsapp' && selected.length + direct.length === 1
+            const directContacts = await Promise.all(direct.map(item => resolve(item, fields.get('save_recipients') === 'on',
+                wantsSend && oneWhatsApp && missingWhatsApp ? evidence : '')))
+            let targets = [...selected, ...directContacts]
+            if (channel === 'whatsapp' && wantsSend && targets.some(item => !item.whatsapp_allowed)) {
+                if (!oneWhatsApp) throw new Error('Each WhatsApp recipient must have a recorded opt-in. Review the selected contacts.')
+                if (!evidence || !missingWhatsApp) {
+                    setMissingWhatsApp(true)
+                    throw new Error('Record the recipient’s existing WhatsApp opt-in before sending.')
+                }
+                if (selected.length) targets = [await resolve(known[0]!, false, evidence)]
+                if (!targets[0].whatsapp_allowed) throw new Error('WhatsApp opt-in could not be confirmed.')
+            }
+            if (channel === 'email') await Promise.all([...cc, ...bcc].map(item => resolve(item, false)))
             const result = await call<{ messages: Message[] }>('draft', {
-                targets: [...selected, ...directContacts].map(item => ({ id: crypto.randomUUID(), contact_id: item.id })),
+                targets: targets.map(item => ({ id: crypto.randomUUID(), contact_id: item.id })),
                 channel, subject, body, provider_template: providerTemplate, whatsapp_reply: replyMode, library_id: fields.get('library'),
-                cc, bcc, documents,
+                cc, bcc, documents, operational_email: channel === 'email',
             })
             setReview(result.messages)
             setContactId('')
             setTab('Messages')
             setComposerDirty(false)
-            if (wantsSend) setSendReview(result.messages)
-            else setOverlay(null)
-            await reloadMessages()
+            if (wantsSend && result.messages.length === 1) {
+                await deliverMessages(result.messages, 'send')
+            } else {
+                if (wantsSend) setSendReview(result.messages)
+                else setOverlay(null)
+                await reloadMessages()
+                setNotice(wantsSend ? '' : 'Draft saved.')
+            }
             if (fields.get('save_recipients') === 'on') await reloadDirectory()
-            setNotice(wantsSend ? '' : 'Draft saved.')
         })
     }
 
@@ -326,25 +339,30 @@ export function CustomerCommunications() {
             setConfirmAction({ label: 'Cancel message to ' + messages.map(message => message.recipient).join(', ') + '?', evidence: false, apply: () => processMessages(messages, action, true) })
             return
         }
+        void run(() => deliverMessages(messages, action))
+    }
+
+    async function deliverMessages(messages: Message[], action: 'send' | 'schedule' | 'cancel') {
         setSendReview([])
-        void run(async () => {
-            const scheduled_at = action === 'schedule' ? new Date(scheduleAt).toISOString() : undefined
-            let succeeded = 0
-            const failures: string[] = []
-            for (const message of messages) {
-                try {
-                    await call(action, { id: message.id, scheduled_at })
-                    succeeded++
-                    setReview(items => items.filter(item => item.id !== message.id))
-                } catch (error) {
-                    failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
-                }
+        const scheduled_at = action === 'schedule' ? new Date(scheduleAt).toISOString() : undefined
+        let succeeded = 0
+        const failures: string[] = []
+        for (const message of messages) {
+            try {
+                await call(action, { id: message.id, scheduled_at })
+                succeeded++
+                setReview(items => items.filter(item => item.id !== message.id))
+            } catch (error) {
+                failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
             }
-            if (contactId) await reloadHistory(contactId)
-            await Promise.all([reloadMessages(), reloadSummary()])
-            setOverlay(null)
-            const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
-            setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
+        }
+        if (contactId) await reloadHistory(contactId)
+        await Promise.all([reloadMessages(), reloadSummary()])
+        setOverlay(null)
+        const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
+        setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
+        await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(() => {
+            setNotice([succeeded + ' ' + summary + '.', ...failures, 'History could not refresh. Check the Messages tab before sending again.'].join(' '))
         })
     }
 
@@ -537,7 +555,7 @@ export function CustomerCommunications() {
                     </div>
                     <div className="cc-compose-row cc-wide">
                         <label htmlFor="platform-composer-to">To</label>
-                        <input id="platform-composer-to" autoFocus key={channel} name="to" value={initialAddress} onChange={event => { setInitialAddress(event.target.value); setWindowError('') }}
+                        <input id="platform-composer-to" autoFocus key={channel} name="to" value={initialAddress} onChange={event => { setInitialAddress(event.target.value); setMissingWhatsApp(false); setWindowError('') }}
                             type={channel === 'email' ? 'email' : 'tel'} multiple={channel === 'email'}
                             list="platform-recipient-suggestions"
                             placeholder={channel === 'email' ? 'Enter email address or search contacts' : 'Enter international number or search contacts'} maxLength={5100} />
@@ -585,10 +603,10 @@ export function CustomerCommunications() {
                         </div>)}
                     </>}
                     {channel !== 'sms' && <label className="cc-wide cc-compose-check"><input type="checkbox" name="save_recipients" /> Save recipient to contacts</label>}
-                    {channel !== 'sms' && <details className="cc-wide cc-compose-options"><summary>Recipient permission</summary>
-                        <label><input type="checkbox" name="confirm_permission" /> I have permission or a valid communication basis for these recipients</label>
-                        <label>Permission evidence<input name="permission_evidence" maxLength={500} /></label>
-                    </details>}
+                    {channel === 'email' && <p className="cc-wide">For individual service correspondence and requested information. Recipient opt-outs still apply.</p>}
+                    {channel === 'whatsapp' && missingWhatsApp && <label className="cc-wide">
+                        WhatsApp opt-in evidence<input name="permission_evidence" maxLength={500} placeholder="How and when the recipient opted in" />
+                    </label>}
                     <details className="cc-wide cc-compose-options"><summary>Templates and more options</summary>
                         <div className="cc-form-grid">
                             {!replyMode && <label>Library document<select name="library" value={libraryId} onChange={event => setLibraryId(event.target.value)}><option value="">None</option>

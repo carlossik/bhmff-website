@@ -7,7 +7,7 @@ import { approvedTemplates, availableChannels, config, deliver, downloadDocument
 const emailPattern = /^[^\s@<>,;"()\\]+@[^\s@<>,;"()\\]+\.[^\s@<>,;"()\\]+$/
 const phonePattern = /^\+[1-9][0-9]{7,14}$/
 const contactFields = 'id,name,email,phone,organisation_id,email_allowed,sms_allowed,whatsapp_allowed'
-const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,bcc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure,whatsapp_reply'
+const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,bcc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure,whatsapp_reply,operational_email'
 type Admin = ReturnType<typeof createAdminClient>
 
 function value(input: unknown, limit: number): string {
@@ -47,11 +47,11 @@ function requireResult<T>(result: { data: T; error: unknown }): T {
 
 async function send(admin: Admin, messageId: string, actorId: string | null) {
     const pending = requireResult(await admin.from('platform_customer_messages')
-        .select('contact_id,channel,cc,bcc,document_names,provider_template,whatsapp_reply,platform_customer_contacts(name)')
+        .select('contact_id,channel,cc,bcc,document_names,provider_template,whatsapp_reply,operational_email,platform_customer_contacts(name)')
         .eq('id', messageId).maybeSingle())
     if (!pending) throw new HttpError(404, 'Message not found.')
     const selected = channel(pending.channel)
-    if (selected === 'email') await requireCopyPermissions(admin, [...pending.cc, ...pending.bcc])
+    if (selected === 'email' && !pending.operational_email) await requireCopyPermissions(admin, [...pending.cc, ...pending.bcc])
     if (!availableChannels()[selected]) throw new HttpError(503, 'This platform channel is unavailable.')
     if (selected !== 'email' && pending.document_names.length && config('DOCUMENT_SIGNING_KEY').length < 32) {
         throw new HttpError(503, 'Secure document links are unavailable.')
@@ -275,7 +275,8 @@ Deno.serve(async request => {
                 if (new Set([...cc, ...bcc]).size !== copies || contacts?.some(contact => contact.email && [...cc, ...bcc].includes(contact.email))) {
                     throw new HttpError(400, 'Use each address only once across To, CC and BCC.')
                 }
-                await requireCopyPermissions(admin, [...cc, ...bcc])
+                const operationalEmail = selected === 'email' && input.operational_email === true
+                if (!operationalEmail) await requireCopyPermissions(admin, [...cc, ...bcc])
                 const whatsappReply = selected === 'whatsapp' && input.whatsapp_reply === true
                 if (whatsappReply && (recipients.length !== 1 || documents.length)) {
                     throw new HttpError(400, 'A free-form WhatsApp reply takes one recipient and no attachments.')
@@ -294,7 +295,7 @@ Deno.serve(async request => {
                         ...target, sender_id: user.id, channel: selected, recipient, cc, bcc,
                         subject: title.replaceAll('{{name}}', () => contact.name).slice(0, 200),
                         body: renderedBody.replaceAll('{{name}}', () => contact.name),
-                        provider_template: template, whatsapp_reply: whatsappReply, documents, document_names: documents.map(document => document.filename),
+                        provider_template: template, whatsapp_reply: whatsappReply, operational_email: operationalEmail, documents, document_names: documents.map(document => document.filename),
                     }
                 })).select(messageFields)
                 if (result.error?.code === '23505') throw new HttpError(409, 'A draft already exists. Refresh history.')
