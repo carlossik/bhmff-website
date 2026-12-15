@@ -1,4 +1,5 @@
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
+import { MetaRequestError, type MetaFailure } from '../_shared/clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
 import { validateDocuments, readJson } from './documents.ts'
 import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'
@@ -6,7 +7,7 @@ import { approvedTemplates, availableChannels, config, deliver, downloadDocument
 const emailPattern = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/
 const phonePattern = /^\+[1-9][0-9]{7,14}$/
 const contactFields = 'id,name,email,phone,organisation_id,email_allowed,sms_allowed,whatsapp_allowed'
-const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names'
+const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure'
 type Admin = ReturnType<typeof createAdminClient>
 
 function value(input: unknown, limit: number): string {
@@ -61,6 +62,7 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     if (!record) throw new HttpError(409, 'Message cannot be sent. Check its current state, channel permission and sending limits.')
     let providerId: string | null = null
     let status = 'unconfirmed'
+    let metaFailure: MetaFailure | null = null
     try {
         const contact = pending.platform_customer_contacts as unknown as { name: string }
         providerId = (await deliver(record, contact.name, preparedTemplate)).providerMessageId
@@ -68,10 +70,22 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     } catch (error) {
         const code = (error as { providerHttpStatus?: number } | null)?.providerHttpStatus
         if (code && [400, 401, 403, 404, 422, 429].includes(code)) status = 'failed'
+        if (selected === 'whatsapp' && error instanceof MetaRequestError) {
+            metaFailure = error.diagnostics
+            console.warn(JSON.stringify({ event: 'platform_whatsapp_provider_rejection', ...metaFailure }))
+        }
     }
-    requireResult(await admin.rpc('finish_platform_customer_send', {
-        p_message_id: messageId, p_provider_id: providerId, p_status: status,
-    }))
+    if (metaFailure) {
+        requireResult(await admin.rpc('finish_platform_whatsapp_rejection', {
+            p_message_id: messageId, p_status: status, p_http_status: metaFailure.http_status,
+            p_code: metaFailure.code ?? null, p_subcode: metaFailure.subcode ?? null,
+            p_trace_id: metaFailure.trace_id ?? null,
+        }))
+    } else {
+        requireResult(await admin.rpc('finish_platform_customer_send', {
+            p_message_id: messageId, p_provider_id: providerId, p_status: status,
+        }))
+    }
     const actual = requireResult(await admin.from('platform_customer_messages').select('status').eq('id', messageId).single())
     if (!actual) throw new Error('Message status is unavailable.')
     return String(actual.status)
@@ -95,7 +109,9 @@ Deno.serve(async request => {
     if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
     const url = new URL(request.url)
     try {
-        if (request.method === 'GET' && url.searchParams.has('document')) return await downloadDocument(request)
+        if ((request.method === 'GET' || request.method === 'HEAD') && url.searchParams.has('document')) {
+            return await downloadDocument(request)
+        }
         if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
         if (url.searchParams.get('resend') === 'events') return await handleResend(request)
         if (url.searchParams.has('twilio')) return await handleTwilio(request)

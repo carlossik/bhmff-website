@@ -81,7 +81,9 @@ test('disposable platform communications with real Auth, database and captured e
     const anon = config.ANON_KEY || config.PUBLISHABLE_KEY
     assert.ok(anon && config.SERVICE_ROLE_KEY)
     const deliveries = []
-    const sandboxFetch = (input, options) => {
+    const providerLogs = []
+    let rejectMeta = false
+    const sandboxFetch = async (input, options) => {
         const url = new URL(input instanceof Request ? input.url : input)
         if (url.href === 'https://api.resend.com/emails') {
             const message = JSON.parse(options.body)
@@ -97,6 +99,22 @@ test('disposable platform communications with real Auth, database and captured e
             assert.equal(url.pathname, '/v23.0/' + metaPhone + '/messages')
             const payload = JSON.parse(options.body)
             assert.equal(payload.to, phone.slice(1))
+            const documentLink = payload.template.components[0].parameters[0].document.link
+            // Simulate Meta fetching the attachment before acknowledging submission.
+            const download = await handler(new Request(documentLink))
+            assert.equal(download.status, 200)
+            assert.equal(download.headers.get('content-type'), 'application/pdf')
+            assert.deepEqual(Buffer.from(await download.arrayBuffer()), pdf)
+            const header = await handler(new Request(documentLink, { method: 'HEAD' }))
+            assert.equal(header.status, 200)
+            assert.equal(header.headers.get('content-type'), 'application/pdf')
+            assert.equal(header.headers.get('content-length'), String(pdf.length))
+            assert.equal(await header.text(), '')
+            assert.equal((await handler(new Request(documentLink + '0', { method: 'HEAD' }))).status, 404)
+            if (rejectMeta) return Promise.resolve(Response.json({
+                error: { code: 132012, error_subcode: 1234, fbtrace_id: 'Synthetic_trace123',
+                    message: 'PRIVATE_PROVIDER_ERROR', error_data: { details: payload.template.components[0].parameters[0].document.link } },
+            }, { status: 400 }))
             deliveries.push({ meta: payload })
             return Promise.resolve(Response.json({ messages: [{ id: 'wamid.synthetic' }] }))
         }
@@ -163,7 +181,8 @@ test('disposable platform communications with real Auth, database and captured e
             compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
         }).outputText
         runInNewContext(source, { exports, require, Request, Response, TextDecoder, TextEncoder, AbortSignal, atob, btoa, URL, URLSearchParams, crypto,
-            fetch: sandboxFetch, Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn } } }, { filename: file })
+            fetch: sandboxFetch, console: { ...console, warn: value => providerLogs.push(value) },
+            Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn } } }, { filename: file })
         return exports
     }
     load(resolve('supabase/functions/platform-customer-communications/index.ts'))
@@ -306,6 +325,13 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(whatsappDelivery.template.language.code, 'en')
         assert.equal(whatsappDelivery.template.components[1].parameters[0].text, 'Synthetic prospect')
         assert.match(whatsappDelivery.template.components[0].parameters[0].document.link, /signature=/)
+        assert.equal(whatsappDelivery.template.components[0].type, 'header')
+        assert.equal(whatsappDelivery.template.components[0].parameters[0].type, 'document')
+        const media = await handler(new Request(whatsappDelivery.template.components[0].parameters[0].document.link))
+        assert.equal(media.status, 200)
+        assert.equal(media.headers.get('content-type'), 'application/pdf')
+        assert.deepEqual(Buffer.from(await media.arrayBuffer()), pdf)
+        assert.equal((await handler(new Request(whatsappDelivery.template.components[0].parameters[0].document.link + '0'))).status, 404)
         assert.equal(whatsappDelivery.biz_opaque_callback_data, 'platform:' + whatsapp)
         const meta = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{
             field: 'messages', value: { metadata: { phone_number_id: metaPhone },
@@ -326,6 +352,16 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(latest.records.find(item => item.id === whatsapp).status, 'delivered')
         assert.equal(latest.replies.filter(reply => reply.body === 'Received, thank you').length, 1)
         assert.equal(latest.replies.filter(reply => reply.body === 'STOP').length, 1)
+        rejectMeta = true
+        const rejectedId = await makeDraft('whatsapp', { provider_template: template })
+        await call(operator.token, 'send', { id: rejectedId })
+        const rejectionHistory = await (await call(operator.token, 'history', { contact_id: id })).json()
+        const rejectedMessage = rejectionHistory.records.find(item => item.id === rejectedId)
+        assert.equal(rejectedMessage.status, 'failed')
+        const diagnostic = { http_status: 400, code: 132012, subcode: 1234, trace_id: 'Synthetic_trace123' }
+        assert.deepEqual(rejectedMessage.provider_failure, diagnostic)
+        assert.deepEqual(providerLogs.map(value => JSON.parse(value)), [{ event: 'platform_whatsapp_provider_rejection', ...diagnostic }])
+        assert.equal((await call(outsider.token, 'history', { contact_id: id })).status, 403)
         assert.equal(latest.preferences.filter(change => change.channel === 'sms' && !change.allowed).length, 1)
     } finally {
         await browser.close()

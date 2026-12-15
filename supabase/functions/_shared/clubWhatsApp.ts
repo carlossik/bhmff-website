@@ -72,6 +72,25 @@ export async function decryptToken(connection: WhatsAppConnection): Promise<stri
     return new TextDecoder().decode(decrypted)
 }
 
+export type MetaFailure = { http_status: number; code?: number; subcode?: number; trace_id?: string }
+
+export class MetaRequestError extends Error {
+    readonly providerHttpStatus: number
+    readonly diagnostics: MetaFailure
+
+    constructor(status: number, error: { code?: unknown; error_subcode?: unknown; fbtrace_id?: unknown } = {}) {
+        const validCode = (value: unknown): value is number =>
+            typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 2147483647
+        const code = validCode(error.code) ? error.code : undefined
+        const subcode = validCode(error.error_subcode) ? error.error_subcode : undefined
+        const trace = typeof error.fbtrace_id === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(error.fbtrace_id)
+            ? error.fbtrace_id : undefined
+        super(`Meta rejected the request (code ${code ?? status}). Check the account permissions, registration and template status.`)
+        this.providerHttpStatus = status
+        this.diagnostics = { http_status: status, code, subcode, trace_id: trace }
+    }
+}
+
 export async function metaRequest(path: string, token: string, method = 'GET', body?: unknown): Promise<any> {
     const version = metaVersion()
     let response: Response
@@ -81,14 +100,18 @@ export async function metaRequest(path: string, token: string, method = 'GET', b
             method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
             body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000), redirect: 'error',
         })
-        data = await response.json()
     } catch {
         // Native transport errors can include URLs carrying debug-token credentials.
         throw new Error('Meta could not be reached or returned an invalid response. Check connection status and message history before retrying.')
     }
-    if (!response.ok || data.error) {
-        // Provider messages can contain sensitive request data. Expose only the error code.
-        throw Object.assign(new Error(`Meta rejected the request (code ${data.error?.code ?? response.status}). Check the account permissions, registration and template status.`), { providerHttpStatus: response.status })
+    try {
+        data = await response.json()
+    } catch {
+        if (!response.ok) throw new MetaRequestError(response.status)
+        throw new Error('Meta returned an invalid response. Check message history before retrying.')
+    }
+    if (!response.ok || data?.error) {
+        throw new MetaRequestError(response.status, data?.error ?? {})
     }
     return data
 }
