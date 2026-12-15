@@ -375,6 +375,10 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(latest.records.find(item => item.id === whatsapp).status, 'delivered')
         assert.equal(latest.replies.filter(reply => reply.body === 'Received, thank you').length, 1)
         assert.equal(latest.replies.filter(reply => reply.body === 'STOP').length, 1)
+        const readWindow = () => call(operator.token, 'whatsapp_window', { address: phone })
+        const openWindow = await readWindow()
+        assert.equal(openWindow.status, 200)
+        assert.ok(Date.parse((await openWindow.json()).expires_at) > Date.now())
         const draftReply = () => call(operator.token, 'draft', {
             id: crypto.randomUUID(), contact_id: id, channel: 'whatsapp', whatsapp_reply: true,
             cc: [], subject: 'Synthetic free-form reply', body: 'Thanks for confirming.',
@@ -385,6 +389,7 @@ test('disposable platform communications with real Auth, database and captured e
         sql("update public.platform_customer_replies set provider_received_at=now()-interval '25 hours' where provider_id='wamid.reply-ci'")
         assert.equal((await call(operator.token, 'send', { id: replyId })).status, 409)
         assert.equal((await draftReply()).status, 409)
+        assert.equal((await (await readWindow()).json()).expires_at, null)
         sql("update public.platform_customer_replies set provider_received_at=now()-interval '1 minute' where provider_id='wamid.reply-ci'")
         assert.equal((await call(operator.token, 'send', { id: replyId })).status, 200)
         assert.equal(deliveries.at(-1).meta.type, 'text')

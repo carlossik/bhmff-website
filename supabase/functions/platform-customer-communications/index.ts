@@ -100,13 +100,20 @@ async function requireCopyPermissions(admin: Admin, copies: string[]) {
     if (contacts?.length !== copies.length) throw new HttpError(409, 'Confirm current email permission for every CC and BCC recipient.')
 }
 
-async function requireWhatsAppWindow(admin: Admin, contactId: string) {
+async function whatsappWindowExpiry(admin: Admin, contactId: string) {
     const now = Date.now()
-    const recent = requireResult(await admin.from('platform_customer_replies').select('provider_id')
+    const duration = 24 * 60 * 60 * 1000
+    const recent = requireResult(await admin.from('platform_customer_replies').select('provider_received_at')
         .eq('contact_id', contactId).eq('channel', 'whatsapp')
-        .gt('provider_received_at', new Date(now - 24 * 60 * 60 * 1000).toISOString())
-        .lte('provider_received_at', new Date(now).toISOString()).limit(1))
-    if (!recent?.length) throw new HttpError(409, 'The WhatsApp reply window is closed. Choose an approved template.')
+        .gt('provider_received_at', new Date(now - duration).toISOString())
+        .lte('provider_received_at', new Date(now).toISOString())
+        .order('provider_received_at', { ascending: false }).limit(1))
+    const timestamp = recent?.[0]?.provider_received_at
+    return timestamp ? new Date(Date.parse(timestamp) + duration).toISOString() : null
+}
+
+async function requireWhatsAppWindow(admin: Admin, contactId: string) {
+    if (!(await whatsappWindowExpiry(admin, contactId))) throw new HttpError(409, 'The WhatsApp reply window is closed. Choose an approved template.')
 }
 
 async function dispatch(request: Request) {
@@ -163,11 +170,16 @@ Deno.serve(async request => {
                 const channels = { ...availableChannels(), whatsapp: approval.length > 0 }
                 return jsonResponse({ contacts: requireResult(contacts), templates: requireResult(templates),
                     acquisition: requireResult(acquisition), library: requireResult(library), leads: requireResult(leads),
-                    channels, approved: Object.fromEntries(approval.map(item => [item.key, {
+                    channels, senderEmail: config('FROM_EMAIL'), approved: Object.fromEntries(approval.map(item => [item.key, {
                         document: item.document,
                         preview: renderWhatsAppTemplate(item.template, Object.fromEntries(
                             templateFields(item.template).map(field => [field.key, 'Recipient name']))).trim(),
                     }])), scheduler: config('SCHEDULER_KEY').length >= 32 })
+            }
+            case 'whatsapp_window': {
+                const contact = requireResult(await admin.from('platform_customer_contacts').select('id')
+                    .eq('phone', phone(input.address)).maybeSingle())
+                return jsonResponse({ expires_at: contact ? await whatsappWindowExpiry(admin, contact.id) : null })
             }
             case 'resolve_recipient': {
                 const selected = channel(input.channel)
