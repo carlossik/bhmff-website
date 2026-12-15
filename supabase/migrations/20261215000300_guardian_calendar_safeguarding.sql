@@ -168,6 +168,7 @@ begin
  end if;
  return coalesce((
     select jsonb_agg(jsonb_build_object('contactName',c.display_name,'playerName',p.first_name,
+        'contactId',r.contact_id,'playerId',r.squad_member_id,'respondedAt',r.responded_at,
         'channel',r.channel,'status',r.status,'response',r.response,'error',r.error_message))
     from public.club_calendar_reminders r
     join public.communication_contacts c on c.id=r.contact_id and c.organisation_id=event.organisation_id
