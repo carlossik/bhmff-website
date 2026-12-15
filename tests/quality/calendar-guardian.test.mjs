@@ -28,7 +28,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
                 ends_at timestamptz default now()+interval '25 hours', timezone text default 'Europe/London',
                 venue text default 'Synthetic pitch', status text default 'scheduled');
             create table club_players(id uuid primary key,organisation_id uuid,first_name text);
-            create table club_squad_members(id uuid primary key,player_id uuid,organisation_id uuid,team_id uuid,season_id uuid,registration_status text);
+            create table club_squad_members(id uuid primary key,player_id uuid,organisation_id uuid,team_id uuid,season_id uuid,registration_status text,active boolean default true);
             create table club_calendar_reminders(event_id uuid,contact_id uuid,channel text,
                 id uuid default gen_random_uuid(),token_hash text,response text,responded_at timestamptz,status text default 'accepted',
                 unique(event_id,contact_id,channel));
@@ -51,11 +51,16 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             (await db.query('select public.calendar_contact_is_eligible($1,$2,$3) as yes', [event, contact, channel])).rows[0].yes
         const verify = (contact, revoke = false) =>
             db.query('select public.verify_calendar_guardian($1,$2,$3)', [contact, child, revoke])
+        const fixtureTargets = (club = org, fixtureSeason = season) => db.query('select * from public.fixture_guardian_email_targets($1,$2,$3) order by squad_member_id', [club, team, fixtureSeason])
+        assert.deepEqual((await fixtureTargets()).rows, [])
         assert.equal(await allowed(guardian), false)
         assert.equal(await allowed(direct), false)
         await assert.rejects(verify(direct), { code: '42501' })
         await assert.rejects(verify(otherOrg), { code: '42501' })
         await verify(guardian)
+        assert.deepEqual((await fixtureTargets()).rows, [{ squad_member_id: id(10), email: 'guardian@example.invalid' }])
+        assert.deepEqual((await fixtureTargets(otherOrg)).rows, [])
+        assert.deepEqual((await fixtureTargets(org, id(77))).rows, [])
         assert.equal(await allowed(guardian), true)
         assert.equal(await allowed(guardian, 'whatsapp'), true)
         await db.query('select public.verify_calendar_guardian($1,$2,false)', [guardian, sibling])
@@ -75,6 +80,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await db.query("update communication_contacts set phone_e164='+447700900126' where id=$1", [guardian])
         assert.equal(await allowed(guardian, 'whatsapp'), false)
         await verify(guardian, true)
+        assert.deepEqual((await fixtureTargets()).rows, [{ squad_member_id: id(11), email: 'guardian@example.invalid' }])
         assert.equal(await respond(firstToken), null)
         assert.equal((await respond(secondToken)).response, 'yes')
         assert.deepEqual((await targets()).rows, [{ squad_member_id: id(11) }])
