@@ -375,6 +375,20 @@ test('disposable platform communications with real Auth, database and captured e
         assert.equal(latest.records.find(item => item.id === whatsapp).status, 'delivered')
         assert.equal(latest.replies.filter(reply => reply.body === 'Received, thank you').length, 1)
         assert.equal(latest.replies.filter(reply => reply.body === 'STOP').length, 1)
+        const suppressedPhone = '+447700900198'
+        const inspectWhatsAppPermission = async () => {
+            const result = await call(operator.token, 'resolve_recipient', { channel: 'whatsapp', address: suppressedPhone })
+            assert.equal(result.status, 200)
+            return result.json()
+        }
+        const withoutPermission = await inspectWhatsAppPermission()
+        assert.equal(withoutPermission.contact.whatsapp_allowed, false)
+        assert.equal(withoutPermission.whatsapp_opted_out, false)
+        const optOut = await call(operator.token, 'preference', {
+            contact_id: withoutPermission.contact.id, channel: 'whatsapp', allowed: false, evidence: 'Synthetic explicit opt-out',
+        })
+        assert.equal(optOut.status, 200)
+        assert.equal((await inspectWhatsAppPermission()).whatsapp_opted_out, true)
         const readWindow = () => call(operator.token, 'whatsapp_window', { address: phone })
         const openWindow = await readWindow()
         assert.equal(openWindow.status, 200)

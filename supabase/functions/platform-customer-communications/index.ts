@@ -192,7 +192,12 @@ Deno.serve(async request => {
                 if (result.error?.code === '23514') throw new HttpError(409, 'A recipient has opted out. The composer cannot override that preference.')
                 const contact = requireResult(await admin.from('platform_customer_contacts').select(contactFields)
                     .eq('id', requireResult(result)).single())
-                return jsonResponse({ contact })
+                if (!contact) throw new HttpError(404, 'Resolved recipient is unavailable.')
+                const previousOptOut = selected === 'whatsapp' && !contact.whatsapp_allowed
+                    ? requireResult(await admin.from('platform_customer_preference_audit').select('id')
+                        .eq('contact_id', contact.id).eq('channel', 'whatsapp').eq('allowed', false).limit(1))
+                    : []
+                return jsonResponse({ contact, whatsapp_opted_out: Boolean(previousOptOut?.length) })
             }
             case 'add_contact': {
                 const organisationId = input.organisation_id ? id(input.organisation_id) : null

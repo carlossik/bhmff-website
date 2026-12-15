@@ -296,21 +296,27 @@ export function CustomerCommunications() {
             const all = [...known, ...direct, ...cc, ...bcc].map(item =>
                 channel === 'whatsapp' ? item!.replace(/[\s()-]/g, '') : item!.toLowerCase())
             if (new Set(all).size !== all.length) throw new Error('Use each recipient address only once.')
-            const resolve = (address: string, save: boolean, permission = '') => call<{ contact: Contact }>('resolve_recipient', {
+            const resolve = (address: string, save: boolean, permission = '') => call<{ contact: Contact; whatsapp_opted_out?: boolean }>('resolve_recipient', {
                 address, channel, save, confirm_permission: Boolean(permission), evidence: permission,
-            }).then(result => result.contact)
+            }).then(result => {
+                if (wantsSend && result.whatsapp_opted_out) throw new Error('A WhatsApp recipient has opted out. The composer cannot override that preference.')
+                return result.contact
+            })
             const oneWhatsApp = channel === 'whatsapp' && selected.length + direct.length === 1
             const directContacts = await Promise.all(direct.map(item => resolve(item, fields.get('save_recipients') === 'on',
                 wantsSend && oneWhatsApp && missingWhatsApp ? evidence : '')))
-            let targets = [...selected, ...directContacts]
+            const selectedContacts = channel === 'whatsapp' && wantsSend
+                ? await Promise.all(selected.map(item => item.whatsapp_allowed ? item : resolve(item.phone!, false,
+                    oneWhatsApp && missingWhatsApp ? evidence : '')))
+                : selected
+            const targets = [...selectedContacts, ...directContacts]
             if (channel === 'whatsapp' && wantsSend && targets.some(item => !item.whatsapp_allowed)) {
                 if (!oneWhatsApp) throw new Error('Each WhatsApp recipient must have a recorded opt-in. Review the selected contacts.')
                 if (!evidence || !missingWhatsApp) {
                     setMissingWhatsApp(true)
                     throw new Error('Record the recipient’s existing WhatsApp opt-in before sending.')
                 }
-                if (selected.length) targets = [await resolve(known[0]!, false, evidence)]
-                if (!targets[0].whatsapp_allowed) throw new Error('WhatsApp opt-in could not be confirmed.')
+                throw new Error('WhatsApp opt-in could not be confirmed.')
             }
             if (channel === 'email') await Promise.all([...cc, ...bcc].map(item => resolve(item, false)))
             const result = await call<{ messages: Message[] }>('draft', {
