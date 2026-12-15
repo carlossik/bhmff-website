@@ -208,12 +208,7 @@ Deno.serve(async request => {
             }
             case 'add_template': {
                 const selected = channel(input.channel ?? 'email')
-                const whatsappReply = selected === 'whatsapp' && input.whatsapp_reply === true
-                if (whatsappReply && (recipients.length !== 1 || documents.length)) {
-                    throw new HttpError(400, 'A free-form WhatsApp reply takes one recipient and no attachments.')
-                }
-                if (whatsappReply) await requireWhatsAppWindow(admin, recipients[0].contact_id)
-                const template = selected === 'whatsapp' && !whatsappReply ? value(input.provider_template, 525) : null
+                const template = selected === 'whatsapp' ? value(input.provider_template, 525) : null
                 if (template && !(await approvedTemplates()).some(item => item.key === template)) throw new HttpError(400, 'Choose an approved WhatsApp template.')
                 requireResult(await admin.from('platform_customer_templates').insert({
                     name: value(input.name, 100), subject: subject(input.subject), body: value(input.body, 20000),
@@ -268,7 +263,12 @@ Deno.serve(async request => {
                     throw new HttpError(400, 'Use each address only once across To, CC and BCC.')
                 }
                 await requireCopyPermissions(admin, [...cc, ...bcc])
-                const template = selected === 'whatsapp' ? value(input.provider_template, 525) : null
+                const whatsappReply = selected === 'whatsapp' && input.whatsapp_reply === true
+                if (whatsappReply && (recipients.length !== 1 || documents.length)) {
+                    throw new HttpError(400, 'A free-form WhatsApp reply takes one recipient and no attachments.')
+                }
+                if (whatsappReply) await requireWhatsAppWindow(admin, recipients[0].contact_id)
+                const template = selected === 'whatsapp' && !whatsappReply ? value(input.provider_template, 525) : null
                 if (template) await resolveWhatsAppTemplate(template, Boolean(documents.length))
                 const renderedBody = template ? 'Approved WhatsApp template: ' + template
                     : value(input.body, whatsappReply ? 4096 : selected === 'sms' ? 1000 : 20000)

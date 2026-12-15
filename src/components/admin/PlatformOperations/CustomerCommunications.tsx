@@ -8,7 +8,7 @@ type Channel = keyof typeof channelNames
 type Contact = { id: string; organisation_id: string | null; name: string; email: string | null; phone: string | null; email_allowed: boolean; sms_allowed: boolean; whatsapp_allowed: boolean }
 type Template = { id: string; name: string; subject: string; body: string; channel: Channel; provider_template: string | null }
 type Message = {
-    id: string; sender_id: string; recipient: string; cc: string[]; bcc?: string[]; subject: string; body: string; channel: Channel
+    id: string; contact_id: string; sender_id: string; recipient: string; cc: string[]; bcc?: string[]; subject: string; body: string; channel: Channel
     status: string; created_at: string; submitted_at: string | null; sent_at: string | null; scheduled_at: string | null; document_names: string[]
     provider_failure?: { http_status: number; code?: number; subcode?: number; trace_id?: string } | null
 }
@@ -119,6 +119,7 @@ export function CustomerCommunications() {
     const [menu, setMenu] = useState('')
     const [libraryId, setLibraryId] = useState('')
     const [startingId, setStartingId] = useState('')
+    const [initialAddress, setInitialAddress] = useState('')
     const [files, setFiles] = useState<File[]>([])
     const [history, setHistory] = useState(emptyHistory)
     const [channel, setChannel] = useState<Channel>('email')
@@ -155,6 +156,8 @@ export function CustomerCommunications() {
     }, [contactId])
 
     const contact = directory.contacts.find(item => item.id === contactId)
+    const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
+    directory.contacts.forEach(item => knownConversations.set(item.id, item.name))
     const selected = directory.contacts.filter(item => [startingId, ...extras].includes(item.id))
     const search = query.trim().toLowerCase()
     const visibleContacts = directory.contacts.filter(item =>
@@ -163,6 +166,7 @@ export function CustomerCommunications() {
     const openCompose = (method: Channel = 'email', recipient = '', template?: Template, document = '') => {
         setChannel(method)
         setStartingId(recipient)
+        setInitialAddress('')
         setExtras([])
         setSubject(template?.subject ?? '')
         setBody(template?.body ?? '')
@@ -293,6 +297,7 @@ export function CustomerCommunications() {
                 </div>}
             </details>
             {message.status === 'draft' && <button type="button" className="cc-button" onClick={() => { setReview([message]); setOverlay('review') }}>Review draft</button>}
+            {!contactId && <button type="button" className="cc-button" onClick={() => setContactId(message.contact_id)}>Conversation</button>}
             {['draft', 'scheduled'].includes(message.status) && <button type="button" className="cc-button" disabled={busy} onClick={() => processMessages([message], 'cancel')}>Cancel message</button>}
         </article>)}</div>
     }
@@ -359,11 +364,17 @@ export function CustomerCommunications() {
                 await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
             })}>Refresh</button></div>
             <label>Filter by contact<select value={contactId} onChange={event => setContactId(event.target.value)}>
-                <option value="">All contacts</option>{directory.contacts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+                <option value="">All contacts</option>{Array.from(knownConversations, ([id, name]) => <option value={id} key={id}>{name}</option>)}
             </select></label>
             {renderHistory(contactId ? history.records : messages)}
             {contactId && history.replies.length > 0 && <section className="cc-stack"><h3>Incoming replies</h3>{history.replies.map(reply => <article className="cc-card" key={reply.provider_id}>
                 <small>{channelNames[reply.channel]} · {readableDate(reply.created_at)}</small><p className="cc-body">{reply.body}</p>
+                {reply.channel === 'whatsapp' && <button type="button" className="cc-button" onClick={() => {
+                    const thread = history.records.find(item => item.channel === 'whatsapp')
+                    openCompose('whatsapp', contact?.id)
+                    if (!contact && thread) setInitialAddress(thread.recipient)
+                    setReplyMode(true)
+                }}>Reply</button>}
             </article>)}</section>}
         </section>}
         {tab === 'Templates' && <section className="cc-panel"><div className="cc-bar"><h3>Message templates</h3><button className="cc-button" type="button" onClick={() => openCompose()}>Create from composer</button></div>
@@ -424,13 +435,13 @@ export function CustomerCommunications() {
             <form className="cc-modal-content" onSubmit={saveDraft}>
                 <div className="cc-modal-body cc-stack"><fieldset className="cc-form-grid" disabled={busy}>
                     <label>Channel<select value={channel} onChange={event => {
-                        setChannel(event.target.value as Channel); setProviderTemplate(''); setReplyMode(false); setStartingId(''); setExtras([])
+                        setChannel(event.target.value as Channel); setProviderTemplate(''); setReplyMode(false); setStartingId(''); setInitialAddress(''); setExtras([])
                     }}>{(Object.keys(channelNames) as Channel[]).map(method => <option key={method} value={method}
                         disabled={method === 'sms' && !directory.channels.sms}>
                         {channelNames[method]}{directory.channels[method] ? '' : method === 'sms' ? ' (Not configured)' : ' (Delivery unavailable)'}
                     </option>)}</select></label>
                     {channel !== 'sms' && <div className="cc-wide">
-                        <label>To<input key={channel} name="to" type={channel === 'email' ? 'email' : 'tel'}
+                        <label>To<input key={channel} name="to" defaultValue={initialAddress} type={channel === 'email' ? 'email' : 'tel'}
                             multiple={channel === 'email'} list="platform-recipient-suggestions"
                             placeholder={channel === 'email' ? 'name@example.com' : '+44…'} maxLength={5100} /></label>
                         <datalist id="platform-recipient-suggestions">
