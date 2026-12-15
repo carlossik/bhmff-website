@@ -178,4 +178,22 @@ begin
  ),'[]'::jsonb);
 end;
 $$;
+-- Resolve verified adult destinations from the same guardian relationship used by Calendar.
+create function public.fixture_guardian_email_targets(p_org uuid, p_team uuid, p_season uuid)
+returns table(squad_member_id uuid, email text)
+language sql stable security definer set search_path = ''
+as $$
+    select distinct on (sm.id) sm.id, c.email::text
+    from public.club_squad_members sm
+    join public.club_calendar_guardians g on g.player_id=sm.player_id and g.revoked_at is null
+    join public.communication_contacts c on c.id=g.contact_id and c.organisation_id=sm.organisation_id
+        and c.team_id=sm.team_id and c.subject_type='guardian' and c.active
+        and c.operational_email_enabled and c.email=g.email
+    where sm.organisation_id=p_org and sm.team_id=p_team and sm.season_id=p_season
+        and sm.active and sm.registration_status in ('registered','trialist')
+    order by sm.id, g.verified_at desc, c.id;
+$$;
+revoke all on function public.fixture_guardian_email_targets(uuid,uuid,uuid) from public, anon, authenticated;
+grant execute on function public.fixture_guardian_email_targets(uuid,uuid,uuid) to service_role;
+
 commit;
