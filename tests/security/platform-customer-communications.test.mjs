@@ -162,6 +162,30 @@ test('disposable platform communications with real Auth, database and captured e
         on conflict (id) do update set active=true;
     `)
 
+    const fixtureClubA = crypto.randomUUID()
+    const fixtureClubB = crypto.randomUUID()
+    sql(`
+        insert into public.organisations(id,name,slug,status,organisation_type) values
+            ('${fixtureClubA}','Communications club A','communications-security-club-a','active','club'),
+            ('${fixtureClubB}','Communications club B','communications-security-club-b','active','club');
+        insert into public.profiles(id,email,active,role)
+        values ('${outsider.id}','communications-outsider@example.invalid',true,'super_admin')
+        on conflict (id) do update set active=true;
+        insert into public.organisation_memberships(organisation_id,user_id,role,active)
+        values ('${fixtureClubA}','${outsider.id}','super_admin',true);
+    `)
+    const tenantStatus = (sessionToken, organisationId) => fetch(api + '/functions/v1/communications', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+        headers: { apikey: anon, Authorization: 'Bearer ' + sessionToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'provider_status', organisationId }),
+    })
+    assert.equal((await tenantStatus(operator.token, fixtureClubA)).status, 403)
+    assert.equal((await tenantStatus(outsider.token, fixtureClubB)).status, 403)
+    assert.equal((await tenantStatus(outsider.token, fixtureClubA)).status, 200)
+    sql(`update public.organisation_memberships set active=false
+          where organisation_id='${fixtureClubA}' and user_id='${outsider.id}';`)
+    assert.equal((await tenantStatus(outsider.token, fixtureClubA)).status, 403)
+
     let handler
     const env = {
         SUPABASE_URL: api, SUPABASE_ANON_KEY: anon, SUPABASE_SERVICE_ROLE_KEY: config.SERVICE_ROLE_KEY,
