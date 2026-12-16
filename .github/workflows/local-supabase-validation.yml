@@ -91,7 +91,7 @@ jobs:
         run: npx --no-install supabase start
       - name: Apply migrations to local database only
         run: npx --no-install supabase db reset --local --no-seed --yes
-      - name: Check inbound email threading, deduplication and isolation
+      - name: Check inbound email and customer communications isolation
         shell: bash
         run: |
           set -euo pipefail

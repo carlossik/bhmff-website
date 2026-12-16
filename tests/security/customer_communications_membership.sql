@@ -1,4 +1,8 @@
 begin;
+-- The reconstructed CI baseline lacks the authenticated SELECT grant observed in
+-- production. Mirror it only inside this rolled-back test to exercise RLS.
+grant select on public.communication_messages, public.communication_templates to authenticated;
+
 insert into auth.users (id,email) values
  ('c0910000-0000-4000-8000-000000000001','comm-platform-fixture@example.invalid'),
  ('c0910000-0000-4000-8000-000000000002','comm-customer-fixture@example.invalid');
@@ -21,6 +25,9 @@ do $verify$ begin
     if exists(select 1 from public.communication_messages where organisation_id in
        ('c0910000-0000-4000-8000-000000000003','c0910000-0000-4000-8000-000000000004')) then
         raise exception 'Platform-only user can read a private message';
+    end if;
+    if not exists(select 1 from public.communication_templates where organisation_id is null and system_defined) then
+        raise exception 'Shared system templates are unavailable';
     end if;
     if public.has_customer_communications_membership('c0910000-0000-4000-8000-000000000003',true) then
         raise exception 'Platform status bypassed communications membership';
