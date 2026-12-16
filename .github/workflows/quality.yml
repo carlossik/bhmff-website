@@ -2,7 +2,7 @@ name: TournamentHQ quality
 on:
   pull_request:
   push:
-    branches: [main, staging]
+    branches: [main, staging, codex/native-communications-centre]
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +41,14 @@ jobs:
             tests/public/tournament-matchday.test.cjs \
             tests/admin/modal-focus.test.cjs \
             tests/officials/email-save.test.cjs
+      - name: Set up Deno for inbound email tests
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Check and test the signed inbound email function
+        run: |
+          deno check --no-lock --node-modules-dir=none supabase/functions/platform-resend-inbound/index.ts supabase/functions/platform-customer-communications/index.ts
+          deno test --no-lock --node-modules-dir=none --allow-env=PLATFORM_CUSTOMER_RESEND_INBOUND_ENABLED,PLATFORM_CUSTOMER_RESEND_INBOUND_ALLOWED_SENDERS,PLATFORM_CUSTOMER_RESEND_INBOUND_SUBJECT_TOKEN,PLATFORM_CUSTOMER_RESEND_INBOUND_WEBHOOK_SECRET,PLATFORM_CUSTOMER_RESEND_INBOUND_API_KEY,PLATFORM_CUSTOMER_RESEND_INBOUND_ADDRESS supabase/functions/platform-resend-inbound/handler_test.ts
       - name: Customer communications attachment and database tests
         run: node --test tests/quality/platform-customer-communications.test.mjs
       - name: Isolated database tests

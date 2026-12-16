@@ -232,9 +232,12 @@ test('disposable platform communications with real Auth, database and captured e
         await page.locator('input[type=email]').fill(adminEmail)
         await page.locator('input[type=password]').fill(password)
         await page.getByRole('button', { name: /^sign in$/i }).click()
-        const platformSection = page.getByRole('button', { name: 'TournamentHQ Platform', exact: true })
+        const platformSection = page.getByRole('button', { name: 'Communications', exact: true })
         if ((await platformSection.getAttribute('aria-expanded')) === 'false') await platformSection.click()
-        await page.getByRole('button', { name: 'Customer Communications', exact: true }).click()
+        await page.getByRole('button', { name: 'Platform Communications', exact: true }).click()
+        const inbox = page.getByRole('region', { name: 'Communications inbox' })
+        await inbox.waitFor()
+        const conversation = inbox.getByRole('region', { name: 'Selected conversation' })
         await page.getByRole('button', { name: 'New Email', exact: true }).click()
         const composer = page.getByRole('dialog', { name: 'New email', exact: true })
         await composer.getByRole('button', { name: 'Close', exact: true }).waitFor()
@@ -273,7 +276,8 @@ test('disposable platform communications with real Auth, database and captured e
         const afterEmail = await (await call(operator.token, 'directory')).json()
         assert.ok(!afterEmail.contacts.some(contact => ['copy@example.invalid', 'hidden-copy@example.invalid'].includes(contact.email)))
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-        await page.getByText('Sent', { exact: true }).waitFor()
+        await inbox.getByRole('button', { name: /Synthetic GDPR pack/ }).click()
+        await conversation.getByText('Sent', { exact: true }).waitFor()
         const event = JSON.stringify({
             type: 'email.delivered', created_at: new Date().toISOString(),
             data: { email_id: providerId, tags: { platform_customer_message: draft.id } },
@@ -293,7 +297,7 @@ test('disposable platform communications with real Auth, database and captured e
             assert.equal(response.status, status)
         }
         await page.getByRole('button', { name: 'Refresh', exact: true }).click()
-        await page.getByText('Delivered', { exact: true }).waitFor()
+        await conversation.getByText('Delivered', { exact: true }).waitFor()
         const makeDraft = async (channel, extra = {}) => {
             const response = await call(operator.token, 'draft', {
                 id: crypto.randomUUID(), contact_id: id, channel, cc: [], subject: 'Synthetic onboarding', body: 'Welcome {{name}}',

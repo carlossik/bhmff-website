@@ -1,0 +1,168 @@
+import { encodeBase64 } from 'jsr:@std/encoding/base64'
+import { Webhook } from 'npm:svix@^1'
+import { createAdminClient } from '../_shared/auth.ts'
+import { jsonResponse } from '../_shared/http.ts'
+
+const setting = (key: string) => Deno.env.get('PLATFORM_CUSTOMER_RESEND_INBOUND_' + key)?.trim() ?? ''
+export const testMailbox = 'test@iezoruakro.resend.app'
+const providerIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+export function allowedPilotSender(value: unknown, allowed: string): boolean {
+    if (typeof value !== 'string' || /[\r\n]/.test(value)) return false
+    const match = value.trim().match(/^(?:[^<>]*<([^<>]+)>|([^<>]+))$/)
+    const mailbox = (match?.[1] ?? match?.[2] ?? '').trim().toLowerCase()
+    return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(mailbox) &&
+        allowed.split(',').some(entry => entry.trim().toLowerCase() === mailbox)
+}
+
+function headerIds(input: unknown): string[] {
+    if (typeof input !== 'string') return []
+    return [...input.slice(0, 8192).matchAll(/<[^<>\s]{1,254}>/g)].slice(-30).map(match => match[0])
+}
+
+export function extractInboundEmail(input: Record<string, unknown>, inbox: string) {
+    const recipients = Array.isArray(input.to) ? input.to.filter((value): value is string => typeof value === 'string') : []
+    if (!recipients.some(value => value.trim().toLowerCase() === inbox.toLowerCase())) return null
+    if (typeof input.from !== 'string' || !input.from.trim() || typeof input.created_at !== 'string' ||
+        !Number.isFinite(Date.parse(input.created_at))) throw new Error('Malformed received email.')
+    const headers = input.headers && typeof input.headers === 'object'
+        ? new Map(Object.entries(input.headers).map(([key, value]) => [key.toLowerCase(), value])) : new Map()
+    return {
+        message_id: headerIds(input.message_id ?? headers.get('message-id'))[0] ?? null,
+        reference_ids: [...new Set([...headerIds(headers.get('references')), ...headerIds(headers.get('in-reply-to'))])],
+        sender: input.from.slice(0, 320),
+        recipients: recipients.slice(0, 50).map(value => value.slice(0, 320)),
+        reply_to: Array.isArray(input.reply_to) ? input.reply_to.filter(value => typeof value === 'string').slice(0, 20).map(value => value.slice(0, 320)) : [],
+        subject: typeof input.subject === 'string' ? input.subject.slice(0, 500) : '',
+        body_text: typeof input.text === 'string' ? input.text.slice(0, 100000) : null,
+        received_at: new Date(input.created_at).toISOString(),
+    }
+}
+
+const maxBytes = 2 * 1024 * 1024
+
+export function attachmentDownloadUrl(value: unknown): URL {
+    if (typeof value !== 'string') throw new Error('Missing attachment URL.')
+    const url = new URL(value)
+    if (url.origin !== 'https://cdn.resend.app' || url.username || url.password || url.hash) {
+        throw new Error('Unexpected attachment origin.')
+    }
+    return url
+}
+
+async function readCapped(response: Response, limit: number) {
+    if (!response.body || !response.ok) throw new Error('Attachment download failed.')
+    const reader = response.body.getReader()
+    const bytes = new Uint8Array(limit)
+    let size = 0
+    try {
+        while (true) {
+            const next = await reader.read()
+            if (next.done) return bytes.subarray(0, size)
+            if (size + next.value.length > limit) throw new Error('Attachment exceeds declared size.')
+            bytes.set(next.value, size)
+            size += next.value.length
+        }
+    } finally {
+        await reader.cancel().catch(() => {})
+        reader.releaseLock()
+    }
+}
+
+async function retrieveAttachments(input: unknown, endpoint: string, apiKey: string, pdfHashes: string) {
+    const files = []
+    const allowed = new Set(pdfHashes.toLowerCase().split(',').map(hash => hash.trim()).filter(hash => /^[0-9a-f]{64}$/.test(hash)))
+    let skipped = 0
+    for (const item of Array.isArray(input) ? input : []) {
+        if (!allowed.size || files.length === 2 || !item || typeof item.id !== 'string' || !providerIdPattern.test(item.id) ||
+            item.content_type !== 'application/pdf' || typeof item.filename !== 'string' || !/\.pdf$/i.test(item.filename) ||
+            !Number.isSafeInteger(item.size) || item.size < 5 || item.size > maxBytes) {
+            skipped++
+            continue
+        }
+        const response = await fetch(endpoint + '/attachments/' + item.id, {
+            headers: { Authorization: 'Bearer ' + apiKey }, redirect: 'error', signal: AbortSignal.timeout(8000),
+        })
+        if (!response.ok) throw new Error('Attachment metadata retrieval failed.')
+        const detail = await response.json()
+        if (detail.id !== item.id || detail.size !== item.size || detail.content_type !== 'application/pdf') {
+            throw new Error('Attachment metadata mismatch.')
+        }
+        const download = await fetch(attachmentDownloadUrl(detail.download_url), {
+            redirect: 'error', signal: AbortSignal.timeout(8000),
+        })
+        const bytes = await readCapped(download, item.size)
+        if (bytes.length !== item.size || new TextDecoder().decode(bytes.subarray(0, 5)) !== '%PDF-') {
+            skipped++
+            continue
+        }
+        const digest = await crypto.subtle.digest('SHA-256', Uint8Array.from(bytes))
+        const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+        if (!allowed.has(hash)) {
+            skipped++
+            continue
+        }
+        files.push({
+            id: item.id, filename: item.filename.replace(/[^a-zA-Z0-9_. -]/g, '_').slice(-120),
+            size: bytes.length, content: encodeBase64(bytes),
+        })
+    }
+    return { attachments: files, skipped_attachments: skipped }
+}
+
+export async function receiveResendEmail(request: Request) {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
+    if (setting('ENABLED') !== 'true') return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
+    const senders = setting('ALLOWED_SENDERS')
+    const marker = setting('SUBJECT_TOKEN')
+    const prefix = '[THQ pilot ' + marker + '] '
+    const pilotSubject = (value: unknown): string | null => {
+        if (typeof value !== 'string') return null
+        const subject = value.replace(/^(?:re:\s*)+/i, '')
+        return subject.startsWith(prefix) ? subject.slice(prefix.length, prefix.length + 500) : null
+    }
+    const secret = setting('WEBHOOK_SECRET')
+    const apiKey = setting('API_KEY')
+    const inbox = setting('ADDRESS')
+    if (!secret || !apiKey || !senders || !/^[0-9a-f]{32,64}$/i.test(marker) || inbox !== testMailbox) return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
+    const raw = await request.text()
+    if (raw.length > 64000) return jsonResponse({ error: 'Webhook is too large.' }, 413)
+    let event: { type?: string; data?: { email_id?: string; to?: unknown; from?: unknown; subject?: unknown } }
+    try {
+        event = new Webhook(secret).verify(raw, Object.fromEntries(request.headers)) as typeof event
+    } catch {
+        return jsonResponse({ error: 'Invalid webhook signature.' }, 400)
+    }
+    if (event?.type !== 'email.received') return jsonResponse({ ok: true })
+    if (pilotSubject(event.data?.subject) === null ||
+        !allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true })
+    const recipients = event.data?.to
+    if (!Array.isArray(recipients) || !recipients.some(value =>
+        typeof value === 'string' && value.trim().toLowerCase() === testMailbox)) return jsonResponse({ ok: true })
+    const id = event.data?.email_id
+    if (typeof id !== 'string' || !providerIdPattern.test(id)) return jsonResponse({ error: 'Invalid email identifier.' }, 400)
+    try {
+        const admin = createAdminClient()
+        const existing = await admin.from('platform_inbound_email').select('provider_id').eq('provider_id', id).maybeSingle()
+        if (existing.error) throw existing.error
+        if (existing.data) return jsonResponse({ ok: true })
+        const endpoint = 'https://api.resend.com/emails/receiving/' + id
+        const response = await fetch(endpoint, {
+            headers: { Authorization: 'Bearer ' + apiKey }, redirect: 'error', signal: AbortSignal.timeout(10000),
+        })
+        if (!response.ok) throw new Error('Email retrieval failed.')
+        const input = await response.json()
+        if (input.id !== id) throw new Error('Retrieved email ID mismatch.')
+        const row = extractInboundEmail(input, inbox)
+        const subject = pilotSubject(input.subject)
+        if (!row || subject === null || !allowedPilotSender(input.from, senders)) return jsonResponse({ ok: true })
+        const files = await retrieveAttachments(input.attachments, endpoint, apiKey, setting('PDF_SHA256'))
+        const { error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, ...files }, {
+            onConflict: 'provider_id', ignoreDuplicates: true,
+        })
+        if (error) throw error
+        return jsonResponse({ ok: true })
+    } catch {
+        return jsonResponse({ error: 'Email could not be recorded.' }, 503)
+    }
+}
