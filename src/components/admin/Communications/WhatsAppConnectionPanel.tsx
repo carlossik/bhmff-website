@@ -10,6 +10,10 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
+    const [view, setView] = useState<'setup' | 'templates'>('setup')
+    const [filter, setFilter] = useState('')
+    const [query, setQuery] = useState('')
+    const [previewId, setPreviewId] = useState('')
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
     const [templateDraft, setTemplateDraft] = useState({ name: "", text: "" })
     const [submissionNote, setSubmissionNote] = useState("")
@@ -106,11 +110,49 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         finally { setBusy(false) }
     }
     const button = 'rounded-xl border border-white/20 px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
-    return <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5 font-sans sm:p-6">
-        <h3 className="text-xl font-black text-white">Your organisation’s WhatsApp Business account</h3>
-        <p className="mt-2 text-sm leading-6 text-slate-400">Connect your business number to send service messages directly from your organisation. You can also share announcements manually to existing groups.</p>
-        {status?.sender && <p className="mt-3 text-sm font-bold text-emerald-200">{status.sender.verifiedName} · {status.sender.displayPhoneNumber} · {status.ready ? 'Credentials configured — test delivery before use' : 'Reconnect required'}</p>}
-        {status && !status.setupAvailable && !status.ready && <p className="mt-3 text-sm text-amber-200">Direct business messaging is awaiting platform setup. Share to WhatsApp is available below.</p>}
+    const eligible = Boolean(status?.ready && status.canManage && status.sender?.onboardingMode === 'business_app')
+    const messagingReady = readiness?.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
+        readiness.accountHealth === 'AVAILABLE' && readiness.senderHealth === 'AVAILABLE'
+    const steps = [
+        { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
+        { title: 'Verify messaging permissions', detail: 'Check effective access and the health of your connected sender.', done: Boolean(messagingReady) },
+        { title: 'Configure billing', detail: 'Confirm your organisation’s own payment method in Meta.', done: false },
+        { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: Boolean(templateReviews?.some(item => item.status === 'APPROVED')) },
+        { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
+        { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: false },
+    ]
+    const nextStep = steps.findIndex(step => !step.done)
+    const completeCount = steps.filter(step => step.done).length
+    const visibleTemplates = templateReviews?.filter(item => (!filter || item.status === filter) &&
+        item.name.replaceAll('_', ' ').toLowerCase().includes(query.trim().toLowerCase()))
+    const preview = templateReviews?.find(item => item.id === previewId)
+    const pill = (status: string) => status === 'APPROVED' ? 'bg-[#1b3c29] text-emerald-300'
+        : status === 'REJECTED' ? 'bg-[#46282a] text-red-200' : 'bg-[#403821] text-amber-200'
+
+    return <section className="min-w-0 space-y-4 rounded-xl border border-[#30442e] bg-[#101b11] p-3 font-sans sm:p-5">
+        <nav className="flex flex-wrap gap-4 border-b border-[#30442e] pb-2" aria-label="WhatsApp management">
+            <button type="button" aria-pressed={view === 'setup'} className={view === 'setup' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => setView('setup')}>WhatsApp setup</button>
+            <button type="button" aria-pressed={view === 'templates'} className={view === 'templates' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => {
+                setView('templates')
+                if (eligible && !templateReviews && !busy) void loadTemplateReviews()
+            }}>Template library</button>
+        </nav>
+        {view === 'setup' ? <>
+            <header><h3 className="text-2xl font-bold text-white sm:text-3xl">Connect WhatsApp Business</h3>
+                <p className="mt-1 text-sm text-[#a0b39b]">Set up your club’s own WhatsApp account.</p></header>
+            <div className="grid min-w-0 gap-4 min-[1000px]:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
+              <section className="min-w-0 rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-4">
+                <div className="flex items-center justify-between gap-2"><h4 className="font-bold">Setup progress</h4><span className="text-sm text-lime-300">{completeCount} of 6 complete</span></div>
+                <div role="progressbar" aria-label="WhatsApp setup progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={completeCount} className="my-3 h-2 overflow-hidden rounded-full bg-[#29392a]">
+                    <div className="h-full bg-lime-400" style={{ width: `${completeCount / 6 * 100}%` }} />
+                </div>
+                <ol>{steps.map((step, index) => <li key={step.title}
+                    className={`grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-2 border-b border-[#30442e] px-1 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
+                    <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#263c24] text-lime-200">{step.done ? '✓' : index + 1}</span>
+                    <div><strong className="text-sm">{step.title}</strong><p className="text-xs text-[#a0b39b]">{step.detail}</p></div>
+                    <span className={`col-start-2 justify-self-start rounded px-2 py-1 text-xs sm:col-start-auto ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
+                        {step.done ? 'Complete' : index === nextStep ? 'Next step' : 'Pending'}</span>
+                </li>)}</ol>
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className="text-sm text-slate-300">Account type
                 <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as typeof mode)} className="mt-2 block w-full max-w-full rounded-lg bg-[#142019] p-2 text-white sm:ml-3 sm:mt-0 sm:inline-block sm:w-auto">
@@ -121,31 +163,43 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
             <button className={button} disabled={busy || !prepared} onClick={connect}>{busy ? 'Connecting…' : status.connected ? 'Reconnect with Meta' : 'Connect with Meta'}</button>
             <button className={button} disabled={busy} onClick={() => setRevision((value) => value + 1)}>Refresh options</button>
         </div>}
-        {status?.ready && status.canManage && status.sender?.onboardingMode === 'business_app' && <section className="mt-4 rounded-xl border border-white/15 p-4">
-            <h4 className="font-bold text-white">Verify messaging access and billing</h4>
-            <button type="button" className={`${button} mt-3`} disabled={busy} onClick={() => void checkReadiness()}>Check customer account</button>
-            {readiness && <div className="mt-3 space-y-2 text-sm text-slate-200" role="status">
-                <p>Messaging account assignment · {readiness.assignment}</p>
-                <p>Effective asset tasks · {readiness.tasks.join(', ') || 'Not returned'}</p>
-                <p>Account health · {readiness.accountHealth} · Sender health · {readiness.senderHealth}</p>
-                <p>Sender status · {readiness.senderStatus} · Funding link · {readiness.funding.replaceAll('_', ' ')}</p>
-                <p>For Meta code 10, review effective Messages access on this customer’s Messaging account. Verify delivery, a document attachment and inbound reply separately before go-live.</p>
-            </div>}
-            <details className="mt-4">
-                <summary className="cursor-pointer text-lime-200">Starter Utility templates</summary>
-                <ul className="mt-3 grid gap-3">
-                    {starterTemplates.map(draft => <li className="rounded-lg border border-white/15 p-3" key={draft.name}>
-                        <p className="font-bold">{draft.name}</p><p className="my-2 text-sm">{draft.text}</p>
-                        <button type="button" className={button} disabled={busy} onClick={() => void submitTemplate(draft)}>Submit {draft.name.replaceAll('_', ' ')} to Meta</button>
-                    </li>)}
-                </ul>
-            </details>
-            <h4 className="font-bold text-white">Utility template approvals</h4>
-            <button className={`${button} mt-3`} disabled={busy} onClick={() => void loadTemplateReviews()}>
-                {templateReviews ? 'Refresh approval status' : 'View approval status'}
-            </button>
+                {eligible && <button type="button" className="mt-3 rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008] disabled:opacity-50" disabled={busy} onClick={() => void checkReadiness()}>Check customer account</button>}
+              </section>
+              <aside className="space-y-3">
+                <section className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
+                  <h4 className="font-bold">Your connection</h4>
+                  <dl className="mt-3 space-y-3 text-sm">
+                    <div><dt>Business account</dt><dd className="text-lime-200">{status?.connected ? status.sender?.verifiedName || 'Connected' : 'Connect an account'}</dd></div>
+                    <div><dt>Messaging access</dt><dd className="text-lime-200">{messagingReady ? 'Verified by account checks' : readiness ? 'Review effective Messages access' : 'Run account check'}</dd></div>
+                    <div><dt>Billing</dt><dd className="text-amber-200">{readiness?.funding === 'linked' ? 'Funding linked · confirm club ownership' : 'Confirm payment method in Meta'}</dd></div>
+                  </dl>
+                </section>
+                <details className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
+                  <summary className="cursor-pointer text-lime-200">Advanced diagnostics</summary>
+                  <div className="mt-2 break-words text-xs text-[#a0b39b]">
+                    <p>{status?.sender?.displayPhoneNumber}</p>
+                    <p>Effective tasks · {readiness?.tasks.join(', ') || 'Not returned'}</p>
+                    <p>Account health · {readiness?.accountHealth ?? 'Unchecked'} · Sender health · {readiness?.senderHealth ?? 'Unchecked'}</p>
+                    <p>For Meta code 10, check Messages access on the linked Messaging account.</p>
+                  </div>
+                </details>
+              </aside>
+            </div>
+        </> : <>
+            <header><h3 className="text-2xl font-bold text-white sm:text-3xl">WhatsApp templates</h3>
+                <p className="mt-1 text-sm text-[#a0b39b]">Create, install and track templates for your club’s connected account.</p></header>
+            {eligible ? <>
+            <dl className="grid grid-cols-3 gap-2">
+                {['APPROVED', 'PENDING', 'REJECTED'].map(review => <div key={review} className="min-w-0 rounded-lg border border-[#30462c] bg-[#1b2a1c] p-3">
+                    <dt className="text-xs capitalize text-[#a0b39b]">{review.toLowerCase()}</dt>
+                    <dd className={`mt-1 text-2xl font-bold ${pill(review).split(' ')[1]}`}>{templateReviews?.filter(item => item.status === review).length ?? '—'}</dd>
+                </div>)}
+            </dl>
+            <section className="rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-4">
+                <div className="flex flex-wrap justify-between gap-2"><h4 className="font-bold">Template library</h4>
+                    <button type="button" className={button} disabled={busy} onClick={() => void loadTemplateReviews()}>Refresh approval status</button></div>
             <details className="mt-3">
-                <summary className="cursor-pointer text-lime-200">Create English Utility template</summary>
+                <summary className="inline-block cursor-pointer rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]">+ Create template</summary>
                 <form className="mt-3 grid gap-3" onSubmit={event => { event.preventDefault(); void submitTemplate() }}>
                     <label className="grid gap-1 text-sm">Template name
                         <input className="rounded-lg bg-[#142019] p-2" required maxLength={80} pattern="[a-z][a-z0-9_]*"
@@ -159,22 +213,37 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
                     <button className={`${button} justify-self-start`} disabled={busy || !templateDraft.name.trim() || !templateDraft.text.trim()}>Submit to Meta for review</button>
                 </form>
             </details>
-            {submissionNote && <p className="mt-2 text-sm" role="status">{submissionNote}</p>}
-            {templateReviews && <div className="mt-3 space-y-3">
-                <dl className="grid grid-cols-3 gap-2">
-                    {['APPROVED', 'PENDING', 'REJECTED'].map(review => <div key={review} className="rounded-lg border border-white/15 p-2">
-                        <dt className="text-xs capitalize text-slate-300">{review.toLowerCase()}</dt>
-                        <dd className="text-lg font-bold text-lime-300">{templateReviews.filter(template => template.status === review).length}</dd>
-                    </div>)}
-                </dl>
-                {templateReviews.length ? <ul className="divide-y divide-white/10 text-sm text-slate-200">
-                    {templateReviews.map(template => <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2">
-                        <span className="min-w-0 break-all">{template.name} · {template.language}</span>
-                        <span>{template.status}</span>
+            <details className="mt-4">
+                <summary className="inline-block cursor-pointer rounded-lg border border-[#4a6041] px-3 py-2 text-sm font-semibold text-lime-200">Install starter templates</summary>
+                <ul className="mt-3 grid gap-3">
+                    {starterTemplates.map(draft => <li className="rounded-lg border border-white/15 p-3" key={draft.name}>
+                        <p className="font-bold">{draft.name}</p><p className="my-2 text-sm">{draft.text}</p>
+                        <button type="button" className={button} disabled={busy} onClick={() => void submitTemplate(draft)}>Submit {draft.name.replaceAll('_', ' ')} to Meta</button>
                     </li>)}
-                </ul> : <p className="text-sm text-slate-300">No utility templates found.</p>}
-            </div>}
-        </section>}
+                </ul>
+            </details>
+                <div className="my-3 flex flex-wrap gap-2">
+                  <input className="min-w-0 flex-1 rounded-lg border border-[#40513b] bg-[#0e1910] px-2 py-2" aria-label="Search templates" placeholder="Search templates…" value={query} onChange={e => setQuery(e.target.value)} />
+                  <select className="rounded-lg border border-[#40513b] bg-[#0e1910] px-2 py-2" aria-label="Approval status" value={filter} onChange={e => setFilter(e.target.value)}>
+                      <option value="">All statuses</option><option value="APPROVED">Approved</option><option value="PENDING">Pending</option><option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
+                {visibleTemplates?.length ? <table style={{ minWidth: 0 }} className="w-full table-fixed text-left text-xs sm:text-sm">
+                  <thead className="bg-[#1a291b] text-[#a0b39b]"><tr><th className="w-1/2 p-2">Template</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead>
+                  <tbody>{visibleTemplates.map(item => <tr key={item.id} className="border-b border-[#30402f]">
+                    <td className="break-words p-2 font-semibold capitalize">{item.name.replaceAll('_',' ')}<small className="block text-[#a0b39b]">Utility · {item.language}</small></td>
+                    <td className="p-2"><span className={`rounded px-1.5 py-1 text-xs capitalize ${pill(item.status)}`}>{item.status.toLowerCase()}</span></td>
+                    <td className="p-2"><button type="button" className="text-lime-300" onClick={() => setPreviewId(item.id)}>Preview</button></td>
+                  </tr>)}</tbody>
+                </table> : <p className="text-sm text-[#a0b39b]">{busy ? 'Loading templates…' : 'No templates match this view.'}</p>}
+                {preview && <div className="mt-3 rounded-lg bg-[#203b27] p-3 text-sm">
+                    <div className="flex justify-between gap-2"><strong>Template preview</strong><button type="button" className="text-lime-300" onClick={() => setPreviewId('')}>Close preview</button></div>
+                    <p className="mt-2 whitespace-pre-wrap break-words">{preview.body || 'Meta did not return a text body for this template.'}</p>
+                    {preview.status === 'REJECTED' && <p className="mt-2 text-amber-200">Review Meta’s decision before editing and resubmitting. Check that the content describes a specific service interaction.</p>}
+                </div>}
+                {submissionNote && <p className="mt-2 text-sm" role="status">{submissionNote}</p>}
+            </section></> : <p className="text-sm text-[#a0b39b]">Connect your customer-owned account to manage its Utility templates.</p>}
+        </>}
         {status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">
             <h4 className="font-bold text-white">Platform sender credentials</h4>
             <p className="mt-1 text-sm text-slate-300">Platform administrators can renew an existing test or system-user token here. Club-owned accounts use Meta onboarding instead.</p>

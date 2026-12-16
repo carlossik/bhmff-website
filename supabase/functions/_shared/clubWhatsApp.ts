@@ -225,13 +225,16 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection)
 
 export async function listClubTemplateReviews(connection: WhatsAppConnection) {
     const token = await decryptToken(connection)
-    const templates: { id: string; name: string; language: string; status: string }[] = []
+    const templates: { id: string; name: string; language: string; status: string; body?: string }[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page += 1) {
-        const data = await metaRequest(`${connection.waba_id}/message_templates?fields=id,name,language,status,category&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
+        const data = await metaRequest(`${connection.waba_id}/message_templates?fields=id,name,language,status,category,components&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
         for (const item of data.data ?? []) {
             if (item.category !== 'UTILITY' || !['id', 'name', 'language', 'status'].every(key => typeof item[key] === 'string')) continue
-            templates.push({ id: item.id, name: item.name, language: item.language, status: item.status })
+            const body = Array.isArray(item.components)
+                ? item.components.find((component: { type?: string }) => component?.type === 'BODY')?.text : undefined
+            templates.push({ id: item.id, name: item.name, language: item.language, status: item.status,
+                ...(typeof body === 'string' ? { body } : {}) })
         }
         cursor = data.paging?.next ? data.paging?.cursors?.after : undefined
         if (!cursor) return templates

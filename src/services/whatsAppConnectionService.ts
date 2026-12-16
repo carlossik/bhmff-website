@@ -22,7 +22,7 @@ export type WhatsAppCustomerReadiness = {
     senderStatus: string
     funding: 'linked' | 'not_returned' | 'unverified'
 }
-export type WhatsAppTemplateReview = { id: string; name: string; language: string; status: string }
+export type WhatsAppTemplateReview = { id: string; name: string; language: string; status: string; body?: string }
 type Signup = { sessionId: string; appId: string; configId: string; graphVersion: string }
 type FacebookSdk = {
     init: (options: Record<string, unknown>) => void
