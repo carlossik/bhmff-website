@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 
 const migration = await readFile(new URL('../../supabase/migrations/20261215000300_guardian_calendar_safeguarding.sql', import.meta.url), 'utf8')
+const followups = await readFile(new URL('../../supabase/migrations/20261216000100_calendar_rsvp_followups.sql', import.meta.url), 'utf8')
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 
 test('calendar reminders require a verified guardian for youth and unclassified teams', async () => {
@@ -22,7 +23,8 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             create function public.calendar_can_manage(uuid,uuid) returns boolean language sql as $$ select $1='${org}'::uuid and $2='${team}'::uuid $$;
             create table teams(id uuid primary key,organisation_id uuid,age_group text);
             create function extensions.digest(text,text) returns bytea language sql as $$ select decode(md5($1),'hex') $$;
-            create table organisations(id uuid primary key,name text,status text);
+            create table organisations(id uuid primary key,name text,status text,subscription_status text default 'active',
+                trial_end timestamptz, pilot_expires_at timestamptz, enabled_modules text[] default array['Calendar']);
             create table club_calendar_events(id uuid primary key,organisation_id uuid,team_id uuid,season_id uuid,
                 title text default 'Training', starts_at timestamptz default now()+interval '1 day',
                 ends_at timestamptz default now()+interval '25 hours', timezone text default 'Europe/London',
@@ -30,13 +32,13 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             create table club_players(id uuid primary key,organisation_id uuid,first_name text);
             create table club_squad_members(id uuid primary key,player_id uuid,organisation_id uuid,team_id uuid,season_id uuid,registration_status text,active boolean default true);
             create table club_calendar_reminders(event_id uuid,contact_id uuid,channel text,
-                id uuid default gen_random_uuid(),token_hash text,response text,responded_at timestamptz,status text default 'accepted',
+                id uuid primary key default gen_random_uuid(),token_hash text,response text,responded_at timestamptz,status text default 'accepted',
                 unique(event_id,contact_id,channel));
             create table communication_contacts(id uuid primary key,organisation_id uuid,team_id uuid,active boolean,
                 subject_type text,email text,phone_e164 text,whatsapp_e164 text,
                 operational_email_enabled boolean,operational_whatsapp_enabled boolean);
             insert into teams values ('${team}','${org}','Under-16');
-            insert into organisations values ('${org}','Test club','active');
+            insert into organisations(id,name,status) values ('${org}','Test club','active');
             insert into club_calendar_events(id,organisation_id,team_id,season_id) values ('${event}','${org}','${team}','${season}');
             insert into club_players values ('${child}','${org}','First'),('${sibling}','${org}','Second');
             insert into club_squad_members values ('${id(10)}','${child}','${org}','${team}','${season}','registered'),
@@ -47,6 +49,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
                 ('${otherOrg}','${otherOrg}','${team}',true,'guardian','other@example.invalid','+447700900125',null,true,true);
         `)
         await db.exec(migration)
+        await db.exec(followups)
         const allowed = async (contact, channel = 'email') =>
             (await db.query('select public.calendar_contact_is_eligible($1,$2,$3) as yes', [event, contact, channel])).rows[0].yes
         const verify = (contact, revoke = false) =>
@@ -75,7 +78,21 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             (await db.query('select public.calendar_rsvp($1,$2) as result', [token, response])).rows[0].result
         assert.equal((await respond(firstToken,'no')).playerName, 'First')
         assert.equal((await respond(secondToken)).response, null)
+        const queue = async (eventId = event) =>
+            (await db.query('select public.queue_calendar_rsvp_followups($1) as total', [eventId])).rows[0].total
+        await assert.rejects(queue(id(88)), { code:'42501' })
+        assert.equal(await queue(), 1)
+        assert.equal(await queue(), 0)
+        assert.equal((await db.query("select has_function_privilege('authenticated','public.claim_calendar_rsvp_followups(integer)','EXECUTE') as allowed")).rows[0].allowed, false)
+        const claimed = (await db.query('select * from public.claim_calendar_rsvp_followups(25)')).rows
+        assert.equal(claimed.length, 1)
+        assert.equal((await db.query('select public.calendar_followup_eligible($1) as eligible', [claimed[0].job_id])).rows[0].eligible, true)
+        assert.equal((await db.query('select * from public.claim_calendar_rsvp_followups(25)')).rows.length, 0)
+        await db.query('update communication_contacts set operational_email_enabled=false where id=$1', [guardian])
+        assert.equal((await db.query('select public.calendar_followup_eligible($1) as eligible', [claimed[0].job_id])).rows[0].eligible, false)
+        await db.query('update communication_contacts set operational_email_enabled=true where id=$1', [guardian])
         assert.equal((await respond(secondToken,'yes')).playerName, 'Second')
+        assert.equal((await db.query('select public.calendar_followup_eligible($1) as eligible', [claimed[0].job_id])).rows[0].eligible, false)
         assert.equal((await respond(firstToken)).response, 'no')
         await db.query("update communication_contacts set phone_e164='+447700900126' where id=$1", [guardian])
         assert.equal(await allowed(guardian, 'whatsapp'), false)
