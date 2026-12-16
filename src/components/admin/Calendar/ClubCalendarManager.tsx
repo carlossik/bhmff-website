@@ -322,6 +322,19 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
+  async function remindOutstanding(event: CalendarEvent) {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const queued = await clubCalendarService.queueOutstandingReminders(event.id);
+      setNotice(queued ? `${queued} email reminder${queued === 1 ? "" : "s"} queued.` : "No eligible outstanding email reminders to queue.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Reminders could not be queued.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function mark(id: string, value: string) {
     if (!selected) return;
     try {
@@ -879,7 +892,7 @@ export function ClubCalendarManager() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h3 className="text-lg font-bold">RSVP and attendance</h3>
             {selected.status === "scheduled" && <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} disabled title="Targeted reminder delivery is awaiting verification">Remind outstanding</button>
+              <button type="button" className={button} disabled={busy || !counts.some(item => item.key === "outstanding" && item.count)} onClick={() => void remindOutstanding(selected)}>Remind outstanding</button>
               <a className={button} target="_blank" rel="noopener noreferrer"
                 href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share to WhatsApp</a>
               <button type="button" className={button} onClick={() => void navigator.clipboard.writeText(shareSessionNotice)

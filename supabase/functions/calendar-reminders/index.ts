@@ -43,7 +43,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
     if (error) throw error;
     let accepted = 0,
       failed = 0;
-    for (const claim of claims ?? []) {
+    const followups = await admin.rpc("claim_calendar_rsvp_followups", { p_limit: 25 });
+    if (followups.error) throw followups.error;
+    const jobs = [...(claims ?? []), ...(followups.data ?? [])];
+    for (const claim of jobs) {
+      const followupId = claim.followup_id as string | undefined;
+      const trackingTable = followupId ? "club_calendar_rsvp_followups" : "club_calendar_reminders";
+      const trackingId = followupId ?? claim.job_id;
       try {
         const { data: job, error: jobError } = await admin
           .from("club_calendar_reminders")
@@ -90,6 +96,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
           !["active", "trial", "past_due"].includes(org.subscription_status)
         )
           throw new Error("Session or recipient is no longer eligible.");
+        if (followupId) {
+          const current = await admin.rpc("calendar_followup_eligible", { p_invitation: job.id });
+          if (current.error) throw current.error;
+          if (!current.data) {
+            const skipped = await admin.from(trackingTable).update({ status: "skipped" }).eq("id", trackingId);
+            if (skipped.error) throw skipped.error;
+            continue;
+          }
+        }
         const url = `${appUrl.replace(/\/$/, "")}/calendar/respond#token=${claim.token}`;
         let result;
         if (job.channel === "email") {
@@ -107,7 +122,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
             email: contact.email,
             phone: null,
             subject: `Session reminder: ${event.title}`,
-            body: sessionReminderText(event, org.name, url),
+            body: followupId
+              ? `${org.name} is waiting for your response to an upcoming session. Please use the private invitation previously sent for this session.`
+              : sessionReminderText(event, org.name, url),
             senderName: org.name,
             replyToEmail: settings?.reply_to_email ?? null,
             providerTemplateRef: null,
@@ -154,13 +171,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
           result.provider === "mock" ||
           result.providerMessageId?.startsWith("dry-run-");
         const saved = await admin
-          .from("club_calendar_reminders")
+          .from(trackingTable)
           .update({
             status: simulated ? "dry_run" : "accepted",
             provider_message_id: result.providerMessageId,
-            error_message: null,
+            ...(followupId ? {} : { error_message: null }),
           })
-          .eq("id", job.id);
+          .eq("id", trackingId);
         if (saved.error)
           throw new Error(
             "Submission status could not be saved; review the provider before resending.",
@@ -169,18 +186,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
       } catch (error) {
         failed++;
         await admin
-          .from("club_calendar_reminders")
+          .from(trackingTable)
           .update({
             status: "failed",
-            error_message:
-              error instanceof Error
-                ? error.message.slice(0, 400)
-                : "Reminder failed. Review configuration.",
+            ...(followupId ? {} : { error_message: error instanceof Error ? error.message.slice(0, 400) : "Reminder failed. Review configuration." }),
           })
-          .eq("id", claim.job_id);
+          .eq("id", trackingId);
       }
     }
-    return jsonResponse({ processed: (claims ?? []).length, accepted, failed });
+    return jsonResponse({ processed: jobs.length, accepted, failed });
   } catch {
     return jsonResponse(
       {
