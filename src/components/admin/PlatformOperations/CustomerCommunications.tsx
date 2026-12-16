@@ -45,8 +45,16 @@ const emptyDirectory: Directory = {
     contacts: [], templates: [], acquisition: [], library: [], leads: [], channels: { email: false, sms: false, whatsapp: false }, approved: {}, scheduler: false,
 }
 const emptyHistory: History = { records: [], replies: [], preferences: [] }
-const tabs = ['Overview', 'Contacts', 'Messages', 'Templates', 'Documents'] as const
+const tabs = ['Inbox', 'Overview', 'Contacts', 'Templates', 'Documents'] as const
 type Tab = typeof tabs[number]
+type InboundRow = { provider_id: string; sender: string; subject: string; received_at: string; unread: boolean }
+type InboundEmail = Omit<InboundRow, 'unread'> & {
+    recipients: string[]
+    body_text: string | null
+    attachments?: { id: string; filename: string; size: number }[]
+    skipped_attachments?: number
+    thread?: Omit<InboundRow, 'unread'>[]
+}
 type Summary = { contacts: number; sent: number; documents: number }
 
 function Modal({ title, description, children, onClose, busy, compact = false }: {
@@ -121,7 +129,7 @@ function encode(file: File): Promise<{ filename: string; content: string }> {
 export function CustomerCommunications() {
     const [directory, setDirectory] = useState(emptyDirectory)
     const [contactId, setContactId] = useState('')
-    const [tab, setTab] = useState<Tab>('Overview')
+    const [tab, setTab] = useState<Tab>('Inbox')
     const [query, setQuery] = useState('')
     const [summary, setSummary] = useState<Summary | null>(null)
     const [messages, setMessages] = useState<Message[]>([])
@@ -143,6 +151,12 @@ export function CustomerCommunications() {
     const [extras, setExtras] = useState<string[]>([])
     const [review, setReview] = useState<Message[]>([])
     const [scheduleAt, setScheduleAt] = useState('')
+    const [inboxChannel, setInboxChannel] = useState<'all' | 'email' | 'whatsapp'>('all')
+    const [inboxFolder, setInboxFolder] = useState<'inbox' | 'sent' | 'drafts' | 'failed'>('inbox')
+    const [inboxSearch, setInboxSearch] = useState('')
+    const [incoming, setIncoming] = useState<InboundRow[]>([])
+    const [incomingMore, setIncomingMore] = useState(false)
+    const [openedEmail, setOpenedEmail] = useState<InboundEmail | null>(null)
     const [notice, setNotice] = useState('')
     const attachmentInput = useRef<HTMLInputElement>(null)
     const [copy, setCopy] = useState({ cc: false, bcc: false })
@@ -156,6 +170,29 @@ export function CustomerCommunications() {
 
     const reloadSummary = async () => setSummary(await call<Summary>('summary'))
     const reloadMessages = async () => setMessages((await call<{ records: Message[] }>('messages')).records)
+    const reloadIncoming = async (offset = 0) => {
+        const result = await call<{ records: InboundRow[]; more: boolean }>('inbound_emails', { offset })
+        setIncoming(current => offset ? [...new Map([...current, ...result.records].map(row => [row.provider_id, row])).values()] : result.records)
+        setIncomingMore(result.more)
+    }
+    const readIncoming = (id: string) => void run(async () => {
+        const { email } = await call<{ email: InboundEmail }>('open_inbound_email', { email_id: id })
+        setContactId('')
+        setOpenedEmail(email)
+        setIncoming(current => current.map(row => row.provider_id === id ? { ...row, unread: false } : row))
+    })
+    const downloadInboundPdf = (emailId: string, attachmentId: string) => void run(async () => {
+        const file = await call<{ filename: string; content: string }>('inbound_attachment', {
+            email_id: emailId, attachment_id: attachmentId,
+        })
+        const bytes = Uint8Array.from(atob(file.content), character => character.charCodeAt(0))
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+        const link = document.createElement('a')
+        link.href = url
+        link.download = file.filename
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    })
     const reloadDirectory = async () => {
         setDirectory(await call<Directory>('directory'))
         await reloadSummary()
@@ -164,7 +201,7 @@ export function CustomerCommunications() {
     const report = (error: unknown) => setNotice(error instanceof Error ? error.message : 'Request failed.')
     useEffect(() => { void reloadDirectory().catch(report) }, [])
     useEffect(() => {
-        if (tab === 'Messages') void reloadMessages().catch(report)
+        if (tab === 'Inbox') void Promise.all([reloadMessages(), reloadIncoming()]).catch(report)
     }, [tab])
     useEffect(() => {
         setHistory(emptyHistory)
@@ -176,9 +213,50 @@ export function CustomerCommunications() {
         return () => { current = false }
     }, [contactId])
 
+    useEffect(() => {
+        if (tab !== 'Inbox' || !contactId) return
+        let active = true
+        let loading = false
+        const refresh = async () => {
+            if (document.visibilityState !== 'visible' || loading) return
+            loading = true
+            try {
+                const result = await call<History>('history', { contact_id: contactId })
+                if (active) setHistory(result)
+            } catch {
+                // Keep the last visible history if a background refresh fails.
+            } finally { loading = false }
+        }
+        const timer = window.setInterval(() => void refresh(), 30000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            active = false
+            window.clearInterval(timer)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [contactId, tab])
+
     const contact = directory.contacts.find(item => item.id === contactId)
     const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
     directory.contacts.forEach(item => knownConversations.set(item.id, item.name))
+    const inFolder = (message: Message) => {
+        if (inboxChannel !== 'all' && message.channel !== inboxChannel) return false
+        if (inboxFolder === 'drafts') return message.status === 'draft'
+        if (inboxFolder === 'failed') return ['failed', 'bounced', 'unconfirmed'].includes(message.status)
+        if (inboxFolder === 'sent') return ['sent', 'delivered', 'read'].includes(message.status)
+        return true
+    }
+    const conversationRows = new Map<string, Message>()
+    for (const message of messages) {
+        if (inFolder(message) && !conversationRows.has(message.contact_id)) conversationRows.set(message.contact_id, message)
+    }
+    const searchText = inboxSearch.trim().toLowerCase()
+    const visibleThreads = [...conversationRows].filter(([id, message]) =>
+        [knownConversations.get(id), message.subject, message.recipient].some(value => value?.toLowerCase().includes(searchText)))
+    const visibleIncoming = inboxFolder === 'inbox' && inboxChannel !== 'whatsapp'
+        ? incoming.filter(row => [row.sender, row.subject].some(value => value.toLowerCase().includes(searchText)))
+        : []
+    const visibleHistory = (contactId ? history.records : messages).filter(inFolder)
     const selected = directory.contacts.filter(item => [startingId, ...extras].includes(item.id))
     const whatsappAddresses = [initialAddress, ...selected.map(item => item.phone ?? '')]
         .filter(Boolean).join(',').replace(/[\s()-]/g, '')
@@ -326,7 +404,7 @@ export function CustomerCommunications() {
             })
             setReview(result.messages)
             setContactId('')
-            setTab('Messages')
+            setTab('Inbox')
             setComposerDirty(false)
             if (wantsSend && result.messages.length === 1) {
                 await deliverMessages(result.messages, 'send')
@@ -368,7 +446,7 @@ export function CustomerCommunications() {
         const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
         setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
         await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(() => {
-            setNotice([succeeded + ' ' + summary + '.', ...failures, 'History could not refresh. Check the Messages tab before sending again.'].join(' '))
+            setNotice([succeeded + ' ' + summary + '.', ...failures, 'History could not refresh. Check the Inbox before sending again.'].join(' '))
         })
     }
 
@@ -409,7 +487,7 @@ export function CustomerCommunications() {
                 <div className="cc-card" key={label}><dt>{label}</dt><dd>{count ?? '—'}</dd></div>)}
         </dl>
         <nav className="cc-tabs" aria-label="Customer Communications sections">
-            {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => { setTab(item); setMenu(''); if (item === 'Messages') setContactId('') }}>{item}</button>)}
+            {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => { setTab(item); setMenu(''); if (item === 'Inbox') { setContactId(''); setOpenedEmail(null) } }}>{item}</button>)}
         </nav>
         {notice && <p className="cc-notice" role="status">{notice}</p>}
         {(tab === 'Overview' || tab === 'Contacts') && <section className="cc-panel" aria-label="Customers and prospects">
@@ -432,8 +510,8 @@ export function CustomerCommunications() {
                         }}>
                             <button className="cc-icon cc-more" type="button" aria-expanded={menu === item.id} aria-label={'More actions for ' + item.name} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Ellipsis size={19} /></button>
                             {menu === item.id && <div className="cc-popover">
-                                <button type="button" onClick={() => openContact(item.id)}>Contact details and consent</button>
-                                <button type="button" onClick={() => { setContactId(item.id); setMenu(''); setTab('Messages') }}>Communication history</button>
+                                <button type="button" onClick={() => openContact(item.id)}>Contact details</button>
+                                <button type="button" onClick={() => { setOpenedEmail(null); setContactId(item.id); setMenu(''); setTab('Inbox') }}>Open conversation</button>
                             </div>}
                         </div>
                     </div>
@@ -441,26 +519,80 @@ export function CustomerCommunications() {
             </ul>
             {tab === 'Contacts' && contact && <div className="cc-card cc-stack">
                 <h3>{contact.name}</h3><p>{contact.email ?? 'No email address'} · {contact.phone ?? 'No mobile number'}</p>
-                <fieldset className="cc-consent" disabled={busy}><legend>Channel permissions</legend>
+                <details>
+                    <summary>Communication preferences</summary>
+                    <p>Email preferences here apply to optional outreach. Routine service emails respect recorded opt-outs. WhatsApp template messages require recorded opt-in.</p>
+                    <fieldset className="cc-consent" disabled={busy} aria-label="Communication preferences">
                     {(Object.keys(channelNames) as Channel[]).map(method => <label key={method}>
                         <input type="checkbox" checked={allowedFor(contact, method)} disabled={!addressFor(contact, method)}
                             onChange={event => updatePreference(method, event.target.checked)} />
                         {channelNames[method]} <small>{!addressFor(contact, method) ? 'Missing details' : allowedFor(contact, method) ? 'Allowed' : 'Opted out or no consent'}</small>
                     </label>)}
-                </fieldset>
-                {history.preferences.length > 0 && <details><summary>Permission audit history</summary>
+                    </fieldset>
+                    {history.preferences.length > 0 && <details><summary>Preference history</summary>
                     {history.preferences.map(item => <p key={item.id}>{channelNames[item.channel]} · {item.allowed ? 'Allowed' : 'Opted out'} · {readableDate(item.created_at)} · {item.actor_id ?? 'Provider'} · {item.evidence}</p>)}
-                </details>}
+                    </details>}
+                </details>
             </div>}
         </section>}
-        {tab === 'Messages' && <section className="cc-panel">
-            <div className="cc-bar"><h3>Communication history</h3><button className="cc-button" type="button" disabled={busy} onClick={() => void run(async () => {
-                await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
-            })}>Refresh</button></div>
-            <label>Filter by contact<select value={contactId} onChange={event => setContactId(event.target.value)}>
-                <option value="">All contacts</option>{Array.from(knownConversations, ([id, name]) => <option value={id} key={id}>{name}</option>)}
-            </select></label>
-            {contactId && whatsappThread.length > 0 && <section className="cc-stack">
+        {tab === 'Inbox' && <section className="cc-panel cc-inbox" aria-label="Communications inbox">
+            <header className="cc-bar"><h3>Inbox</h3><button className="cc-button" type="button" disabled={busy} onClick={() => void run(async () => {
+                await Promise.all([reloadMessages(), reloadIncoming(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
+            })}>Refresh</button></header>
+            <nav className="cc-inbox-controls" aria-label="Channel filters">
+                {(['all', 'email', 'whatsapp'] as const).map(method => <button type="button" key={method} className="cc-button"
+                    aria-pressed={inboxChannel === method} onClick={() => { setInboxChannel(method); setContactId(''); setOpenedEmail(null) }}>
+                    {method === 'all' ? 'All' : channelNames[method]}</button>)}
+                <button type="button" className="cc-button" disabled title="SMS provider is not configured">SMS</button>
+            </nav>
+            <div className="cc-inbox-layout" data-thread={Boolean(contactId || openedEmail)}>
+                <aside className="cc-inbox-list" aria-label="Conversations">
+                    <label className="cc-search"><Search size={17} /><input aria-label="Search conversations" placeholder="Search conversations…" value={inboxSearch} onChange={event => setInboxSearch(event.target.value)} /></label>
+                    <nav className="cc-inbox-controls" aria-label="Message folders">
+                        {(['inbox', 'sent', 'drafts', 'failed'] as const).map(folder => <button type="button" key={folder}
+                            className="cc-button" aria-pressed={inboxFolder === folder} onClick={() => { setInboxFolder(folder); setContactId(''); setOpenedEmail(null) }}>{statusLabel(folder)}</button>)}
+                    </nav>
+                    {!visibleThreads.length && !visibleIncoming.length && <p className="cc-empty">No conversations match these filters.</p>}
+                    {visibleIncoming.map(row => <button key={row.provider_id} type="button" className="cc-thread-row"
+                        disabled={busy} aria-current={openedEmail?.provider_id === row.provider_id ? 'true' : undefined}
+                        onClick={() => readIncoming(row.provider_id)}>
+                        <span className="cc-bar"><strong>{row.sender}</strong><small>{row.unread ? 'Unread email' : 'Email'}</small></span>
+                        <span>{row.subject || '(No subject)'}</span><small>{readableDate(row.received_at)}</small>
+                    </button>)}
+                    {inboxFolder === 'inbox' && inboxChannel !== 'whatsapp' && incomingMore &&
+                        <button type="button" className="cc-button" disabled={busy}
+                            onClick={() => void run(() => reloadIncoming(incoming.length))}>Load older email</button>}
+                    {visibleThreads.map(([id, item]) => <button key={id} type="button" className="cc-thread-row"
+                        aria-current={id === contactId ? 'true' : undefined} onClick={() => { setOpenedEmail(null); setContactId(id) }}>
+                        <span className="cc-bar"><strong>{knownConversations.get(id)}</strong><small>{channelNames[item.channel]}</small></span>
+                        <span>{item.subject}</span><small>{statusLabel(item.status)} · {readableDate(item.sent_at ?? item.created_at)}</small>
+                    </button>)}
+                </aside>
+                <section className="cc-inbox-conversation" aria-label="Selected conversation">
+                    {contactId && <div className="cc-bar"><h3>{knownConversations.get(contactId) ?? 'Conversation'}</h3>
+                        <button type="button" className="cc-button" onClick={() => setContactId('')}>Back to conversations</button></div>}
+                    {openedEmail && <article className="cc-stack">
+                        <div className="cc-bar"><h3>{openedEmail.subject || '(No subject)'}</h3>
+                            <button type="button" className="cc-button" onClick={() => setOpenedEmail(null)}>Back to conversations</button></div>
+                        <p>From {openedEmail.sender}</p><small>{readableDate(openedEmail.received_at)}</small>
+                        <p className="cc-body">{openedEmail.body_text ?? 'A plain-text version is unavailable.'}</p>
+                        {openedEmail.attachments?.map(file => <button type="button" className="cc-button" key={file.id}
+                            disabled={busy} onClick={() => downloadInboundPdf(openedEmail.provider_id, file.id)}>
+                            Download {file.filename}
+                        </button>)}
+                        {!!openedEmail.skipped_attachments && <small>{openedEmail.skipped_attachments} attachment(s) excluded by the PDF pilot limits.</small>}
+                        {openedEmail.thread && openedEmail.thread.length > 1 && <section className="cc-stack" aria-label="Email conversation">
+                            <h4>In this conversation</h4>
+                            {openedEmail.thread.map(row => <button type="button" className="cc-thread-row" key={row.provider_id}
+                                disabled={busy} aria-current={row.provider_id === openedEmail.provider_id ? 'true' : undefined}
+                                onClick={() => readIncoming(row.provider_id)}>
+                                <strong>{row.subject || '(No subject)'}</strong>
+                                <small>{row.sender} · {readableDate(row.received_at)}</small>
+                            </button>)}
+                        </section>}
+                    </article>}
+                    {!contactId && !openedEmail && <p className="cc-empty">Select a conversation to view its history.</p>}
+            {contactId && whatsappThread.length > 0 && inboxFolder === 'inbox' && inboxChannel !== 'email' && <section className="cc-stack">
                 <div className="cc-bar"><h3>WhatsApp conversation</h3><button type="button" className="cc-button" onClick={() => {
                     const thread = history.records.find(item => item.channel === 'whatsapp')
                     openCompose('whatsapp', contact?.id)
@@ -474,12 +606,14 @@ export function CustomerCommunications() {
                     <small>{item.incoming ? 'Received' : statusLabel(item.status)} · {readableDate(item.time)}</small>
                 </li>)}</ol>
             </section>}
-            {contactId && history.replies.filter(reply => reply.channel !== 'whatsapp').map(reply => <article className="cc-card" key={reply.provider_id}>
+            {contactId && inboxFolder === 'inbox' && history.replies.filter(reply => reply.channel !== 'whatsapp' && (inboxChannel === 'all' || reply.channel === inboxChannel)).map(reply => <article className="cc-card" key={reply.provider_id}>
                 <small>{channelNames[reply.channel]} · {readableDate(reply.created_at)}</small><p className="cc-body">{reply.body}</p>
             </article>)}
-            {contactId && whatsappThread.length > 0 ? <details className="cc-stack"><summary>Delivery and audit history</summary>
-                {renderHistory(history.records)}
-            </details> : renderHistory(contactId ? history.records : messages)}
+            {contactId && (whatsappThread.length && inboxFolder === 'inbox' && inboxChannel !== 'email'
+                ? <details className="cc-stack"><summary>Delivery and audit history</summary>{renderHistory(visibleHistory)}</details>
+                : renderHistory(visibleHistory))}
+                </section>
+            </div>
         </section>}
         {tab === 'Templates' && <section className="cc-panel"><div className="cc-bar"><h3>Message templates</h3><button className="cc-button" type="button" onClick={() => openCompose()}>Create from composer</button></div>
             {!directory.templates.length && <p className="cc-empty">No templates yet. Save a message as a template from the composer.</p>}
@@ -577,7 +711,7 @@ export function CustomerCommunications() {
                     {channel === 'email' && copy.cc && <label className="cc-compose-row cc-wide"><span>Cc</span><input name="cc" type="email" multiple /></label>}
                     {channel === 'email' && copy.bcc && <label className="cc-compose-row cc-wide"><span>Bcc</span><input name="bcc" type="email" multiple /></label>}
                     {!!selected.length && <ul className="cc-wide cc-recipients" aria-label="Selected contacts">{selected.map(item => <li key={item.id}>
-                        {item.name} · {addressFor(item, channel) ?? 'Missing address'} · {allowedFor(item, channel) ? 'Allowed' : 'Permission required'}
+                        {item.name} · {addressFor(item, channel) ?? 'Missing address'}
                         <button type="button" className="cc-icon" aria-label={'Remove ' + item.name} onClick={() => {
                             if (item.id === startingId) setStartingId('')
                             setExtras(items => items.filter(id => id !== item.id))

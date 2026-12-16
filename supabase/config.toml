@@ -466,3 +466,6 @@ verify_jwt = true
 
 [functions.calendar-reminders]
 verify_jwt = false
+
+[functions.platform-resend-inbound]
+verify_jwt = false

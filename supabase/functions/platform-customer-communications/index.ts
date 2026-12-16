@@ -143,6 +143,11 @@ Deno.serve(async request => {
         if (url.searchParams.get('dispatch') === 'due') return await dispatch(request)
         const { admin, user } = await requirePlatformAdmin(request)
         const input = await readJson(request)
+        if (['inbound_emails', 'open_inbound_email', 'inbound_attachment'].includes(String(input.action)) &&
+            config('RESEND_INBOUND_ENABLED') !== 'true') {
+            if (input.action === 'inbound_emails') return jsonResponse({ records: [], more: false })
+            throw new HttpError(404, 'Email unavailable.')
+        }
         switch (input.action) {
             case 'summary': {
                 const [contacts, sent, documents] = await Promise.all([
@@ -152,6 +157,58 @@ Deno.serve(async request => {
                 ])
                 for (const result of [contacts, sent, documents]) requireResult(result)
                 return jsonResponse({ contacts: contacts.count ?? 0, sent: sent.count ?? 0, documents: documents.count ?? 0 })
+            }
+            case 'inbound_emails': {
+                const offset = input.offset ?? 0
+                if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > 10000) {
+                    throw new HttpError(400, 'Invalid inbox offset.')
+                }
+                const records = requireResult(await admin.from('platform_inbound_email')
+                    .select('provider_id,sender,subject,received_at')
+                    .order('received_at', { ascending: false }).order('provider_id', { ascending: false })
+                    .range(offset, offset + 25)) ?? []
+                const page = records.slice(0, 25)
+                const read = page.length ? requireResult(await admin.from('platform_inbound_email_read').select('email_id')
+                    .eq('user_id', user.id).in('email_id', page.map(record => record.provider_id))) ?? [] : []
+                const seen = new Set(read.map(row => row.email_id))
+                return jsonResponse({ records: page.map(record => ({ ...record, unread: !seen.has(record.provider_id) })),
+                    more: records.length > page.length })
+            }
+            case 'open_inbound_email': {
+                const id = typeof input.email_id === 'string' ? input.email_id : ''
+                if (!uuid.test(id)) throw new HttpError(400, 'Invalid email.')
+                const email = requireResult(await admin.from('platform_inbound_email')
+                    .select('provider_id,sender,recipients,subject,body_text,received_at,thread_key,attachments,skipped_attachments')
+                    .eq('provider_id', id).maybeSingle())
+                if (!email) throw new HttpError(404, 'Email not found.')
+                const { error } = await admin.from('platform_inbound_email_read').upsert({
+                    user_id: user.id, email_id: id,
+                }, { onConflict: 'user_id,email_id', ignoreDuplicates: true })
+                if (error) throw error
+                const thread = requireResult(await admin.from('platform_inbound_email')
+                    .select('provider_id,sender,subject,received_at')
+                    .eq('thread_key', email.thread_key)
+                    .order('received_at', { ascending: false }).order('provider_id', { ascending: false }).limit(50))
+                const { attachments, thread_key: _threadKey, ...details } = email
+                return jsonResponse({ email: {
+                    ...details,
+                    attachments: (attachments as { id: string; filename: string; size: number }[])
+                        .map(({ id, filename, size }) => ({ id, filename, size })),
+                    thread: thread ?? [],
+                } })
+            }
+            case 'inbound_attachment': {
+                const emailId = typeof input.email_id === 'string' ? input.email_id : ''
+                const attachmentId = typeof input.attachment_id === 'string' ? input.attachment_id : ''
+                if (!uuid.test(emailId) || !uuid.test(attachmentId)) throw new HttpError(400, 'Invalid attachment.')
+                const email = requireResult(await admin.from('platform_inbound_email')
+                    .select('attachments').eq('provider_id', emailId).maybeSingle())
+                const file = (email?.attachments as { id: string; filename: string; content: string }[] | undefined)
+                    ?.find(item => item.id === attachmentId)
+                if (!file) throw new HttpError(404, 'Attachment not found.')
+                const reply = jsonResponse({ filename: file.filename, content: file.content })
+                reply.headers.set('Cache-Control', 'no-store')
+                return reply
             }
             case 'messages': {
                 const messages = requireResult(await admin.from('platform_customer_messages').select(messageFields)

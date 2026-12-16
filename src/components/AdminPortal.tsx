@@ -145,6 +145,10 @@ const navigationSections: readonly NavigationSection[] = [
                 icon: MessagesSquare,
                 featured: true,
             },
+            {
+                module: 'Customer Communications',
+                icon: Mail,
+            },
         ],
     },
     {
@@ -295,10 +299,6 @@ const navigationSections: readonly NavigationSection[] = [
             {
                 module: 'Platform Operations',
                 icon: Activity,
-            },
-            {
-                module: 'Customer Communications',
-                icon: Mail,
             },
         ],
     },
@@ -2723,9 +2723,11 @@ function OperationalAdminPortal({
                                                                     />
 
                                                                     <span className="min-w-0 flex-1">
-                                                                        {
-                                                                            item.module
-                                                                        }
+                                                                        {item.module === 'Communications'
+                                                                            ? isClub ? 'Club Communications' : 'Tournament Communications'
+                                                                            : item.module === 'Customer Communications'
+                                                                                ? 'Platform Communications'
+                                                                                : item.module}
                                                                     </span>
 
                                                                     {item.module ===
