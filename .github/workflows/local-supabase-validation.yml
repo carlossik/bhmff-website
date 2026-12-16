@@ -149,12 +149,21 @@ jobs:
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/thq-preview.log" 2>&1 &
           preview_pid=$!
           trap 'kill "$edge_pid" "$preview_pid" 2>/dev/null || true' EXIT
+          ready=false
           for attempt in {1..60}; do
             if curl --silent --fail --max-time 2 'http://127.0.0.1:4173/admin' >/dev/null &&
                test "$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
-                 -X OPTIONS 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 200; then break; fi
+                 -X POST -H 'Content-Type: application/json' --data '{}' \
+                 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 401; then
+              ready=true
+              break
+            fi
             sleep 1
           done
+          if [ "$ready" != true ]; then
+            echo "Disposable invitation worker did not return its expected unauthenticated response." >&2
+            exit 1
+          fi
           THQ_DISPOSABLE_ACCEPTANCE=1 node --test tests/security/tournament-supabase-auth.test.mjs
           kill "$edge_pid" 2>/dev/null || true
           wait "$edge_pid" || true
