@@ -122,9 +122,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             email: contact.email,
             phone: null,
             subject: `Session reminder: ${event.title}`,
-            body: followupId
-              ? `${org.name} is waiting for your response to an upcoming session. Please use the private invitation previously sent for this session.`
-              : sessionReminderText(event, org.name, url),
+            body: sessionReminderText(event, org.name, followupId ? null : url),
             senderName: org.name,
             replyToEmail: settings?.reply_to_email ?? null,
             providerTemplateRef: null,
