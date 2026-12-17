@@ -143,11 +143,6 @@ Deno.serve(async request => {
         if (url.searchParams.get('dispatch') === 'due') return await dispatch(request)
         const { admin, user } = await requirePlatformAdmin(request)
         const input = await readJson(request)
-        if (['inbound_emails', 'open_inbound_email', 'inbound_attachment'].includes(String(input.action)) &&
-            config('RESEND_INBOUND_ENABLED') !== 'true') {
-            if (input.action === 'inbound_emails') return jsonResponse({ records: [], more: false })
-            throw new HttpError(404, 'Email unavailable.')
-        }
         switch (input.action) {
             case 'summary': {
                 const [contacts, sent, documents] = await Promise.all([

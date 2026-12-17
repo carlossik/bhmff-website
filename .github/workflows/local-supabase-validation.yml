@@ -104,7 +104,19 @@ jobs:
           end $$;
           SQL
       - name: Start local Supabase (Docker)
-        run: npx --no-install supabase start
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if npx --no-install supabase start 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eqi 'Rate exceeded|toomanyrequests|failed to bind host port' "$RUNNER_TEMP/supabase-start.log"; then
+              exit 1
+            fi
+            npx --no-install supabase stop --no-backup || true
+            sleep "$((15 * attempt))"
+          done
       - name: Apply migrations to local database only
         run: npx --no-install supabase db reset --local --no-seed --yes
       - name: Check inbound email and customer communications isolation
@@ -150,6 +162,9 @@ jobs:
       - name: Install browser for disposable acceptance
         if: matrix.emergency-policy == 'present'
         run: npx --no-install playwright install --with-deps chromium
+      - name: Verify reusable WhatsApp template screens in Chromium
+        if: matrix.emergency-policy == 'present'
+        run: node --test tests/whatsapp/reusableTemplates.browser.mjs
       - name: Check Auth, browser and real Edge worker in the disposable stack
         if: matrix.emergency-policy == 'present'
         run: |

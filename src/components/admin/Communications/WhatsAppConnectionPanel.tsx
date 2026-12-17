@@ -1,20 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
-import { whatsAppConnectionService, type WhatsAppConnectionStatus } from '../../../services/whatsAppConnectionService'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { whatsAppConnectionService, type WhatsAppConnectionStatus, type WhatsAppCustomerReadiness } from '../../../services/whatsAppConnectionService'
 
-export function WhatsAppConnectionPanel({ organisationId, competitionId, onChanged, initialMode = 'business_app' }: { organisationId: string; competitionId?: string; onChanged: () => void; initialMode?: 'business_app' | 'platform' }) {
+import { WhatsAppConnectionReadiness } from '../../../features/whatsapp/WhatsAppConnectionReadiness'
+import { WhatsAppTemplateManagement } from '../../../features/whatsapp/WhatsAppTemplateManagement'
+import { tournamentWhatsAppPack } from '../../../features/whatsapp/tournamentTemplates'
+type WhatsAppConnectionPanelProps = {
+    organisationId: string
+    competitionId?: string
+    onChanged?: () => void
+    initialMode?: 'business_app' | 'platform'
+    templateOrganisationName?: string
+}
+
+export function WhatsAppConnectionPanel({
+    organisationId, competitionId, onChanged, initialMode = 'business_app', templateOrganisationName,
+}: WhatsAppConnectionPanelProps) {
+    const templatesOnly = templateOrganisationName !== undefined
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
     const [mode, setMode] = useState<'business_app' | 'platform'>(initialMode)
     const [prepared, setPrepared] = useState<Awaited<ReturnType<typeof whatsAppConnectionService.prepare>> | null>(null)
+    const [ownsNumber, setOwnsNumber] = useState(false)
     const [busy, setBusy] = useState(false)
     const [disconnectReview, setDisconnectReview] = useState(false)
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
+    const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
+    const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
+    const [approvedTemplates, setApprovedTemplates] = useState(0)
+    const templates = useMemo(() => whatsAppConnectionService.workspaceTemplates(organisationId, competitionId), [organisationId, competitionId])
+    const controlledTest = useMemo(() => whatsAppConnectionService.controlledTest(organisationId, competitionId), [organisationId, competitionId])
     const [revision, setRevision] = useState(0)
     const cancelRef = useRef<(() => void) | null>(null)
 
     useEffect(() => {
         let active = true
+        setReadiness(null)
+        setOwnsNumber(false)
+        setApprovedTemplates(0)
         setPrepared(null)
         setStatus(null)
         setBusy(false)
@@ -22,22 +45,23 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
         void whatsAppConnectionService.status(organisationId, competitionId).then(async (result) => {
             if (!active) return
             setStatus(result)
+            if (templatesOnly) return
             if (result.setupAvailable && result.canManage) {
                 const connection = await whatsAppConnectionService.prepare(organisationId, mode, competitionId)
                 if (active) setPrepared(connection)
             }
         }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to load WhatsApp settings.') })
         return () => { active = false; cancelRef.current?.(); cancelRef.current = null }
-    }, [organisationId, competitionId, mode, revision])
+    }, [organisationId, competitionId, mode, revision, templatesOnly])
 
     function connect() {
-        if (!prepared) return
+        if (!prepared || !ownsNumber) return
         setBusy(true)
         setError('')
         const attempt = whatsAppConnectionService.connect(organisationId, prepared, competitionId)
         let active = true
         cancelRef.current = () => { active = false; attempt.cancel() }
-        void attempt.promise.then(() => { if (active) onChanged() })
+        void attempt.promise.then(() => { if (active) onChanged?.() })
             .catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to connect WhatsApp.') })
             .finally(() => { if (active) { setBusy(false); cancelRef.current = null; setRevision((value) => value + 1) } })
     }
@@ -50,23 +74,63 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
             setRenewToken('')
             setRenewOpen(false)
             setRevision((value) => value + 1)
-            onChanged()
+            onChanged?.()
         } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to renew the sender token.') }
         finally { setBusy(false) }
     }
+    async function checkReadiness() {
+        setBusy(true)
+        setError('')
+        try {
+            setReadiness(await whatsAppConnectionService.customerReadiness(organisationId, competitionId))
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to verify customer-owned WhatsApp readiness.')
+        } finally { setBusy(false) }
+    }
+
     async function disconnect() {
         setBusy(true)
         setError('')
-        try { await whatsAppConnectionService.disconnect(organisationId, competitionId); setDisconnectReview(false); setRevision((value) => value + 1); onChanged() }
+        try { await whatsAppConnectionService.disconnect(organisationId, competitionId); setDisconnectReview(false); setRevision((value) => value + 1); onChanged?.() }
         catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to disconnect WhatsApp.') }
         finally { setBusy(false) }
     }
     const button = 'rounded-xl border border-white/20 px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
-    return <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5 sm:p-6">
-        <h3 className="text-xl font-black text-white">Your organisation’s WhatsApp Business account</h3>
-        <p className="mt-2 text-sm leading-6 text-slate-400">Connect your business number to send service messages directly from your organisation. You can also share announcements manually to existing groups.</p>
-        {status?.sender && <p className="mt-3 text-sm font-bold text-emerald-200">{status.sender.verifiedName} · {status.sender.displayPhoneNumber} · {status.ready ? 'Credentials configured — test delivery before use' : 'Reconnect required'}</p>}
-        {status && !status.setupAvailable && !status.ready && <p className="mt-3 text-sm text-amber-200">Direct business messaging is awaiting platform setup. Share to WhatsApp is available below.</p>}
+    const eligible = Boolean(status?.ready && status.canManage && status.sender)
+    const messagingReady = readiness?.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
+        readiness.accountHealth === 'AVAILABLE' && readiness.senderHealth === 'AVAILABLE'
+    const steps = [
+        { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
+        { title: 'Verify messaging permissions', detail: 'Check effective access and the health of your connected sender.', done: Boolean(messagingReady) },
+        { title: 'Configure billing', detail: 'Confirm your organisation’s own payment method in Meta.', done: false },
+        { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
+        { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
+        { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: false },
+    ]
+    const nextStep = steps.findIndex(step => !step.done)
+    const completeCount = steps.filter(step => step.done).length
+    return <section className="min-w-0 space-y-4 rounded-xl border border-[#30442e] bg-[#101b11] p-3 font-sans sm:p-5">
+        {!templatesOnly && <nav className="flex flex-wrap gap-4 border-b border-[#30442e] pb-2" aria-label="WhatsApp management">
+            <button type="button" aria-pressed={view === 'setup'} className={view === 'setup' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => setView('setup')}>WhatsApp setup</button>
+            <button type="button" aria-pressed={view === 'templates'} className={view === 'templates' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => setView('templates')}>Template library</button>
+            <button type="button" aria-pressed={view === 'test'} className={view === 'test' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => setView('test')}>Readiness and test</button>
+        </nav>}
+        {!templatesOnly && view === 'setup' ? <>
+            <header><h3 className="text-2xl font-bold text-white sm:text-3xl">Connect WhatsApp Business</h3>
+                <p className="mt-1 text-sm text-[#a0b39b]">Set up your club’s own WhatsApp account.</p></header>
+            <div className="grid min-w-0 gap-4 min-[1000px]:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
+              <section className="min-w-0 rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-4">
+                <div className="flex items-center justify-between gap-2"><h4 className="font-bold">Setup progress</h4><span className="text-sm text-lime-300">{completeCount} of 6 complete</span></div>
+                <div role="progressbar" aria-label="WhatsApp setup progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={completeCount} className="my-3 h-2 overflow-hidden rounded-full bg-[#29392a]">
+                    <div className="h-full bg-lime-400" style={{ width: `${completeCount / 6 * 100}%` }} />
+                </div>
+                <ol>{steps.map((step, index) => <li key={step.title}
+                    className={`grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-2 border-b border-[#30442e] px-1 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
+                    <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#263c24] text-lime-200">{step.done ? '✓' : index + 1}</span>
+                    <div><strong className="text-sm">{step.title}</strong><p className="text-xs text-[#a0b39b]">{step.detail}</p></div>
+                    <span className={`col-start-2 justify-self-start rounded px-2 py-1 text-xs sm:col-start-auto ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
+                        {step.done ? 'Complete' : index === nextStep ? 'Next step' : 'Pending'}</span>
+                </li>)}</ol>
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className="text-sm text-slate-300">Account type
                 <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as typeof mode)} className="mt-2 block w-full max-w-full rounded-lg bg-[#142019] p-2 text-white sm:ml-3 sm:mt-0 sm:inline-block sm:w-auto">
@@ -74,10 +138,44 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
                     <option value="platform">Existing WhatsApp Business Platform / API</option>
                 </select>
             </label>
-            <button className={button} disabled={busy || !prepared} onClick={connect}>{busy ? 'Connecting…' : status.connected ? 'Reconnect with Meta' : 'Connect with Meta'}</button>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input type="checkbox" checked={ownsNumber} disabled={busy} onChange={event => setOwnsNumber(event.target.checked)} />
+                I am authorised to connect this business number
+            </label>
+            <button className={button} disabled={busy || !prepared || !ownsNumber} onClick={connect}>{busy ? 'Connecting…' : status.connected ? 'Reconnect with Meta' : 'Connect with Meta'}</button>
             <button className={button} disabled={busy} onClick={() => setRevision((value) => value + 1)}>Refresh options</button>
         </div>}
-        {status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">
+                {eligible && <button type="button" className="mt-3 rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008] disabled:opacity-50" disabled={busy} onClick={() => void checkReadiness()}>Check customer account</button>}
+              </section>
+              <aside className="space-y-3">
+                <section className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
+                  <h4 className="font-bold">Your connection</h4>
+                  <dl className="mt-3 space-y-3 text-sm">
+                    <div><dt>Business account</dt><dd className="text-lime-200">{status?.connected ? status.sender?.verifiedName || 'Connected' : 'Connect an account'}</dd></div>
+                    <div><dt>Messaging access</dt><dd className="text-lime-200">{messagingReady ? 'Verified by account checks' : readiness ? 'Review effective Messages access' : 'Run account check'}</dd></div>
+                    <div><dt>Billing</dt><dd className="text-amber-200">{readiness?.funding === 'linked' ? 'Funding linked · confirm club ownership' : 'Confirm payment method in Meta'}</dd></div>
+                  </dl>
+                </section>
+                <details className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
+                  <summary className="cursor-pointer text-lime-200">Advanced diagnostics</summary>
+                  <div className="mt-2 break-words text-xs text-[#a0b39b]">
+                    <p>{status?.sender?.displayPhoneNumber}</p>
+                    <p>Effective tasks · {readiness?.tasks.join(', ') || 'Not returned'}</p>
+                    <p>Account health · {readiness?.accountHealth ?? 'Unchecked'} · Sender health · {readiness?.senderHealth ?? 'Unchecked'}</p>
+                    <p>For Meta code 10, check Messages access on the linked Messaging account.</p>
+                  </div>
+                </details>
+              </aside>
+            </div>
+        </> : !templatesOnly && view === 'test' ?
+            <WhatsAppConnectionReadiness accountLabel={status?.sender?.verifiedName || 'Connected WhatsApp account'}
+                connected={Boolean(status?.connected)} ready={eligible} service={templates} {...controlledTest} /> :
+            eligible ? <WhatsAppTemplateManagement service={templates} catalog={tournamentWhatsAppPack}
+                accountLabel={templateOrganisationName ?? (status?.sender?.verifiedName || 'Connected WhatsApp account')}
+                onApprovedChange={setApprovedTemplates} /> :
+            <p className="text-sm text-[#a0b39b]">{!status && !error ? 'Checking the organisation’s WhatsApp connection…' :
+                'Connect the customer’s WhatsApp account from the workspace to manage templates.'}</p>}
+        {!templatesOnly && status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">
             <h4 className="font-bold text-white">Platform sender credentials</h4>
             <p className="mt-1 text-sm text-slate-300">Platform administrators can renew an existing test or system-user token here. Club-owned accounts use Meta onboarding instead.</p>
             {!renewOpen ? <button className={`${button} mt-3`} disabled={busy} onClick={() => setRenewOpen(true)}>Renew access token</button> :
@@ -92,15 +190,15 @@ export function WhatsAppConnectionPanel({ organisationId, competitionId, onChang
                     </div>
                 </div>}
         </div>}
-        {status?.canManage && status.connected && <div className="mt-3">
+        {!templatesOnly && status?.canManage && status.connected && <div className="mt-3">
             {!disconnectReview ? <button className={button} disabled={busy} onClick={() => setDisconnectReview(true)}>Disconnect</button> : <div className="flex flex-wrap items-center gap-3 text-sm text-slate-300">
                 <span>Stop direct sends from this organisation’s number? Message history is retained.</span>
                 <button className={button} disabled={busy} onClick={() => void disconnect()}>Confirm disconnect</button>
                 <button className={button} disabled={busy} onClick={() => setDisconnectReview(false)}>Keep connected</button>
             </div>}
         </div>}
-        {mode === 'business_app' && status?.setupAvailable && <p className="mt-3 text-xs text-slate-400">Meta determines whether your existing number can remain active in the Business app while connected. Only complete onboarding if Meta confirms the setup you want.</p>}
-        {mode === 'platform' && status?.setupAvailable && <p className="mt-3 text-xs text-slate-400">Select your existing Cloud API account and number in Meta. A number managed by another provider may require that provider’s assistance before it can be connected.</p>}
+        {!templatesOnly && mode === 'business_app' && status?.setupAvailable && <p className="mt-3 text-xs text-slate-400">Meta determines whether your existing number can remain active in the Business app while connected. Only complete onboarding if Meta confirms the setup you want.</p>}
+        {!templatesOnly && mode === 'platform' && status?.setupAvailable && <p className="mt-3 text-xs text-slate-400">Select your existing Cloud API account and number in Meta. A number managed by another provider may require that provider’s assistance before it can be connected.</p>}
         {error && <p role="alert" className="mt-3 text-sm text-red-200">{error}</p>}
     </section>
 }

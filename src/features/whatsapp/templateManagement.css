@@ -1,0 +1,26 @@
+.wa-template { display: grid; gap: .85rem; color: var(--wa-text, #eff8ed); }
+.wa-template nav, .wa-template-controls { display: flex; gap: .65rem; flex-wrap: wrap; align-items: end; }
+.wa-template h3 { font-size: 1.3rem; font-weight: 700; }
+.wa-template h4 { font-weight: 700; }
+.wa-template p, .wa-template small { color: var(--wa-muted, #bed2ba); }
+.wa-template button, .wa-template input, .wa-template select, .wa-template textarea {
+    border: 1px solid var(--wa-border, #526b50); border-radius: .55rem;
+    background: var(--wa-surface, #142019); padding: .45rem .65rem; color: inherit;
+}
+.wa-template button[aria-pressed=true] { background: var(--wa-accent, #b8ed80); color: var(--wa-on-accent, #152611); font-weight: 700; }
+.wa-template button:disabled { opacity: .6; }
+.wa-template :focus-visible { outline: 2px solid var(--wa-accent, #b8ed80); outline-offset: 2px; }
+.wa-template label, .wa-template fieldset { display: grid; gap: .45rem; min-width: 0; }
+.wa-template textarea { resize: vertical; }
+.wa-catalog, .wa-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+.wa-catalog article, .wa-preview, .wa-review { display: grid; align-content: start; gap: .55rem; border: 1px solid var(--wa-border, #526b50);
+    border-radius: .75rem; padding: .8rem; background: var(--wa-surface, #142019); min-width: 0; }
+.wa-sample { background: var(--wa-preview, #223e2a); border-radius: .55rem; padding: .65rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-preview-reply { color: var(--wa-accent, #b8ed80); border-top: 1px solid var(--wa-border, #526b50); margin-top: .5rem; padding-top: .35rem; }
+.wa-review-table { overflow-x: auto; }
+.wa-review-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.wa-review-table :is(th, td) { padding: .55rem; border-bottom: 1px solid var(--wa-border, #526b50); vertical-align: top; }
+.wa-review-table small { display: block; }
+.wa-review-table button { margin: .15rem; }
+.wa-template [role=alert] { border: 1px solid #ef9d92; color: #ffe0dc; border-radius: .5rem; padding: .65rem; }
+.wa-template [role=alert] ul { list-style: disc inside; }
