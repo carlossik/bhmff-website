@@ -9,13 +9,15 @@ export type WhatsAppConnection = {
     verified_name: string
     token_ciphertext: string
     token_expires_at: string | null
+    requires_customer_activation?: boolean
+    customer_activated_at?: string | null
     onboarding_mode: 'business_app' | 'platform'
 }
 export type WhatsAppTemplate = {
     name: string
     language: string
     category: string
-    components: { type: string; format?: string; text?: string }[]
+    components: { type: string; format?: string; text?: string; buttons?: { type: string; text: string }[] }[]
 }
 export type WhatsAppSelection = {
     name: string
@@ -157,11 +159,11 @@ function assertTenantWhatsAppSender(phoneNumberId: string) {
 }
 
 export async function connectWhatsApp(admin: SupabaseClient, organisationId: string, userId: string,
-    input: { code: string; wabaId: string; phoneNumberId: string; sessionId: string }): Promise<void> {
-    if (!/^\d+$/.test(input.wabaId) || !/^\d+$/.test(input.phoneNumberId) || input.code.length > 4096) {
+    input: { code: string; wabaId: string; phoneNumberId?: string; sessionId: string }): Promise<void> {
+    if (!/^\d+$/.test(input.wabaId) || (input.phoneNumberId !== undefined && !/^\d+$/.test(input.phoneNumberId)) || input.code.length > 4096) {
         throw new Error('Invalid WhatsApp connection response.')
     }
-    assertTenantWhatsAppSender(input.phoneNumberId)
+    if (input.phoneNumberId) assertTenantWhatsAppSender(input.phoneNumberId)
     const { data: session, error: sessionError } = await admin.from('whatsapp_onboarding_sessions')
         .delete().eq('id', input.sessionId).eq('organisation_id', organisationId).eq('user_id', userId)
         .gt('expires_at', new Date().toISOString()).select('onboarding_mode').maybeSingle()
@@ -174,8 +176,16 @@ export async function connectWhatsApp(admin: SupabaseClient, organisationId: str
     })
     if (typeof exchanged.access_token !== 'string') throw new Error('Meta did not return an account token.')
     const token = exchanged.access_token
+    let phoneNumberId = input.phoneNumberId
+    if (!phoneNumberId && session.onboarding_mode === 'business_app') {
+        const records = await metaRequest(`${input.wabaId}/phone_numbers?fields=id,is_on_biz_app,platform_type&limit=100`, token)
+        const numbers = Array.isArray(records.data) ? records.data.filter((item: { id?: string; is_on_biz_app?: boolean; platform_type?: string }) =>
+            typeof item.id === 'string' && /^\d+$/.test(item.id) && item.is_on_biz_app === true && item.platform_type === 'CLOUD_API') : []
+        if (!records.paging?.next && numbers.length === 1) phoneNumberId = numbers[0].id
+    }
+    if (!phoneNumberId) throw new Error('Meta did not identify one eligible business number. Select the intended number in Meta and try again.')
     await provisionWhatsAppConnection(admin, organisationId, userId, {
-        token, wabaId: input.wabaId, phoneNumberId: input.phoneNumberId, onboardingMode: session.onboarding_mode,
+        token, wabaId: input.wabaId, phoneNumberId, onboardingMode: session.onboarding_mode,
     })
 }
 
@@ -225,7 +235,7 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
 }
 
 export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection) {
-    if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
+    if (!connectionReady(connection)) {
         throw new Error('Connect the customer-owned WhatsApp Business account first.')
     }
     const token = await decryptToken(connection)
@@ -267,62 +277,28 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection)
     }
 }
 
-export async function listClubTemplateReviews(connection: WhatsAppConnection) {
-    const token = await decryptToken(connection)
-    const templates: { id: string; name: string; language: string; status: string; body?: string }[] = []
-    let cursor: string | undefined
-    for (let page = 0; page < 20; page += 1) {
-        const data = await metaRequest(`${connection.waba_id}/message_templates?fields=id,name,language,status,category,components&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
-        for (const item of data.data ?? []) {
-            if (item.category !== 'UTILITY' || !['id', 'name', 'language', 'status'].every(key => typeof item[key] === 'string')) continue
-            const body = Array.isArray(item.components)
-                ? item.components.find((component: { type?: string }) => component?.type === 'BODY')?.text : undefined
-            templates.push({ id: item.id, name: item.name, language: item.language, status: item.status,
-                ...(typeof body === 'string' ? { body } : {}) })
-        }
-        cursor = data.paging?.next ? data.paging?.cursors?.after : undefined
-        if (!cursor) return templates
-    }
-    throw new Error('Too many templates to display. Contact TournamentHQ support.')
-}
-
-export async function submitClubUtilityTemplate(connection: WhatsAppConnection, input: { name: string; text: string }) {
-    if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
-        throw new Error('Connect a customer-owned WhatsApp Business app account before submitting templates.')
-    }
-    if (!/^[a-z][a-z0-9_]{0,79}$/.test(input.name) || input.text.length < 1 || input.text.length > 1024 || /[{}]/.test(input.text)) {
-        throw new Error('Use a lowercase template name with underscores and up to 1,024 characters of text without variables.')
-    }
-    const token = await decryptToken(connection)
-    const endpoint = `${connection.waba_id}/message_templates`
-    const existing = await metaRequest(`${endpoint}?name=${encodeURIComponent(input.name)}&fields=id,name,language,status,category`, token)
-    const match = existing.data?.find((item: Record<string, unknown>) => item.name === input.name && item.language === 'en')
-    if (match) throw new Error('A template already uses that name and language. Refresh approval status before trying again.')
-    const result = await metaRequest(endpoint, token, 'POST', {
-        name: input.name, language: 'en', category: 'UTILITY',
-        components: [{ type: 'BODY', text: input.text }],
-    })
-    if (!/^[0-9]+$/.test(String(result.id ?? '')) || !/^[A-Z_]+$/.test(String(result.status ?? ''))) {
-        throw new Error('Meta returned no usable submission receipt. Refresh approval status before trying again.')
-    }
-    return { id: String(result.id), name: input.name, language: 'en', status: String(result.status) }
-}
-
 export async function listWhatsAppTemplates(connection: WhatsAppConnection): Promise<WhatsAppTemplate[]> {
-    return listMetaUtilityTemplates(connection.waba_id, await decryptToken(connection))
+    return listMetaUtilityTemplates(connection.waba_id, await decryptToken(connection), false, true)
 }
 
-export async function listMetaUtilityTemplates(wabaId: string, token: string, allowDocumentHeader = false): Promise<WhatsAppTemplate[]> {
+export async function listMetaUtilityTemplates(wabaId: string, token: string, allowDocumentHeader = false, allowQuickReplies = false): Promise<WhatsAppTemplate[]> {
     const templates: WhatsAppTemplate[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page += 1) {
         const data = await metaRequest(`${wabaId}/message_templates?fields=name,language,status,category,components,parameter_format&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
         for (const item of data.data ?? []) {
-            // Service-only communications: no marketing/authentication or media/button templates.
+            // Only approved Utility templates enter the service-message composer.
             if (item.status !== 'APPROVED' || item.category !== 'UTILITY' || !Array.isArray(item.components)) continue
-            if (item.components.some((c: any) => !['HEADER', 'BODY', 'FOOTER'].includes(c.type) || (c.type === 'HEADER' && c.format !== 'TEXT' && !(allowDocumentHeader && c.format === 'DOCUMENT')))) continue
+            if (item.components.some((c: any) => {
+                if (c.type === 'BUTTONS') return !allowQuickReplies || !Array.isArray(c.buttons) || !c.buttons.length ||
+                    c.buttons.some((button: { type?: string }) => button.type !== 'QUICK_REPLY')
+                return !['HEADER', 'BODY', 'FOOTER'].includes(c.type) ||
+                    (c.type === 'HEADER' && c.format !== 'TEXT' && !(allowDocumentHeader && c.format === 'DOCUMENT'))
+            })) continue
             templates.push({ name: item.name, language: item.language, category: item.category,
-                components: item.components.map((c: any) => ({ type: c.type, format: c.format, text: c.text ?? '' })) })
+                components: item.components.map((c: any) => ({ type: c.type, format: c.format, text: c.text ?? '',
+                    ...(c.type === 'BUTTONS' ? { buttons: c.buttons.map((button: { type: string; text: string }) =>
+                        ({ type: button.type, text: button.text })) } : {}) })) })
         }
         cursor = data.paging?.next ? data.paging?.cursors?.after : undefined
         if (!cursor) break

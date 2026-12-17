@@ -1,0 +1,40 @@
+import { emptyTemplateDraft, type TemplateBlueprint, type TemplateExample } from '../../../supabase/functions/_shared/whatsapp/templates'
+
+const example = (label: string, sample: string): TemplateExample => ({ label, sample })
+const recipient = example('Recipient', 'Jamie')
+const team = example('Team', 'Riverside Juniors')
+const guardian = 'Verified adult participant or guardian for the affected activity.'
+const payer = 'Verified adult payer or guardian for the referenced payment.'
+
+function starter(key: string, title: string, purpose: string, eligibility: string, body: string,
+    examples: TemplateExample[], quickReplies: string[] = []): TemplateBlueprint {
+    return { key, title, eligibility, revision: 1,
+        draft: { ...emptyTemplateDraft(), name: key, purpose, body, examples, quickReplies } }
+}
+
+export const tournamentWhatsAppPack: TemplateBlueprint[] = [
+    starter('fixture_time_changed', 'Fixture time changed', 'Notify participants about an existing fixture reschedule.', guardian,
+        'Hi {{1}}, the fixture for {{2}} has moved to {{3}} at {{4}}. Please check your club portal for details.',
+        [recipient, team, example('New date and time', 'Saturday 9 January, 10:30'), example('Venue', 'Riverside Sports Ground')],
+        ['Acknowledge', 'Need help']),
+    starter('training_cancelled', 'Training cancelled', 'Cancel an existing training session.', guardian,
+        'Hi {{1}}, the scheduled training session for {{2}} has been cancelled. Check your club portal for updates.', [recipient, team]),
+    starter('rsvp_confirmation', 'Attendance confirmation', 'Confirm an attendance response already recorded.', guardian,
+        'Hi {{1}}, your attendance response for {{2}} has been recorded. Thank you.',
+        [recipient, example('Activity', 'Saturday practice')]),
+    starter('payment_due_reminder', 'Payment reminder', 'Remind a payer about an existing club payment obligation.', payer,
+        'Hi {{1}}, your club payment for {{2}} is due on {{3}}. Sign in to the secure club portal to review it.',
+        [recipient, example('Payment description', 'January membership'), example('Due date', '15 January')]),
+    starter('payment_receipt', 'Payment receipt', 'Confirm a completed club payment.', payer,
+        'Hi {{1}}, we received your club payment for {{2}}. Your receipt is available in the secure club portal.',
+        [recipient, example('Payment description', 'January membership')]),
+    starter('support_case_update', 'Support case update', 'Update a request the recipient already raised.', 'Verified adult requester.',
+        'Hi {{1}}, there is an update on your support request {{2}}. Sign in to view the update.',
+        [recipient, example('Case reference', 'TEST-014')]),
+    (() => {
+        const item = starter('club_news_update', 'Club news update', 'Share optional club news.',
+            'Adults with appropriate marketing consent.', 'Hi {{1}}, read the latest news from {{2}} in your club portal.',
+            [recipient, example('Club', 'Riverside Sports Club')])
+        return { ...item, draft: { ...item.draft, category: 'MARKETING' } }
+    })(),
+]

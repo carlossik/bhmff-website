@@ -9,9 +9,7 @@ import {
     provisionWhatsAppConnection,
     metaConfigured,
     listWhatsAppTemplates,
-    listClubTemplateReviews,
     checkClubWhatsAppReadiness,
-    submitClubUtilityTemplate,
     metaRequest,
     MetaRequestError,
     MetaSubmissionUnconfirmed,
@@ -278,53 +276,6 @@ Deno.test('operator provisioning rejects expired tokens before saving or subscri
         await rejects(() => provisionWhatsAppConnection({ from: () => { throw new Error('Must not write') } } as any,
             'club-a', 'user-a', { token: 'secret', wabaId: '100', phoneNumberId: '200', onboardingMode: 'platform' }), 'expired')
         assert(calls === 1)
-    } finally { globalThis.fetch = original }
-})
-
-Deno.test('club administrators can track pending Utility reviews without a provider write', async () => {
-    setup()
-    const original = globalThis.fetch
-    globalThis.fetch = async (input, init) => {
-        assert(new URL(String(input)).pathname === '/v25.0/100/message_templates')
-        assert(init?.method === 'GET')
-        assert(new Headers(init.headers).get('Authorization') === 'Bearer private-token')
-        return Response.json({ data: [
-            { id: '111', name: 'club_reminder', language: 'en', status: 'PENDING', category: 'UTILITY', components: ['excluded'] },
-            { id: '222', name: 'club_offer', language: 'en', status: 'APPROVED', category: 'MARKETING' },
-        ] })
-    }
-    try {
-        const token_ciphertext = await encryptToken('private-token', 'club-a')
-        const result = await listClubTemplateReviews({ ...connection, token_ciphertext })
-        assert(JSON.stringify(result) === JSON.stringify([{ id: '111', name: 'club_reminder', language: 'en', status: 'PENDING' }]))
-    } finally { globalThis.fetch = original }
-})
-
-Deno.test('submits a text-only Utility template to the customer WABA and guards duplicate submissions', async () => {
-    setup()
-    const original = globalThis.fetch
-    const token_ciphertext = await encryptToken('synthetic-token', connection.organisation_id)
-    const customer = { ...connection, token_ciphertext }
-    let submitted = 0
-    globalThis.fetch = async (input, init) => {
-        const url = new URL(String(input))
-        assert(url.pathname === '/v25.0/100/message_templates')
-        assert(new Headers(init?.headers).get('Authorization') === 'Bearer synthetic-token')
-        if (init?.method === 'GET') return Response.json({ data: submitted ? [{ name: 'training_reminder', language: 'en' }] : [] })
-        assert(init?.method === 'POST')
-        const body = JSON.parse(String(init.body))
-        assert(body.category === 'UTILITY' && body.language === 'en')
-        assert(body.components.length === 1 && body.components[0].type === 'BODY')
-        submitted += 1
-        return Response.json({ id: '301', status: 'PENDING' })
-    }
-    try {
-        const draft = { name: 'training_reminder', text: 'Please confirm your attendance for scheduled training.' }
-        assert((await submitClubUtilityTemplate(customer, draft)).status === 'PENDING')
-        await rejects(() => submitClubUtilityTemplate(customer, draft), 'already uses')
-        await rejects(() => submitClubUtilityTemplate({ ...customer, onboarding_mode: 'platform' }, draft), 'customer-owned')
-        await rejects(() => submitClubUtilityTemplate(customer, { ...draft, text: '{{1}}' }), 'without variables')
-        assert(submitted === 1)
     } finally { globalThis.fetch = original }
 })
 

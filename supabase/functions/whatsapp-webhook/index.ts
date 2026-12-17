@@ -5,6 +5,7 @@ import {
     metaEnvironment,
 } from '../_shared/clubWhatsApp.ts'
 
+import { parseMetaTemplateNotice, parseMetaWebhookPayload } from '../_shared/whatsapp/metaTemplates.ts'
 import {
     validMetaSignature,
 } from '../_shared/metaWebhookSignature.ts'
@@ -24,13 +25,23 @@ Deno.serve(async (request) => {
         if (!await validMetaSignature(raw, request.headers.get('x-hub-signature-256'), metaEnvironment('THQ_META_APP_SECRET'))) {
             return new Response('Invalid signature.', { status: 401 })
         }
-        const body = JSON.parse(raw)
+        const body = parseMetaWebhookPayload(raw)
         if (body.object !== 'whatsapp_business_account') return new Response('OK')
         const admin = createClient(metaEnvironment('SUPABASE_URL'), metaEnvironment('SUPABASE_SERVICE_ROLE_KEY'),
             { auth: { persistSession: false, autoRefreshToken: false } })
         for (const entry of body.entry ?? []) {
             for (const change of entry.changes ?? []) {
-                if (change.field !== 'messages') continue
+                if (change.field !== 'messages') {
+                    const notice = await parseMetaTemplateNotice(entry.id, change.field, change.value, entry.time)
+                    if (notice && notice.wabaId !== Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() && notice.wabaId !== '1069738962552805') {
+                        const { error } = await admin.rpc('observe_whatsapp_template_review', {
+                            p_waba: notice.wabaId, p_template: notice.templateId, p_key: notice.key,
+                            p_state: notice.state, p_reason: notice.reason, p_at: notice.at,
+                        })
+                        if (error) return new Response('Please retry.', { status: 503 })
+                    }
+                    continue
+                }
                 const phoneId = change.value?.metadata?.phone_number_id
                 if (typeof phoneId !== 'string') continue
                 const platformPhone = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()

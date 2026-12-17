@@ -150,6 +150,9 @@ jobs:
       - name: Install browser for disposable acceptance
         if: matrix.emergency-policy == 'present'
         run: npx --no-install playwright install --with-deps chromium
+      - name: Verify reusable WhatsApp template screens in Chromium
+        if: matrix.emergency-policy == 'present'
+        run: node --test tests/whatsapp/reusableTemplates.browser.mjs
       - name: Check Auth, browser and real Edge worker in the disposable stack
         if: matrix.emergency-policy == 'present'
         run: |

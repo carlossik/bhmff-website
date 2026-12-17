@@ -16,7 +16,8 @@ import {
 } from '../_shared/communicationsProviders.ts'
 
 // @ts-ignore -- Deno requires explicit .ts paths.
-import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, listClubTemplateReviews, checkClubWhatsAppReadiness, submitClubUtilityTemplate, listWhatsAppTemplates, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
+import { eligibleControlledTemplate, listSendableWorkspaceTemplates, manageWorkspaceTemplates, verifyWorkspaceTemplateAccess, WorkspaceTemplateError, workspaceTemplateActions, type WorkspaceTemplateAction } from '../_shared/workspaceWhatsAppTemplates.ts'
+import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -45,9 +46,11 @@ type CommunicationAction =
     | 'whatsapp_refresh_token'
     | 'whatsapp_disconnect'
     | 'whatsapp_templates'
-    | 'whatsapp_template_reviews'
     | 'whatsapp_customer_readiness'
-    | 'whatsapp_submit_utility_template'
+    | WorkspaceTemplateAction
+    | 'whatsapp_controlled_test_status'
+    | 'whatsapp_controlled_test_send'
+    | 'whatsapp_controlled_test_activate'
 
 type MessageClass = 'service' | 'marketing'
 
@@ -274,7 +277,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        ['whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_template_reviews', 'whatsapp_submit_utility_template', 'whatsapp_customer_readiness'].includes(value)
+        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -856,9 +859,39 @@ async function handleProviderStatus(
     })
 }
 
+async function requireWhatsAppWorkspaceOwner(context: AccessContext) {
+    const [profile, membership] = await Promise.all([
+        context.admin.from('profiles').select('id').eq('id', context.user.id).eq('active', true).maybeSingle(),
+        context.admin.from('organisation_memberships').select('role').eq('organisation_id', context.organisationId)
+            .eq('user_id', context.user.id).eq('active', true).maybeSingle(),
+    ])
+    if (profile.error || membership.error) throw new CommunicationsError(503, 'Unable to verify customer account authority.')
+    if (!profile.data || membership.data?.role !== 'super_admin') {
+        throw new CommunicationsError(403, 'A workspace administrator must authorise the customer’s WhatsApp connection.')
+    }
+}
+
 async function handleWhatsAppAction(context: AccessContext, action: CommunicationAction, body: JsonRecord): Promise<Response> {
     // The sender belongs to the organisation; onboarding does not require a competition.
     const connection = await loadWhatsAppConnection(context.admin, context.organisationId)
+    if (workspaceTemplateActions.includes(action as WorkspaceTemplateAction)) {
+        try {
+            return jsonResponse(await manageWorkspaceTemplates(context.admin, context.organisationId, context.user.id,
+                connection, action as WorkspaceTemplateAction, body))
+        } catch (error) {
+            if (error instanceof WorkspaceTemplateError) return jsonResponse({ error: error.message }, error.status)
+            return jsonResponse({ error: 'WhatsApp template management is temporarily unavailable. Synchronise before retrying a submission.' }, 503)
+        }
+    }
+    if (action === 'whatsapp_controlled_test_status' || action === 'whatsapp_controlled_test_send' || action === 'whatsapp_controlled_test_activate') {
+        try { return await handleControlledWhatsAppTest(context, connection, action, body) }
+        catch (error) {
+            if (error instanceof WorkspaceTemplateError || error instanceof CommunicationsError) {
+                return jsonResponse({ error: error.message }, error.status)
+            }
+            return jsonResponse({ error: 'Controlled test status is unavailable. Check history before retrying.' }, 503)
+        }
+    }
     if (action === 'whatsapp_status') return jsonResponse({
         setupAvailable: metaConfigured(), connected: Boolean(connection), ready: connectionReady(connection),
         canManage: context.canSendGeneral, canRefreshToken: context.isPlatformAdmin,
@@ -867,27 +900,12 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
     })
     if (action === 'whatsapp_templates') {
         if (!connectionReady(connection)) throw new CommunicationsError(400, 'Connect or reconnect the organisation WhatsApp account before selecting templates.')
-        return jsonResponse({ templates: await listWhatsAppTemplates(connection!) })
+        return jsonResponse({ templates: await listSendableWorkspaceTemplates(context.admin, connection!) })
     }
     if (!context.canSendGeneral) throw new CommunicationsError(403, 'Organisation administrator access is required to manage the WhatsApp connection.')
     if (action === 'whatsapp_customer_readiness') {
         if (!connection) throw new CommunicationsError(409, 'Connect a customer-owned WhatsApp account first.')
         return jsonResponse(await checkClubWhatsAppReadiness(connection))
-    }
-    if (action === 'whatsapp_submit_utility_template') {
-        if (!connection || !connectionReady(connection) || connection.onboarding_mode !== 'business_app') {
-            throw new CommunicationsError(409, 'Connect the organisation’s customer-owned WhatsApp account before submitting templates.')
-        }
-        const template = await submitClubUtilityTemplate(connection, {
-            name: requiredString(body, 'name').trim(), text: requiredString(body, 'text').trim(),
-        })
-        return jsonResponse({ template }, 201)
-    }
-    if (action === 'whatsapp_template_reviews') {
-        if (!connection || !connectionReady(connection) || connection.onboarding_mode !== 'business_app') {
-            throw new CommunicationsError(409, 'Connect the organisation’s WhatsApp Business app account to view template reviews.')
-        }
-        return jsonResponse({ templates: await listClubTemplateReviews(connection) })
     }
     if (action === 'whatsapp_refresh_token') {
         // Only verified platform admins may inject a developer/system-user token.
@@ -903,6 +921,7 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         return jsonResponse({ updated: true })
     }
     if (action === 'whatsapp_disconnect') {
+        if (!context.isPlatformAdmin || connection?.onboarding_mode === 'business_app') await requireWhatsAppWorkspaceOwner(context)
         // Leave WABA subscriptions intact: other club numbers may share the same account.
         const { error } = await context.admin.from('organisation_whatsapp_connections').delete().eq('organisation_id', context.organisationId)
         if (error) throw new CommunicationsError(500, 'Unable to disconnect WhatsApp.')
@@ -911,6 +930,7 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
     }
     if (!metaConfigured()) throw new CommunicationsError(400, 'The platform WhatsApp connection setup is not yet configured.')
     if (action === 'whatsapp_begin') {
+        await requireWhatsAppWorkspaceOwner(context)
         const mode = requiredString(body, 'onboardingMode')
         if (mode !== 'business_app' && mode !== 'platform') throw new CommunicationsError(400, 'Select a valid WhatsApp account type.')
         const { error: cleanupError } = await context.admin.from('whatsapp_onboarding_sessions').delete()
@@ -924,9 +944,11 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
             configId: mode === 'business_app' ? Deno.env.get('THQ_META_COEXISTENCE_CONFIG_ID')?.trim() || metaEnvironment('THQ_META_SIGNUP_CONFIG_ID') : metaEnvironment('THQ_META_SIGNUP_CONFIG_ID'),
             graphVersion: metaVersion() })
     }
+    await requireWhatsAppWorkspaceOwner(context)
+    if (body.ownershipConfirmed !== true) throw new CommunicationsError(400, 'Confirm authority to connect this business number.')
     await connectWhatsApp(context.admin, context.organisationId, context.user.id, {
         code: requiredString(body, 'code'), wabaId: requiredString(body, 'wabaId'),
-        phoneNumberId: requiredString(body, 'phoneNumberId'), sessionId: requiredString(body, 'sessionId'),
+        phoneNumberId: stringValue(body, 'phoneNumberId') || undefined, sessionId: requiredString(body, 'sessionId'),
     })
     return jsonResponse({ connected: true })
 }
@@ -1511,9 +1533,86 @@ async function updateDelivery(
     }
 }
 
+async function handleControlledWhatsAppTest(context: AccessContext, connection: WhatsAppConnection | null,
+    action: 'whatsapp_controlled_test_status' | 'whatsapp_controlled_test_send' | 'whatsapp_controlled_test_activate', body: JsonRecord) {
+    const allowed = Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()
+    const recipient = Deno.env.get('THQ_WHATSAPP_TEST_RECIPIENT_E164')?.trim() ?? ''
+    if (allowed !== context.organisationId || context.organisationType !== 'club' || context.competitionId ||
+        !/^\+[1-9]\d{7,14}$/.test(recipient)) {
+        if (action === 'whatsapp_controlled_test_status') return jsonResponse({ configured: false })
+        throw new CommunicationsError(403, 'This workspace has no authorised synthetic WhatsApp recipient.')
+    }
+    const customer = await verifyWorkspaceTemplateAccess(context.admin, context.organisationId, context.user.id, connection)
+    const status = { configured: true, recipientEnding: recipient.slice(-4),
+        activated: Boolean(customer.customer_activated_at) }
+    const runs = () => context.admin.from('whatsapp_controlled_tests')
+    if (action !== 'whatsapp_controlled_test_send') {
+        const { data: latest, error } = await runs().select('message_id,outcome,created_at')
+            .eq('organisation_id', context.organisationId).eq('phone_number_id', customer.phone_number_id).order('created_at', { ascending: false }).limit(1).maybeSingle()
+        if (error) throw new CommunicationsError(503, 'Unable to read controlled test history.')
+        if (!latest && action === 'whatsapp_controlled_test_status') return jsonResponse(status)
+        if (!latest) throw new CommunicationsError(409, 'Complete the controlled test before activating delivery.')
+        const [delivery, reply] = await Promise.all([
+            latest.message_id ? context.admin.from('communication_deliveries').select('status')
+                .eq('organisation_id', context.organisationId).eq('message_id', latest.message_id).limit(1).maybeSingle()
+                : Promise.resolve({ data: null, error: null }),
+            context.admin.rpc('has_whatsapp_controlled_reply', { p_org: context.organisationId,
+                p_number: customer.phone_number_id, p_recipient: recipient, p_after: latest.created_at }),
+        ])
+        if (delivery.error || reply.error) throw new CommunicationsError(503, 'Unable to read delivery and reply evidence.')
+        const delivered = ['delivered', 'read'].includes(delivery.data?.status ?? '')
+        const canActivate = delivered && Boolean(reply.data) && !status.activated
+        if (action === 'whatsapp_controlled_test_activate') {
+            if (!canActivate || body.confirmed !== true) throw new CommunicationsError(409, 'Confirm activation after delivery and an inbound test message.')
+            const { data, error: activationError } = await context.admin.from('organisation_whatsapp_connections').update({
+                customer_activated_at: new Date().toISOString(), customer_activated_by: context.user.id,
+            }).eq('organisation_id', context.organisationId).eq('waba_id', customer.waba_id).eq('phone_number_id', customer.phone_number_id)
+                .is('customer_activated_at', null).select('organisation_id').maybeSingle()
+            if (activationError || !data) throw new CommunicationsError(409, 'The connection changed. Refresh readiness before activating.')
+            return jsonResponse({ ...status, activated: true, canActivate: false,
+                outcome: latest.outcome, delivery: delivery.data?.status, reply: true })
+        }
+        return jsonResponse({ ...status, canActivate, outcome: latest.outcome, delivery: delivery.data?.status ?? null, reply: Boolean(reply.data) })
+    }
+    if (body.confirmed !== true) throw new CommunicationsError(400, 'Confirm the authorised synthetic recipient.')
+    if (channelDryRunEnabled('whatsapp')) throw new CommunicationsError(409, 'WhatsApp live delivery is paused.')
+    const template = await eligibleControlledTemplate(context.admin, customer, body.id)
+    const proof = await checkClubWhatsAppReadiness(customer)
+    if (proof.assignment !== 'found' || !proof.tasks.includes('MESSAGING') ||
+        proof.accountHealth !== 'AVAILABLE' || proof.senderHealth !== 'AVAILABLE') {
+        throw new CommunicationsError(409, 'Resolve Meta’s account and sender readiness checks first.')
+    }
+    const attempt = { template_id: template.id, revision: template.revision,
+        organisation_id: context.organisationId, actor_id: context.user.id, phone_number_id: customer.phone_number_id }
+    const claim = await runs().insert(attempt)
+    if (claim.error?.code === '23505') throw new CommunicationsError(409, 'This revision already has a controlled test. Check delivery status.')
+    if (claim.error) throw new CommunicationsError(503, 'Unable to reserve the controlled test.')
+    const updateAttempt = (values: Record<string, unknown>) => runs().update(values)
+        .eq('organisation_id', context.organisationId).eq('template_id', template.id).eq('revision', template.revision)
+    try {
+        const response = await handleSend(context, {
+            channels: ['whatsapp'], routingMode: 'explicit', messageClass: 'service', sourceType: 'whatsapp_controlled_test',
+            body: 'Controlled WhatsApp acceptance test', whatsappConsentConfirmed: true,
+            recipients: [{ recipientName: 'Authorised synthetic recipient', phone: recipient, whatsappPhone: recipient }],
+            whatsappTemplate: {
+                name: template.draft.name, language: template.draft.locale,
+                parameters: Object.fromEntries(template.draft.examples.map((example, index) => [`body:${index + 1}`, example.sample])),
+            },
+        }, true)
+        const result = await response.json()
+        const saved = await updateAttempt({ outcome: 'recorded', message_id: result.messageId })
+        if (saved.error) throw new CommunicationsError(503, 'Delivery was requested. Check communications history before retrying.')
+        return jsonResponse({ ...status, outcome: 'recorded', delivery: result.status, reply: false })
+    } catch (error) {
+        await updateAttempt({ outcome: 'unconfirmed' })
+        throw error
+    }
+}
+
 async function handleSend(
     context: AccessContext,
     body: JsonRecord,
+    controlledWhatsAppTest = false,
 ): Promise<Response> {
     const templateCode = stringValue(
         body,
@@ -1614,13 +1713,16 @@ async function handleSend(
     if (wantsClubWhatsApp) {
         if (explicitChannels.length !== 1) throw new CommunicationsError(400, 'Send the reviewed WhatsApp template separately from other delivery channels.')
         if (!connectionReady(whatsappConnection)) throw new CommunicationsError(400, 'Connect or reconnect the organisation WhatsApp account before sending.')
+        if (whatsappConnection?.requires_customer_activation && !whatsappConnection.customer_activated_at && !controlledWhatsAppTest) {
+            throw new CommunicationsError(409, 'Complete controlled acceptance and approve WhatsApp activation before sending.')
+        }
         if (body.whatsappConsentConfirmed !== true) throw new CommunicationsError(400, 'Confirm that recipients have agreed to receive these WhatsApp service messages.')
         if (!isRecord(body.whatsappTemplate) || !isRecord(body.whatsappTemplate.parameters)) throw new CommunicationsError(400, 'Select an approved WhatsApp service template.')
         whatsappSelection = {
             name: requiredString(body.whatsappTemplate, 'name'), language: requiredString(body.whatsappTemplate, 'language'),
             parameters: body.whatsappTemplate.parameters as Record<string, string>,
         }
-        const approved = await listWhatsAppTemplates(whatsappConnection!)
+        const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
         whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
         if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
         if (context.competitionId) {

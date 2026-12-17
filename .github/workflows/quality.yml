@@ -49,6 +49,12 @@ jobs:
         run: |
           deno check --no-lock --node-modules-dir=none supabase/functions/platform-resend-inbound/index.ts supabase/functions/platform-customer-communications/index.ts
           deno test --no-lock --node-modules-dir=none --allow-env=PLATFORM_CUSTOMER_RESEND_INBOUND_ENABLED,PLATFORM_CUSTOMER_RESEND_INBOUND_ALLOWED_SENDERS,PLATFORM_CUSTOMER_RESEND_INBOUND_SUBJECT_TOKEN,PLATFORM_CUSTOMER_RESEND_INBOUND_WEBHOOK_SECRET,PLATFORM_CUSTOMER_RESEND_INBOUND_API_KEY,PLATFORM_CUSTOMER_RESEND_INBOUND_ADDRESS supabase/functions/platform-resend-inbound/handler_test.ts
+      - name: Customer-owned WhatsApp provider contracts
+        run: |
+          deno check --no-lock --node-modules-dir=none supabase/functions/communications/index.ts supabase/functions/whatsapp-webhook/index.ts
+          deno test --no-lock --node-modules-dir=none --allow-env tests/whatsapp/clubWhatsApp.test.ts tests/whatsapp/reusableTemplateCore.test.ts
+      - name: WhatsApp template database and workspace isolation
+        run: node --test tests/whatsapp/workspaceTemplateDatabase.test.mjs
       - name: Customer communications attachment and database tests
         run: node --test tests/quality/platform-customer-communications.test.mjs
       - name: Isolated database tests
