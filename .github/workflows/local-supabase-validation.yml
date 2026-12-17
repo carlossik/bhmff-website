@@ -87,6 +87,22 @@ jobs:
         run: |
           sed -i 's|^site_url = .*|site_url = "https://portal.example.invalid"|' supabase/config.toml
           grep -Fx 'site_url = "https://portal.example.invalid"' supabase/config.toml
+      - name: Reproduce production helper defaults in disposable database
+        run: |
+          test ! -e supabase/migrations/20261216001099_ci_communications_helper_defaults.sql
+          test ! -e supabase/migrations/20261216001199_ci_restore_communications_helper_defaults.sql
+          cat > supabase/migrations/20261216001099_ci_communications_helper_defaults.sql <<'SQL'
+          alter default privileges for role postgres in schema public grant execute on functions to anon, authenticated, service_role;
+          SQL
+          cat > supabase/migrations/20261216001199_ci_restore_communications_helper_defaults.sql <<'SQL'
+          alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated, service_role;
+          do $$ begin
+              if not has_function_privilege('anon', 'public.has_customer_communications_membership(uuid,boolean)', 'EXECUTE')
+                 or not has_function_privilege('service_role', 'public.has_customer_communications_membership(uuid,boolean)', 'EXECUTE') then
+                  raise exception 'Production-style direct function grants were not reproduced';
+              end if;
+          end $$;
+          SQL
       - name: Start local Supabase (Docker)
         run: npx --no-install supabase start
       - name: Apply migrations to local database only
