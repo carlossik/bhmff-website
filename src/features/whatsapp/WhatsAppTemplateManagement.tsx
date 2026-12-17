@@ -13,7 +13,7 @@ type Props = {
     accountLabel: string
     onApprovedChange?: (approved: number) => void
 }
-const label = (value: string) => value.toLowerCase().replaceAll('_', ' ')
+const label = (value: string) => value.toLowerCase().replace(/_/g, ' ')
 const within = (value: string, search: string) => value.toLowerCase().includes(search.toLowerCase().trim())
 
 export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onApprovedChange }: Props) {
