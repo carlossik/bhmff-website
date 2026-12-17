@@ -6,6 +6,7 @@ import {
 
 import {
     Building2,
+    MessageSquareText,
     Pencil,
     Plus,
     RefreshCw,
@@ -14,6 +15,8 @@ import {
 } from 'lucide-react'
 
 import { ConfirmDialog } from '../../common/ConfirmDialog/ConfirmDialog'
+import { Modal } from '../../common/Modal'
+import { WhatsAppConnectionPanel } from '../Communications/WhatsAppConnectionPanel'
 import { OrganisationForm } from './OrganisationForm'
 
 import type {
@@ -89,6 +92,9 @@ const OrganisationManager = () => {
 
     const [search, setSearch] =
         useState('')
+
+    const [templateOrganisation, setTemplateOrganisation] =
+        useState<Organisation | null>(null)
 
     const [showForm, setShowForm] =
         useState(false)
@@ -651,6 +657,15 @@ const OrganisationManager = () => {
 
                                             <td className="px-5 py-4">
                                                 <div className="flex justify-end gap-2">
+                                                    {organisation.status === 'active' && <button
+                                                        type="button"
+                                                        aria-label={`WhatsApp templates for ${organisation.name}`}
+                                                        title="WhatsApp templates"
+                                                        onClick={() => setTemplateOrganisation(organisation)}
+                                                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[color:var(--organisation-border)] bg-[color:var(--organisation-accent)]/10 text-[var(--organisation-accent)] transition hover:bg-[var(--organisation-accent)]/15"
+                                                    >
+                                                        <MessageSquareText className="h-4 w-4" />
+                                                    </button>}
                                                     <button
                                                         type="button"
                                                         aria-label={`Edit ${organisation.name}`}
@@ -687,6 +702,17 @@ const OrganisationManager = () => {
                     </table>
                 </div>
             </section>
+
+            {templateOrganisation && <Modal
+                title={`WhatsApp templates · ${templateOrganisation.name}`}
+                onClose={() => setTemplateOrganisation(null)}
+            >
+                <WhatsAppConnectionPanel
+                    key={templateOrganisation.id}
+                    organisationId={templateOrganisation.id}
+                    templateOrganisationName={templateOrganisation.name}
+                />
+            </Modal>}
 
             <ConfirmDialog
                 open={
