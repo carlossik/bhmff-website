@@ -68,9 +68,11 @@ import { UserManagement } from './admin/Users/UserManagement'
 import OrganisationManager from './admin/Organisations/OrganisationManager'
 import { ClubProfileWebsiteManager } from './admin/ClubProfile/ClubProfileWebsiteManager'
 import { AdminHeader } from './admin/AdminHeader'
+import { AdminNotificationBell, useAdminNotifications, type AdminNotification } from './admin/AdminNotifications'
 import { CompetitionTeamsManager } from './admin/CompetitionTeams/CompetitionTeamsManager'
 import { CompetitionRulesManager } from './admin/CompetitionRules/CompetitionRulesManager'
 import { CompetitionRulesGate } from './admin/CompetitionRules/CompetitionRulesGate'
+import { SupportCentre } from './admin/PlatformOperations/SupportCentre'
 import { CustomerCommunications } from './admin/PlatformOperations/CustomerCommunications'
 import { PlatformOperationsDashboard } from './admin/PlatformOperations/PlatformOperationsDashboard'
 import { ClubFinanceDashboard } from './admin/ClubFinance/ClubFinanceDashboard'
@@ -149,6 +151,7 @@ const navigationSections: readonly NavigationSection[] = [
                 module: 'Customer Communications',
                 icon: Mail,
             },
+            { module: 'Customer Support Centre', icon: MessagesSquare },
         ],
     },
     {
@@ -674,7 +677,7 @@ function OperationalAdminPortal({
     const {
         currentOrganisation,
         currentMembership,
-        currentRole,
+        currentRole, organisationAccess, switchOrganisation,
     } = useOrganisation()
 
     const {
@@ -784,18 +787,26 @@ function OperationalAdminPortal({
     const subscriptionPlan =
         effectiveProfile.currentOrganisation.subscription_plan
 
+    const [platformWorkspace, setPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
+    const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
+    const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
+    const customerSupportAccess = Boolean(workspaceMembership?.active && workspaceMembership.role === 'super_admin' && currentOrganisation?.status === 'active')
     const canUseModule = useCallback(
-        (module: AdminModule) =>
-            canAccessModule(
-                activeRole,
+        (module: AdminModule) => {
+            if (module === 'Customer Support Centre') return platformWorkspaceActive || customerSupportAccess
+            if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
+            if (module === 'Platform Operations' || module === 'Customer Communications') return false
+            if (!workspaceMembership) return module === 'Dashboard'
+            return canAccessModule(
+                workspaceMembership.role,
                 module,
-                effectiveProfile.isPlatformAdmin,
+                false,
                 organisationType,
                 subscriptionPlan,
-            ),
+            )
+        },
         [
-            activeRole,
-            effectiveProfile.isPlatformAdmin,
+            workspaceMembership, platformWorkspaceActive, customerSupportAccess,
             organisationType,
             subscriptionPlan,
         ],
@@ -845,8 +856,8 @@ function OperationalAdminPortal({
         () =>
             adminTabs.filter((tab) => {
                 if (
-                    subscriptionAccessLocked &&
-                    tab !== 'Dashboard'
+                    subscriptionAccessLocked && !platformWorkspaceActive &&
+                    tab !== 'Dashboard' && tab !== 'Customer Support Centre'
                 ) {
                     return false
                 }
@@ -857,9 +868,17 @@ function OperationalAdminPortal({
             }),
         [
             canUseModule,
-            subscriptionAccessLocked,
+            subscriptionAccessLocked, platformWorkspaceActive,
         ]
     )
+
+    const platformNotificationAccess = platformWorkspaceActive
+    const clubNotificationId = !platformWorkspaceActive && isClub && (visibleTabs.includes('Communications') || customerSupportAccess) &&
+        ['super_admin', 'competition_manager'].includes(workspaceMembership?.role ?? '')
+        ? effectiveProfile.currentOrganisation.id : null
+    const notificationAccess = platformNotificationAccess || Boolean(clubNotificationId)
+    const notifications = useAdminNotifications(effectiveProfile.id, notificationAccess, clubNotificationId, platformNotificationAccess)
+    const [notificationTarget, setNotificationTarget] = useState<AdminNotification | null>(null)
 
     const visibleNavigationSections =
         useMemo(
@@ -868,8 +887,8 @@ function OperationalAdminPortal({
                     .map((section) => ({
                         ...section,
                         title:
-                            isClub && section.id === 'competition'
-                                ? 'Club Setup'
+                            platformWorkspaceActive && section.id === 'competition' ? 'Organisation Management'
+                                : isClub && section.id === 'competition' ? 'Club Setup'
                                 : section.title,
                         icon:
                             isClub && section.id === 'competition'
@@ -912,6 +931,7 @@ function OperationalAdminPortal({
                     ),
             [
                 isClub,
+                platformWorkspaceActive,
                 visibleTabs,
             ]
         )
@@ -2027,6 +2047,7 @@ function OperationalAdminPortal({
 
         switch (activeTab) {
             case 'Dashboard':
+                if (platformWorkspaceActive) return <PlatformOperationsDashboard />
                 return (
                     <div>
                         {isClub && !subscriptionAccessLocked && canUseModule('Calendar') && <NextSessionCard onOpen={() => setActiveTab('Calendar')} />}
@@ -2486,8 +2507,13 @@ function OperationalAdminPortal({
                     <EnquiriesManager />
                 )
 
+            case 'Customer Support Centre':
+                return <SupportCentre key={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
+                    organisationId={platformWorkspaceActive ? null : currentOrganisation?.id ?? null}
+                    notificationRevision={notifications.revision}
+                    targetId={notificationTarget?.kind === 'support.case.updated' ? notificationTarget.target_id : null} />
             case 'Customer Communications':
-                return <CustomerCommunications />
+                return <CustomerCommunications notificationTarget={notificationTarget} notificationRevision={notifications.revision} />
             case 'Platform Operations':
                 return (
                     <><BexleyPilotManager /><PlatformOperationsDashboard /></>
@@ -2529,14 +2555,33 @@ function OperationalAdminPortal({
             className="min-h-screen bg-[var(--thq-admin-background)] px-4 py-8 font-sans text-[var(--thq-admin-text)] sm:px-6 lg:px-8"
         >
             <div className="mx-auto w-full max-w-[1600px]">
-                <AdminHeader
-                    profile={
-                        effectiveProfile
-                    }
-                    onLogout={onLogout}
-                />
+                <AdminHeader profile={effectiveProfile} onLogout={onLogout}
+                    compact={platformWorkspaceActive || activeTab === 'Customer Support Centre'}
+                    notifications={notificationAccess && <AdminNotificationBell feed={notifications} userId={effectiveProfile.id} open={row => {
+                        if (row.kind === 'support.case.updated' && (row.scope === 'platform' ? platformWorkspaceActive : row.organisation_id === clubNotificationId)) {
+                            setNotificationTarget({ ...row })
+                            setActiveTab('Customer Support Centre')
+                        } else if (row.kind === 'communications.email.received' || row.kind === 'communications.whatsapp.received') {
+                            setNotificationTarget({ ...row })
+                            setActiveTab('Customer Communications')
+                        } else if (row.kind === 'communications.club.whatsapp.received' && row.organisation_id === clubNotificationId) {
+                            setActiveTab('Communications')
+                        }
+                    }} />} />
+                {effectiveProfile.isPlatformAdmin && <label className="my-3 flex items-center gap-3">Active workspace
+                    <select className="rounded border border-lime-900 bg-[#152016] p-2" value={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
+                        onChange={event => {
+                            const target = event.target.value
+                            sessionStorage.setItem('thq-admin-workspace', target === 'platform' ? 'platform' : 'organisation')
+                            setNotificationTarget(null); setActiveTab('Dashboard'); setPlatformWorkspace(target === 'platform')
+                            if (target !== 'platform') switchOrganisation(target)
+                        }}>
+                        <option value="platform">TournamentHQ Platform</option>
+                        {organisationAccess.map(access => <option key={access.organisation.id} value={access.organisation.id}>{access.organisation.name}</option>)}
+                    </select>
+                </label>}
 
-                <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+                {!platformWorkspaceActive && activeTab !== 'Customer Support Centre' && <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
                     <div className="min-w-0">
                         <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--thq-admin-accent)]">
                             Public Website
@@ -2574,7 +2619,7 @@ function OperationalAdminPortal({
                         <ExternalLink className="h-4 w-4" />
                         View Public Site
                     </a>
-                </div>
+                </div>}
 
                 <p className="mt-4 max-w-3xl text-sm leading-6 text-[var(--thq-admin-muted)] sm:text-base">
                     Your portal access is limited
@@ -2592,7 +2637,7 @@ function OperationalAdminPortal({
                             />
 
                             <strong className="mt-3 block text-lg leading-6 text-white">
-                                {isClub
+                                {platformWorkspaceActive ? 'Platform Administration' : isClub
                                     ? 'Club Administration'
                                     : 'Competition Administration'}
                             </strong>
@@ -2730,6 +2775,12 @@ function OperationalAdminPortal({
                                                                                 : item.module}
                                                                     </span>
 
+                                                                    {item.module === 'Customer Communications' && notifications.platformUnread > 0 &&
+                                                                        <span className="rounded-full bg-lime-300 px-2 text-xs font-bold text-black"
+                                                                            aria-label={notifications.platformUnread + ' unread notifications'}>{notifications.platformUnread}</span>}
+                                                                    {item.module === 'Communications' && isClub && notifications.clubUnread > 0 &&
+                                                                        <span className="rounded-full bg-lime-300 px-2 text-xs font-bold text-black"
+                                                                            aria-label={notifications.clubUnread + ' unread club notifications'}>{notifications.clubUnread}</span>}
                                                                     {item.module ===
                                                                         'Enquiries' &&
                                                                         enquiryCount >
@@ -2759,8 +2810,8 @@ function OperationalAdminPortal({
                         </nav>
                     </aside>
 
-                    <main className={activeTab === 'Customer Communications' ? 'order-first min-w-0 lg:order-none' : 'min-w-0'}>
-                        {activeTab === 'Customer Communications' ? renderActiveModule() : (
+                    <main className={['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? 'order-first min-w-0 lg:order-none' : 'min-w-0'}>
+                        {['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? renderActiveModule() : (
                             <CompetitionRulesGate profile={effectiveProfile}>
                                 {renderActiveModule()}
                             </CompetitionRulesGate>
