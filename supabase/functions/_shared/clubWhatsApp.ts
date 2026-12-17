@@ -235,7 +235,7 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
 }
 
 export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection) {
-    if (!connectionReady(connection)) {
+    if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
         throw new Error('Connect the customer-owned WhatsApp Business account first.')
     }
     const token = await decryptToken(connection)

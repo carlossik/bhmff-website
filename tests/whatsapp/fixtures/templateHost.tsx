@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { WhatsAppConnectionReadiness, type ControlledTestStatus } from '../../../src/features/whatsapp/WhatsAppConnectionReadiness'
 import { WhatsAppTemplateManagement } from '../../../src/features/whatsapp/WhatsAppTemplateManagement'
 import { emptyTemplateDraft, type TemplateBlueprint, type TemplateManagementService, type TemplateRecord } from '../../../supabase/functions/_shared/whatsapp/templates'
 
@@ -40,4 +41,25 @@ function simulatedHost(hostId: string): TemplateManagementService {
 const app = document.getElementById('root')
 if (!app) throw new Error('Missing fixture host')
 const host = new URLSearchParams(window.location.search).get('host') === 'second' ? 'Second host' : 'First host'
-createRoot(app).render(<WhatsAppTemplateManagement service={simulatedHost(host)} catalog={[booking]} accountLabel={host} />)
+if (new URLSearchParams(window.location.search).has('readiness')) {
+    let result: ControlledTestStatus = { configured: true, recipientEnding: '0456' }
+    const approved: TemplateRecord = { id: 'approved-fixture', revision: 1, draft: booking.draft, localState: 'submitted',
+        providerId: '12', providerState: 'APPROVED', providerCategory: 'UTILITY', quality: 'GREEN', reason: null,
+        needsSync: false, syncedAt: new Date().toISOString() }
+    const service = { ...simulatedHost(host), async list() { return [approved] } }
+    createRoot(app).render(<WhatsAppConnectionReadiness accountLabel={host} connected ready service={service}
+        getStatus={async () => {
+            if (result.outcome === 'recorded') result = { ...result, delivery: 'delivered', reply: true, canActivate: !result.activated }
+            return result
+        }}
+        send={async id => {
+            if (id !== approved.id || result.outcome) throw new Error('Duplicate or incorrect test attempt.')
+            result = { ...result, outcome: 'recorded' }
+            return result
+        }}
+        activate={async () => {
+            if (!result.canActivate) throw new Error('Await delivery and reply.')
+            result = { ...result, activated: true, canActivate: false }
+            return result
+        }} />)
+} else createRoot(app).render(<WhatsAppTemplateManagement service={simulatedHost(host)} catalog={[booking]} accountLabel={host} />)
