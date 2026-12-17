@@ -119,6 +119,7 @@ export type AdminModule =
     | 'Communications'
     | 'Platform Operations'
     | 'Customer Communications'
+    | 'Customer Support Centre'
 
 const organisationOwnerModules: readonly AdminModule[] = [
     'Dashboard',

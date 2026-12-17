@@ -72,23 +72,58 @@ export async function decryptToken(connection: WhatsAppConnection): Promise<stri
     return new TextDecoder().decode(decrypted)
 }
 
+export type MetaFailure = {
+    kind: 'http_rejection' | 'timeout' | 'transport_error' | 'invalid_response'
+    http_status?: number; code?: number; subcode?: number; trace_id?: string
+}
+
+export class MetaSubmissionUnconfirmed extends Error {
+    readonly diagnostics: MetaFailure
+    constructor(kind: Exclude<MetaFailure['kind'], 'http_rejection'>, status?: number) {
+        super('Meta submission is unconfirmed. Check message history before retrying.')
+        this.diagnostics = { kind, http_status: status }
+    }
+}
+
+export class MetaRequestError extends Error {
+    readonly providerHttpStatus: number
+    readonly diagnostics: MetaFailure
+
+    constructor(status: number, error: { code?: unknown; error_subcode?: unknown; fbtrace_id?: unknown } = {}) {
+        const validCode = (value: unknown): value is number =>
+            typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 2147483647
+        const code = validCode(error.code) ? error.code : undefined
+        const subcode = validCode(error.error_subcode) ? error.error_subcode : undefined
+        const trace = typeof error.fbtrace_id === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(error.fbtrace_id)
+            ? error.fbtrace_id : undefined
+        super(`Meta rejected the request (code ${code ?? status}). Check the account permissions, registration and template status.`)
+        this.providerHttpStatus = status
+        this.diagnostics = { kind: 'http_rejection', http_status: status, code, subcode, trace_id: trace }
+    }
+}
+
 export async function metaRequest(path: string, token: string, method = 'GET', body?: unknown): Promise<any> {
     const version = metaVersion()
     let response: Response
     let data: any
+    const signal = AbortSignal.timeout(20000)
     try {
         response = await fetch(`https://graph.facebook.com/${version}/${path}`, {
             method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000), redirect: 'error',
+            body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'error',
         })
+    } catch (error) {
+        // Native transport errors can include URLs carrying debug-token credentials.
+        throw new MetaSubmissionUnconfirmed(signal.aborted || (error instanceof Error && error.name === 'TimeoutError') ? 'timeout' : 'transport_error')
+    }
+    try {
         data = await response.json()
     } catch {
-        // Native transport errors can include URLs carrying debug-token credentials.
-        throw new Error('Meta could not be reached or returned an invalid response. Check connection status and message history before retrying.')
+        if (!response.ok) throw new MetaRequestError(response.status)
+        throw new MetaSubmissionUnconfirmed(signal.aborted ? 'timeout' : 'invalid_response', response.status)
     }
-    if (!response.ok || data.error) {
-        // Provider messages can contain sensitive request data. Expose only the error code.
-        throw Object.assign(new Error(`Meta rejected the request (code ${data.error?.code ?? response.status}). Check the account permissions, registration and template status.`), { providerHttpStatus: response.status })
+    if (!response.ok || data?.error) {
+        throw new MetaRequestError(response.status, data?.error ?? {})
     }
     return data
 }
@@ -114,11 +149,19 @@ export function connectionReady(connection: WhatsAppConnection | null): boolean 
         new Date(connection.token_expires_at).getTime() > Date.now()))
 }
 
+function assertTenantWhatsAppSender(phoneNumberId: string) {
+    if (phoneNumberId === '1338033572733418' ||
+        phoneNumberId === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+        throw new Error('This WhatsApp number is reserved for TournamentHQ Platform Administration.')
+    }
+}
+
 export async function connectWhatsApp(admin: SupabaseClient, organisationId: string, userId: string,
     input: { code: string; wabaId: string; phoneNumberId: string; sessionId: string }): Promise<void> {
     if (!/^\d+$/.test(input.wabaId) || !/^\d+$/.test(input.phoneNumberId) || input.code.length > 4096) {
         throw new Error('Invalid WhatsApp connection response.')
     }
+    assertTenantWhatsAppSender(input.phoneNumberId)
     const { data: session, error: sessionError } = await admin.from('whatsapp_onboarding_sessions')
         .delete().eq('id', input.sessionId).eq('organisation_id', organisationId).eq('user_id', userId)
         .gt('expires_at', new Date().toISOString()).select('onboarding_mode').maybeSingle()
@@ -141,6 +184,7 @@ export async function connectWhatsApp(admin: SupabaseClient, organisationId: str
 export async function provisionWhatsAppConnection(admin: SupabaseClient, organisationId: string, userId: string,
     input: { token: string; wabaId: string; phoneNumberId: string; onboardingMode: 'business_app' | 'platform' }): Promise<void> {
     if (!/^\d+$/.test(input.wabaId) || !/^\d+$/.test(input.phoneNumberId) || !input.token.trim()) throw new Error('Invalid WhatsApp sender configuration.')
+    assertTenantWhatsAppSender(input.phoneNumberId)
     const appId = metaEnvironment('THQ_META_APP_ID')
     const appSecret = metaEnvironment('THQ_META_APP_SECRET')
     const token = input.token
@@ -333,7 +377,7 @@ export async function sendClubWhatsApp(connection: WhatsAppConnection, phone: st
 
 export async function sendMetaWhatsApp(phoneId: string, token: string, payload: unknown) {
     const result = await metaRequest(`${phoneId}/messages`, token, 'POST', payload)
-    const messageId = result.messages?.[0]?.id
-    if (typeof messageId !== 'string') throw new Error('Meta did not return a message receipt.')
+    const messageId = result?.messages?.[0]?.id
+    if (typeof messageId !== 'string' || !messageId.trim()) throw new MetaSubmissionUnconfirmed('invalid_response')
     return { provider: 'meta' as const, status: 'accepted' as const, providerMessageId: messageId, providerRequestId: null }
 }

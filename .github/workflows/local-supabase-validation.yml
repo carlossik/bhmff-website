@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [staging]
   push:
-    branches: [staging]
+    branches: [staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre]
 permissions:
   contents: read
 jobs:
@@ -87,10 +87,38 @@ jobs:
         run: |
           sed -i 's|^site_url = .*|site_url = "https://portal.example.invalid"|' supabase/config.toml
           grep -Fx 'site_url = "https://portal.example.invalid"' supabase/config.toml
+      - name: Reproduce production helper defaults in disposable database
+        run: |
+          test ! -e supabase/migrations/20261216001099_ci_communications_helper_defaults.sql
+          test ! -e supabase/migrations/20261216001199_ci_restore_communications_helper_defaults.sql
+          cat > supabase/migrations/20261216001099_ci_communications_helper_defaults.sql <<'SQL'
+          alter default privileges for role postgres in schema public grant execute on functions to anon, authenticated, service_role;
+          SQL
+          cat > supabase/migrations/20261216001199_ci_restore_communications_helper_defaults.sql <<'SQL'
+          alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated, service_role;
+          do $$ begin
+              if not has_function_privilege('anon', 'public.has_customer_communications_membership(uuid,boolean)', 'EXECUTE')
+                 or not has_function_privilege('service_role', 'public.has_customer_communications_membership(uuid,boolean)', 'EXECUTE') then
+                  raise exception 'Production-style direct function grants were not reproduced';
+              end if;
+          end $$;
+          SQL
       - name: Start local Supabase (Docker)
         run: npx --no-install supabase start
       - name: Apply migrations to local database only
         run: npx --no-install supabase db reset --local --no-seed --yes
+      - name: Check inbound email and customer communications isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t dbs < <(docker ps --format '{{.Names}}' | grep '^supabase_db_' || true)
+          if [ "${#dbs[@]}" -ne 1 ]; then
+            echo "Expected exactly one disposable local Supabase database container." >&2
+            exit 1
+          fi
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/security/platform_inbound_email.sql
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/security/customer_communications_membership.sql
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/security/admin_notifications.sql
       - name: Run real RLS, role and tenant-isolation smoke tests
         run: |
           set -euo pipefail
@@ -139,12 +167,21 @@ jobs:
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/thq-preview.log" 2>&1 &
           preview_pid=$!
           trap 'kill "$edge_pid" "$preview_pid" 2>/dev/null || true' EXIT
+          ready=false
           for attempt in {1..60}; do
             if curl --silent --fail --max-time 2 'http://127.0.0.1:4173/admin' >/dev/null &&
                test "$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
-                 -X OPTIONS 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 200; then break; fi
+                 -X POST -H 'Content-Type: application/json' --data '{}' \
+                 'http://127.0.0.1:54321/functions/v1/invite-admin-user')" = 401; then
+              ready=true
+              break
+            fi
             sleep 1
           done
+          if [ "$ready" != true ]; then
+            echo "Disposable invitation worker did not return its expected unauthenticated response." >&2
+            exit 1
+          fi
           THQ_DISPOSABLE_ACCEPTANCE=1 node --test tests/security/tournament-supabase-auth.test.mjs
           kill "$edge_pid" 2>/dev/null || true
           wait "$edge_pid" || true

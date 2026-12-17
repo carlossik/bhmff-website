@@ -1,5 +1,6 @@
+import type { AdminNotification } from '../AdminNotifications'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Ellipsis, FileText, Mail, MessageCircle, Plus, Search, UserRoundPlus, X } from 'lucide-react'
+import { Ellipsis, FileText, Mail, MessageCircle, Paperclip, Plus, Search, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
 import './CustomerCommunications.css'
 import { supabase } from '../../../lib/supabaseClient'
 
@@ -8,10 +9,25 @@ type Channel = keyof typeof channelNames
 type Contact = { id: string; organisation_id: string | null; name: string; email: string | null; phone: string | null; email_allowed: boolean; sms_allowed: boolean; whatsapp_allowed: boolean }
 type Template = { id: string; name: string; subject: string; body: string; channel: Channel; provider_template: string | null }
 type Message = {
-    id: string; sender_id: string; recipient: string; cc: string[]; subject: string; body: string; channel: Channel
+    id: string; contact_id: string; sender_id: string; recipient: string; cc: string[]; bcc?: string[]; subject: string; body: string; channel: Channel
     status: string; created_at: string; submitted_at: string | null; sent_at: string | null; scheduled_at: string | null; document_names: string[]
+    provider_failure?: { kind?: string; http_status?: number; code?: number; subcode?: number; trace_id?: string } | null
+}
+
+function whatsappFailureAdvice(failure: NonNullable<Message['provider_failure']>) {
+    if (failure.kind === 'timeout') return 'Meta did not respond before the request timed out. Verify delivery before retrying.'
+    if (failure.kind === 'transport_error') return 'The connection to Meta failed. Verify delivery before retrying.'
+    if (failure.kind === 'invalid_response') return 'Meta returned an unreadable response or no message receipt. Verify delivery before retrying.'
+    if (failure.code === 131042) return 'Check the WhatsApp account payment method and billing status in Meta.'
+    if (failure.code === 132001 || failure.code === 132000 || failure.code === 132012) return 'Check the approved template language, header and body parameters.'
+    if (failure.code === 131052 || failure.code === 131053) return 'Check that Meta can retrieve the attachment and that its format is supported.'
+    if (failure.code === 133010) return 'Check that the platform sender is registered in Meta.'
+    if (failure.code === 10 || failure.code === 190 || failure.code === 131005 || failure.http_status === 401 || failure.http_status === 403) return 'Check the dedicated platform token and its sender permissions.'
+    if (failure.http_status === 429) return 'Check the sender limits in Meta before initiating another send.'
+    return 'Use the provider codes and trace ID to investigate before initiating another send.'
 }
 type History = {
+    whatsapp_window_expires_at?: string | null
     records: Message[]
     replies: { provider_id: string; channel: Channel; body: string; created_at: string }[]
     preferences: { id: number; actor_id: string | null; channel: Channel; allowed: boolean; evidence: string; created_at: string }[]
@@ -22,20 +38,30 @@ type Directory = {
     library: { id: string; filename: string }[]
     leads: { id: string; name: string; organisation: string; email: string; phone: string | null }[]
     channels: Record<Channel, boolean>
-    approved: Record<string, { document: boolean }>
+    approved: Record<string, { document: boolean; preview?: string }>
+    senderEmail?: string
     scheduler: boolean
 }
 const emptyDirectory: Directory = {
     contacts: [], templates: [], acquisition: [], library: [], leads: [], channels: { email: false, sms: false, whatsapp: false }, approved: {}, scheduler: false,
 }
 const emptyHistory: History = { records: [], replies: [], preferences: [] }
-const tabs = ['Overview', 'Contacts', 'Messages', 'Templates', 'Documents'] as const
+const tabs = ['Inbox', 'Overview', 'Contacts', 'Templates', 'Documents'] as const
 type Tab = typeof tabs[number]
+type InboundRow = { provider_id: string; sender: string; subject: string; received_at: string; unread: boolean }
+type InboundEmail = Omit<InboundRow, 'unread'> & {
+    recipients: string[]
+    body_text: string | null
+    attachments?: { id: string; filename: string; size: number }[]
+    skipped_attachments?: number
+    thread?: Omit<InboundRow, 'unread'>[]
+}
 type Summary = { contacts: number; sent: number; documents: number }
 
-function Modal({ title, description, children, onClose, busy }: {
+function Modal({ title, description, children, onClose, busy, compact = false }: {
     title: string
     description: string
+    compact?: boolean
     children: ReactNode
     onClose: () => void
     busy: boolean
@@ -47,20 +73,24 @@ function Modal({ title, description, children, onClose, busy }: {
         ref.current?.showModal()
         return () => ref.current?.close()
     }, [])
-    return <dialog ref={ref} className="cc cc-modal font-sans" aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={event => {
+    return <dialog ref={ref} className={compact ? "cc cc-modal cc-compose" : "cc cc-modal font-sans"} aria-labelledby={titleId} aria-describedby={descriptionId} onKeyDown={event => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        if (!busy) onClose()
+    }} onCancel={event => {
         event.preventDefault()
         if (!busy) onClose()
     }}>
         <header className="cc-modal-header">
             <div className="min-w-0">
-                <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" className="h-9 w-auto object-contain" />
-                <p className="cc-modal-section">Platform Communications</p>
-                <h2 id={titleId}>{title}</h2>
-                <p id={descriptionId} className="cc-modal-description">{description}</p>
+                {!compact && <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" className="cc-modal-logo" />}
+                {!compact && <p className="cc-modal-section">Platform Communications</p>}
+                <h2 id={titleId}>{compact && (title === "New WhatsApp" ? <MessageCircle size={18} /> : title === "New email" ? <Mail size={18} /> : null)}{title}</h2>
+                <p id={descriptionId} className={compact ? "cc-visually-hidden" : "cc-modal-description"}>{description}</p>
             </div>
             <button
                 type="button"
-                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-lime-700/60 bg-black/20 text-slate-200 transition hover:border-lime-400 hover:bg-lime-400/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="cc-dialog-close"
                 aria-label="Close"
                 disabled={busy}
                 onClick={onClose}
@@ -74,6 +104,7 @@ const addressFor = (contact: Contact, method: Channel) => method === 'email' ? c
 const allowedFor = (contact: Contact, method: Channel) => contact[`${method}_allowed`]
 const readableDate = (date: string) => new Date(date).toLocaleString()
 const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1)
+const addresses = (value: FormDataEntryValue | null) => String(value ?? '').split(/[,;\n]/).map(item => item.trim()).filter(Boolean)
 
 async function call<T>(action: string, fields: Record<string, unknown> = {}): Promise<T> {
     const result = await supabase.functions.invoke<T>('platform-customer-communications', { body: { action, ...fields } })
@@ -96,10 +127,13 @@ function encode(file: File): Promise<{ filename: string; content: string }> {
     })
 }
 
-export function CustomerCommunications() {
+export function CustomerCommunications({ notificationTarget, notificationRevision }: {
+    notificationTarget?: AdminNotification | null
+    notificationRevision?: number
+} = {}) {
     const [directory, setDirectory] = useState(emptyDirectory)
     const [contactId, setContactId] = useState('')
-    const [tab, setTab] = useState<Tab>('Overview')
+    const [tab, setTab] = useState<Tab>('Inbox')
     const [query, setQuery] = useState('')
     const [summary, setSummary] = useState<Summary | null>(null)
     const [messages, setMessages] = useState<Message[]>([])
@@ -107,20 +141,62 @@ export function CustomerCommunications() {
     const [menu, setMenu] = useState('')
     const [libraryId, setLibraryId] = useState('')
     const [startingId, setStartingId] = useState('')
+    const [initialAddress, setInitialAddress] = useState('')
     const [files, setFiles] = useState<File[]>([])
     const [history, setHistory] = useState(emptyHistory)
     const [channel, setChannel] = useState<Channel>('email')
     const [subject, setSubject] = useState('')
     const [body, setBody] = useState('')
     const [providerTemplate, setProviderTemplate] = useState('')
+    const [preferTemplate, setPreferTemplate] = useState(false)
+    const [windowResult, setWindowResult] = useState<{ address: string; expiresAt: string | null } | null>(null)
+    const [windowError, setWindowError] = useState('')
+    const [windowClock, setWindowClock] = useState(Date.now)
     const [extras, setExtras] = useState<string[]>([])
     const [review, setReview] = useState<Message[]>([])
     const [scheduleAt, setScheduleAt] = useState('')
+    const [inboxChannel, setInboxChannel] = useState<'all' | 'email' | 'whatsapp'>('all')
+    const [inboxFolder, setInboxFolder] = useState<'inbox' | 'sent' | 'drafts' | 'failed'>('inbox')
+    const [inboxSearch, setInboxSearch] = useState('')
+    const [incoming, setIncoming] = useState<InboundRow[]>([])
+    const [incomingMore, setIncomingMore] = useState(false)
+    const [openedEmail, setOpenedEmail] = useState<InboundEmail | null>(null)
     const [notice, setNotice] = useState('')
+    const attachmentInput = useRef<HTMLInputElement>(null)
+    const [copy, setCopy] = useState({ cc: false, bcc: false })
+    const [composerDirty, setComposerDirty] = useState(false)
+    const [discard, setDiscard] = useState(false)
+    const [templateName, setTemplateName] = useState<string | null>(null)
+    const [missingWhatsApp, setMissingWhatsApp] = useState(false)
+    const [sendReview, setSendReview] = useState<Message[]>([])
+    const [confirmAction, setConfirmAction] = useState<{ label: string; evidence: boolean; apply: (value: string) => void } | null>(null)
     const [busy, setBusy] = useState(false)
 
     const reloadSummary = async () => setSummary(await call<Summary>('summary'))
     const reloadMessages = async () => setMessages((await call<{ records: Message[] }>('messages')).records)
+    const reloadIncoming = async (offset = 0) => {
+        const result = await call<{ records: InboundRow[]; more: boolean }>('inbound_emails', { offset })
+        setIncoming(current => offset ? [...new Map([...current, ...result.records].map(row => [row.provider_id, row])).values()] : result.records)
+        setIncomingMore(result.more)
+    }
+    const readIncoming = (id: string) => void run(async () => {
+        const { email } = await call<{ email: InboundEmail }>('open_inbound_email', { email_id: id })
+        setContactId('')
+        setOpenedEmail(email)
+        setIncoming(current => current.map(row => row.provider_id === id ? { ...row, unread: false } : row))
+    })
+    const downloadInboundPdf = (emailId: string, attachmentId: string) => void run(async () => {
+        const file = await call<{ filename: string; content: string }>('inbound_attachment', {
+            email_id: emailId, attachment_id: attachmentId,
+        })
+        const bytes = Uint8Array.from(atob(file.content), character => character.charCodeAt(0))
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+        const link = document.createElement('a')
+        link.href = url
+        link.download = file.filename
+        link.click()
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    })
     const reloadDirectory = async () => {
         setDirectory(await call<Directory>('directory'))
         await reloadSummary()
@@ -129,7 +205,7 @@ export function CustomerCommunications() {
     const report = (error: unknown) => setNotice(error instanceof Error ? error.message : 'Request failed.')
     useEffect(() => { void reloadDirectory().catch(report) }, [])
     useEffect(() => {
-        if (tab === 'Messages') void reloadMessages().catch(report)
+        if (tab === 'Inbox') void Promise.all([reloadMessages(), reloadIncoming()]).catch(report)
     }, [tab])
     useEffect(() => {
         setHistory(emptyHistory)
@@ -141,8 +217,107 @@ export function CustomerCommunications() {
         return () => { current = false }
     }, [contactId])
 
+    useEffect(() => {
+        if (tab !== 'Inbox' || !contactId || (notificationRevision ?? 0) > 0) return
+        let active = true
+        let loading = false
+        const refresh = async () => {
+            if (document.visibilityState !== 'visible' || loading) return
+            loading = true
+            try {
+                const result = await call<History>('history', { contact_id: contactId })
+                if (active) setHistory(result)
+            } catch {
+                // Keep the last visible history if a background refresh fails.
+            } finally { loading = false }
+        }
+        const timer = window.setInterval(() => void refresh(), 30000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+            active = false
+            window.clearInterval(timer)
+            document.removeEventListener('visibilitychange', refresh)
+        }
+    }, [contactId, tab, Boolean(notificationRevision)])
+
+    useEffect(() => {
+        if (!notificationTarget?.target_id) return
+        setInboxChannel('all')
+        setInboxFolder('inbox')
+        setTab('Inbox')
+        if (notificationTarget.kind === 'communications.email.received') {
+            readIncoming(notificationTarget.target_id)
+        } else if (notificationTarget.kind === 'communications.whatsapp.received') {
+            setOpenedEmail(null)
+            setContactId(notificationTarget.target_id)
+        }
+    }, [notificationTarget])
+    useEffect(() => {
+        if (!notificationRevision || tab !== 'Inbox') return
+        void Promise.all([reloadMessages(), reloadIncoming(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(report)
+    }, [notificationRevision])
+
     const contact = directory.contacts.find(item => item.id === contactId)
+    const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
+    directory.contacts.forEach(item => knownConversations.set(item.id, item.name))
+    const inFolder = (message: Message) => {
+        if (inboxChannel !== 'all' && message.channel !== inboxChannel) return false
+        if (inboxFolder === 'drafts') return message.status === 'draft'
+        if (inboxFolder === 'failed') return ['failed', 'bounced', 'unconfirmed'].includes(message.status)
+        if (inboxFolder === 'sent') return ['sent', 'delivered', 'read'].includes(message.status)
+        return true
+    }
+    const conversationRows = new Map<string, Message>()
+    for (const message of messages) {
+        if (inFolder(message) && !conversationRows.has(message.contact_id)) conversationRows.set(message.contact_id, message)
+    }
+    const searchText = inboxSearch.trim().toLowerCase()
+    const visibleThreads = [...conversationRows].filter(([id, message]) =>
+        [knownConversations.get(id), message.subject, message.recipient].some(value => value?.toLowerCase().includes(searchText)))
+    const visibleIncoming = inboxFolder === 'inbox' && inboxChannel !== 'whatsapp'
+        ? incoming.filter(row => [row.sender, row.subject].some(value => value.toLowerCase().includes(searchText)))
+        : []
+    const visibleHistory = (contactId ? history.records : messages).filter(inFolder)
     const selected = directory.contacts.filter(item => [startingId, ...extras].includes(item.id))
+    const whatsappAddresses = [initialAddress, ...selected.map(item => item.phone ?? '')]
+        .filter(Boolean).join(',').replace(/[\s()-]/g, '')
+    const singleWhatsApp = /^\+[1-9][0-9]{7,14}$/.test(whatsappAddresses) ? whatsappAddresses : ''
+    const checkingWindow = channel === 'whatsapp' && singleWhatsApp && windowResult?.address !== singleWhatsApp && !windowError
+    const windowExpiry = windowResult?.address === singleWhatsApp ? windowResult?.expiresAt : null
+    const windowOpen = Boolean(windowExpiry && Date.parse(windowExpiry) > windowClock)
+    const replyMode = channel === 'whatsapp' && windowOpen && !preferTemplate
+    useEffect(() => {
+        if (overlay !== 'compose' || channel !== 'whatsapp' || !singleWhatsApp) return
+        let current = true
+        const timer = window.setTimeout(() => {
+            void call<{ expires_at: string | null }>('whatsapp_window', { address: singleWhatsApp }).then(result => {
+                if (!current) return
+                setWindowClock(Date.now())
+                setWindowResult({ address: singleWhatsApp, expiresAt: result.expires_at })
+            }).catch(() => { if (current) setWindowError('Could not check the reply window. Use an approved template.') })
+        }, 250)
+        return () => { current = false; window.clearTimeout(timer) }
+    }, [overlay, channel, singleWhatsApp])
+    useEffect(() => {
+        if (!windowExpiry) return
+        const timer = window.setTimeout(() => setWindowClock(Date.now()), Math.max(0, Date.parse(windowExpiry) - Date.now() + 1))
+        return () => window.clearTimeout(timer)
+    }, [windowExpiry])
+    const whatsappThread = [
+        ...history.records.filter(item => item.channel === 'whatsapp').map(item => ({
+            id: item.id, body: item.body, time: item.sent_at ?? item.created_at, status: item.status, incoming: false,
+        })),
+        ...history.replies.filter(item => item.channel === 'whatsapp').map(item => ({
+            id: item.provider_id, body: item.body, time: item.created_at, status: 'received', incoming: true,
+        })),
+    ].sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+    const threadWindow = history.whatsapp_window_expires_at
+    const threadWindowOpen = Boolean(threadWindow && Date.parse(threadWindow) > windowClock)
+    useEffect(() => {
+        if (!threadWindow || Date.parse(threadWindow) <= Date.now()) return
+        const timer = window.setTimeout(() => setWindowClock(Date.now()), Date.parse(threadWindow) - Date.now() + 1)
+        return () => window.clearTimeout(timer)
+    }, [threadWindow])
     const search = query.trim().toLowerCase()
     const visibleContacts = directory.contacts.filter(item =>
         [item.name, item.email, item.phone, item.organisation_id ? 'Customer' : 'Prospect']
@@ -150,13 +325,23 @@ export function CustomerCommunications() {
     const openCompose = (method: Channel = 'email', recipient = '', template?: Template, document = '') => {
         setChannel(method)
         setStartingId(recipient)
+        setInitialAddress('')
         setExtras([])
         setSubject(template?.subject ?? '')
         setBody(template?.body ?? '')
         setProviderTemplate(template?.provider_template ?? '')
+        setPreferTemplate(Boolean(template || document))
+        setWindowResult(null)
+        setWindowError('')
         setLibraryId(document)
         setFiles([])
         setMenu('')
+        setCopy({ cc: false, bcc: false })
+        setComposerDirty(false)
+        setDiscard(false)
+        setTemplateName(null)
+        setSendReview([])
+        setMissingWhatsApp(false)
         setOverlay('compose')
     }
     const openContact = (id: string) => {
@@ -182,59 +367,107 @@ export function CustomerCommunications() {
         })
     }
     function updatePreference(method: Channel, allowed: boolean) {
-        const evidence = window.prompt(allowed ? 'Record consent or the basis for this communication' : 'Record why this channel was opted out')
-        if (!evidence?.trim()) return
-        void run(async () => {
+        setConfirmAction({ label: allowed ? 'Record permission' : 'Opt out of this channel', evidence: true, apply: evidence => void run(async () => {
             await call('preference', { contact_id: contactId, channel: method, allowed, evidence })
             await reloadDirectory()
             await reloadHistory(contactId)
-        })
+        }) })
     }
     function saveDraft(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const form = event.currentTarget
         const fields = new FormData(form)
+        const wantsSend = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'send'
         void run(async () => {
-            if (!selected.length) throw new Error('Choose at least one recipient.')
+            const direct = addresses(fields.get('to'))
+            const cc = addresses(fields.get('cc'))
+            const bcc = addresses(fields.get('bcc'))
+            if (!selected.length && !direct.length) throw new Error('Enter or choose at least one recipient.')
+            if (selected.length + direct.length > 20 || cc.length > 10 || bcc.length > 10) throw new Error('Choose up to 20 To recipients, 10 CC and 10 BCC.')
+            if (cc.length + bcc.length && selected.length + direct.length !== 1) throw new Error('CC and BCC are available for email with one To recipient.')
             if (files.length > 5 || files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024) {
                 throw new Error('Attach up to five documents totalling at most 5 MiB.')
             }
+            const documents = replyMode ? [] : await Promise.all(files.map(encode))
+            const evidence = String(fields.get('permission_evidence') ?? '').trim()
+            const known = selected.map(item => addressFor(item, channel))
+            if (known.some(item => !item)) throw new Error('A selected contact has no address for this channel.')
+            const all = [...known, ...direct, ...cc, ...bcc].map(item =>
+                channel === 'whatsapp' ? item!.replace(/[\s()-]/g, '') : item!.toLowerCase())
+            if (new Set(all).size !== all.length) throw new Error('Use each recipient address only once.')
+            const resolve = (address: string, save: boolean, permission = '') => call<{ contact: Contact; whatsapp_opted_out?: boolean }>('resolve_recipient', {
+                address, channel, save, confirm_permission: Boolean(permission), evidence: permission,
+            }).then(result => {
+                if (wantsSend && result.whatsapp_opted_out) throw new Error('A WhatsApp recipient has opted out. The composer cannot override that preference.')
+                return result.contact
+            })
+            const oneWhatsApp = channel === 'whatsapp' && selected.length + direct.length === 1
+            const directContacts = await Promise.all(direct.map(item => resolve(item, fields.get('save_recipients') === 'on',
+                wantsSend && oneWhatsApp && missingWhatsApp ? evidence : '')))
+            const selectedContacts = channel === 'whatsapp' && wantsSend
+                ? await Promise.all(selected.map(item => item.whatsapp_allowed ? item : resolve(item.phone!, false,
+                    oneWhatsApp && missingWhatsApp ? evidence : '')))
+                : selected
+            const targets = [...selectedContacts, ...directContacts]
+            if (channel === 'whatsapp' && wantsSend && targets.some(item => !item.whatsapp_allowed)) {
+                if (!oneWhatsApp) throw new Error('Each WhatsApp recipient must have a recorded opt-in. Review the selected contacts.')
+                if (!evidence || !missingWhatsApp) {
+                    setMissingWhatsApp(true)
+                    throw new Error('Record the recipient’s existing WhatsApp opt-in before sending.')
+                }
+                throw new Error('WhatsApp opt-in could not be confirmed.')
+            }
+            if (channel === 'email') await Promise.all([...cc, ...bcc].map(item => resolve(item, false)))
             const result = await call<{ messages: Message[] }>('draft', {
-                targets: selected.map(item => ({ id: crypto.randomUUID(), contact_id: item.id })),
-                channel, subject, body, provider_template: providerTemplate, library_id: fields.get('library'),
-                cc: String(fields.get('cc') ?? '').split(/[,;]/).map(email => email.trim()).filter(Boolean),
-                documents: await Promise.all(files.map(encode)),
+                targets: targets.map(item => ({ id: crypto.randomUUID(), contact_id: item.id })),
+                channel, subject, body, provider_template: providerTemplate, whatsapp_reply: replyMode, library_id: fields.get('library'),
+                cc, bcc, documents, operational_email: channel === 'email',
             })
             setReview(result.messages)
             setContactId('')
-            setTab('Messages')
-            setOverlay('review')
-            await reloadMessages()
-            setNotice('Draft saved. Review the recipients before sending.')
+            setTab('Inbox')
+            setComposerDirty(false)
+            if (wantsSend && result.messages.length === 1) {
+                await deliverMessages(result.messages, 'send')
+            } else {
+                if (wantsSend) setSendReview(result.messages)
+                else setOverlay(null)
+                await reloadMessages()
+                setNotice(wantsSend ? '' : 'Draft saved.')
+            }
+            if (fields.get('save_recipients') === 'on') await reloadDirectory()
         })
     }
 
-    function processMessages(messages: Message[], action: 'send' | 'schedule' | 'cancel') {
-        const recipients = messages.map(message => message.recipient).join(', ')
-        if (action === 'cancel' && !window.confirm('Cancel this message to ' + recipients + '?')) return
-        void run(async () => {
-            const scheduled_at = action === 'schedule' ? new Date(scheduleAt).toISOString() : undefined
-            let succeeded = 0
-            const failures: string[] = []
-            for (const message of messages) {
-                try {
-                    await call(action, { id: message.id, scheduled_at })
-                    succeeded++
-                    setReview(items => items.filter(item => item.id !== message.id))
-                } catch (error) {
-                    failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
-                }
+    function processMessages(messages: Message[], action: 'send' | 'schedule' | 'cancel', confirmed = false) {
+        if (action === 'cancel' && !confirmed) {
+            setConfirmAction({ label: 'Cancel message to ' + messages.map(message => message.recipient).join(', ') + '?', evidence: false, apply: () => processMessages(messages, action, true) })
+            return
+        }
+        void run(() => deliverMessages(messages, action))
+    }
+
+    async function deliverMessages(messages: Message[], action: 'send' | 'schedule' | 'cancel') {
+        setSendReview([])
+        const scheduled_at = action === 'schedule' ? new Date(scheduleAt).toISOString() : undefined
+        let succeeded = 0
+        const failures: string[] = []
+        for (const message of messages) {
+            try {
+                await call(action, { id: message.id, scheduled_at })
+                succeeded++
+                setReview(items => items.filter(item => item.id !== message.id))
+            } catch (error) {
+                failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
             }
-            if (contactId) await reloadHistory(contactId)
-            await Promise.all([reloadMessages(), reloadSummary()])
-            if (!failures.length) setOverlay(null)
-            const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
-            setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
+        }
+        if (contactId) await reloadHistory(contactId)
+        await Promise.all([reloadMessages(), reloadSummary()])
+        setOverlay(null)
+        const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
+        setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
+        await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(() => {
+            setNotice([succeeded + ' ' + summary + '.', ...failures, 'History could not refresh. Check the Inbox before sending again.'].join(' '))
         })
     }
 
@@ -247,8 +480,17 @@ export function CustomerCommunications() {
             <details><summary>Message and audit details</summary>
                 <p className="cc-body">{message.body}</p><p>Sender ID {message.sender_id}</p>
                 {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
+                {!!message.bcc?.length && <p>BCC {message.bcc.join(', ')}</p>}
+                {message.provider_failure && ['failed', 'unconfirmed'].includes(message.status) && <div>
+                    <p>Meta submission{message.provider_failure.http_status != null && ` · HTTP ${message.provider_failure.http_status}`}
+                        {message.provider_failure.code != null && ` · Code ${message.provider_failure.code}`}
+                        {message.provider_failure.subcode != null && ` · Subcode ${message.provider_failure.subcode}`}
+                        {message.provider_failure.trace_id && ` · Trace ${message.provider_failure.trace_id}`}</p>
+                    <p>{whatsappFailureAdvice(message.provider_failure)}</p>
+                </div>}
             </details>
             {message.status === 'draft' && <button type="button" className="cc-button" onClick={() => { setReview([message]); setOverlay('review') }}>Review draft</button>}
+            {!contactId && <button type="button" className="cc-button" onClick={() => setContactId(message.contact_id)}>Conversation</button>}
             {['draft', 'scheduled'].includes(message.status) && <button type="button" className="cc-button" disabled={busy} onClick={() => processMessages([message], 'cancel')}>Cancel message</button>}
         </article>)}</div>
     }
@@ -256,14 +498,17 @@ export function CustomerCommunications() {
     return <section className="cc cc-page" aria-labelledby="customer-communications-title">
         <header className="cc-bar cc-header">
             <div><h2 id="customer-communications-title">Customer Communications</h2><p>Manage customer engagement and onboarding</p></div>
-            <button type="button" className="cc-button cc-primary" disabled={busy} onClick={() => openCompose()}><Plus size={17} /> Compose</button>
+            <div className="cc-bar">
+                <button type="button" className="cc-button cc-primary" disabled={busy} onClick={() => openCompose('email')}><Mail size={17} /> New Email</button>
+                <button type="button" className="cc-button" disabled={busy} onClick={() => openCompose('whatsapp')}><MessageCircle size={17} /> New WhatsApp</button>
+            </div>
         </header>
         <dl className="cc-metrics">
             {([['Contacts', summary?.contacts], ['Messages sent', summary?.sent], ['Documents', summary?.documents]] as const).map(([label, count]) =>
                 <div className="cc-card" key={label}><dt>{label}</dt><dd>{count ?? '—'}</dd></div>)}
         </dl>
         <nav className="cc-tabs" aria-label="Customer Communications sections">
-            {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => { setTab(item); setMenu(''); if (item === 'Messages') setContactId('') }}>{item}</button>)}
+            {tabs.map(item => <button type="button" key={item} aria-current={tab === item ? 'page' : undefined} onClick={() => { setTab(item); setMenu(''); if (item === 'Inbox') { setContactId(''); setOpenedEmail(null) } }}>{item}</button>)}
         </nav>
         {notice && <p className="cc-notice" role="status">{notice}</p>}
         {(tab === 'Overview' || tab === 'Contacts') && <section className="cc-panel" aria-label="Customers and prospects">
@@ -286,8 +531,8 @@ export function CustomerCommunications() {
                         }}>
                             <button className="cc-icon cc-more" type="button" aria-expanded={menu === item.id} aria-label={'More actions for ' + item.name} onClick={() => setMenu(menu === item.id ? '' : item.id)}><Ellipsis size={19} /></button>
                             {menu === item.id && <div className="cc-popover">
-                                <button type="button" onClick={() => openContact(item.id)}>Contact details and consent</button>
-                                <button type="button" onClick={() => { setContactId(item.id); setMenu(''); setTab('Messages') }}>Communication history</button>
+                                <button type="button" onClick={() => openContact(item.id)}>Contact details</button>
+                                <button type="button" onClick={() => { setOpenedEmail(null); setContactId(item.id); setMenu(''); setTab('Inbox') }}>Open conversation</button>
                             </div>}
                         </div>
                     </div>
@@ -295,29 +540,101 @@ export function CustomerCommunications() {
             </ul>
             {tab === 'Contacts' && contact && <div className="cc-card cc-stack">
                 <h3>{contact.name}</h3><p>{contact.email ?? 'No email address'} · {contact.phone ?? 'No mobile number'}</p>
-                <fieldset className="cc-consent" disabled={busy}><legend>Channel permissions</legend>
+                <details>
+                    <summary>Communication preferences</summary>
+                    <p>Email preferences here apply to optional outreach. Routine service emails respect recorded opt-outs. WhatsApp template messages require recorded opt-in.</p>
+                    <fieldset className="cc-consent" disabled={busy} aria-label="Communication preferences">
                     {(Object.keys(channelNames) as Channel[]).map(method => <label key={method}>
                         <input type="checkbox" checked={allowedFor(contact, method)} disabled={!addressFor(contact, method)}
                             onChange={event => updatePreference(method, event.target.checked)} />
                         {channelNames[method]} <small>{!addressFor(contact, method) ? 'Missing details' : allowedFor(contact, method) ? 'Allowed' : 'Opted out or no consent'}</small>
                     </label>)}
-                </fieldset>
-                {history.preferences.length > 0 && <details><summary>Permission audit history</summary>
+                    </fieldset>
+                    {history.preferences.length > 0 && <details><summary>Preference history</summary>
                     {history.preferences.map(item => <p key={item.id}>{channelNames[item.channel]} · {item.allowed ? 'Allowed' : 'Opted out'} · {readableDate(item.created_at)} · {item.actor_id ?? 'Provider'} · {item.evidence}</p>)}
-                </details>}
+                    </details>}
+                </details>
             </div>}
         </section>}
-        {tab === 'Messages' && <section className="cc-panel">
-            <div className="cc-bar"><h3>Communication history</h3><button className="cc-button" type="button" disabled={busy} onClick={() => void run(async () => {
-                await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
-            })}>Refresh</button></div>
-            <label>Filter by contact<select value={contactId} onChange={event => setContactId(event.target.value)}>
-                <option value="">All contacts</option>{directory.contacts.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-            </select></label>
-            {renderHistory(contactId ? history.records : messages)}
-            {contactId && history.replies.length > 0 && <section className="cc-stack"><h3>Incoming replies</h3>{history.replies.map(reply => <article className="cc-card" key={reply.provider_id}>
+        {tab === 'Inbox' && <section className="cc-panel cc-inbox" aria-label="Communications inbox">
+            <header className="cc-bar"><h3>Inbox</h3><button className="cc-button" type="button" disabled={busy} onClick={() => void run(async () => {
+                await Promise.all([reloadMessages(), reloadIncoming(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()])
+            })}>Refresh</button></header>
+            <nav className="cc-inbox-controls" aria-label="Channel filters">
+                {(['all', 'email', 'whatsapp'] as const).map(method => <button type="button" key={method} className="cc-button"
+                    aria-pressed={inboxChannel === method} onClick={() => { setInboxChannel(method); setContactId(''); setOpenedEmail(null) }}>
+                    {method === 'all' ? 'All' : channelNames[method]}</button>)}
+                <button type="button" className="cc-button" disabled title="SMS provider is not configured">SMS</button>
+            </nav>
+            <div className="cc-inbox-layout" data-thread={Boolean(contactId || openedEmail)}>
+                <aside className="cc-inbox-list" aria-label="Conversations">
+                    <label className="cc-search"><Search size={17} /><input aria-label="Search conversations" placeholder="Search conversations…" value={inboxSearch} onChange={event => setInboxSearch(event.target.value)} /></label>
+                    <nav className="cc-inbox-controls" aria-label="Message folders">
+                        {(['inbox', 'sent', 'drafts', 'failed'] as const).map(folder => <button type="button" key={folder}
+                            className="cc-button" aria-pressed={inboxFolder === folder} onClick={() => { setInboxFolder(folder); setContactId(''); setOpenedEmail(null) }}>{statusLabel(folder)}</button>)}
+                    </nav>
+                    {!visibleThreads.length && !visibleIncoming.length && <p className="cc-empty">No conversations match these filters.</p>}
+                    {visibleIncoming.map(row => <button key={row.provider_id} type="button" className="cc-thread-row"
+                        disabled={busy} aria-current={openedEmail?.provider_id === row.provider_id ? 'true' : undefined}
+                        onClick={() => readIncoming(row.provider_id)}>
+                        <span className="cc-bar"><strong>{row.sender}</strong><small>{row.unread ? 'Unread email' : 'Email'}</small></span>
+                        <span>{row.subject || '(No subject)'}</span><small>{readableDate(row.received_at)}</small>
+                    </button>)}
+                    {inboxFolder === 'inbox' && inboxChannel !== 'whatsapp' && incomingMore &&
+                        <button type="button" className="cc-button" disabled={busy}
+                            onClick={() => void run(() => reloadIncoming(incoming.length))}>Load older email</button>}
+                    {visibleThreads.map(([id, item]) => <button key={id} type="button" className="cc-thread-row"
+                        aria-current={id === contactId ? 'true' : undefined} onClick={() => { setOpenedEmail(null); setContactId(id) }}>
+                        <span className="cc-bar"><strong>{knownConversations.get(id)}</strong><small>{channelNames[item.channel]}</small></span>
+                        <span>{item.subject}</span><small>{statusLabel(item.status)} · {readableDate(item.sent_at ?? item.created_at)}</small>
+                    </button>)}
+                </aside>
+                <section className="cc-inbox-conversation" aria-label="Selected conversation">
+                    {contactId && <div className="cc-bar"><h3>{knownConversations.get(contactId) ?? 'Conversation'}</h3>
+                        <button type="button" className="cc-button" onClick={() => setContactId('')}>Back to conversations</button></div>}
+                    {openedEmail && <article className="cc-stack">
+                        <div className="cc-bar"><h3>{openedEmail.subject || '(No subject)'}</h3>
+                            <button type="button" className="cc-button" onClick={() => setOpenedEmail(null)}>Back to conversations</button></div>
+                        <p>From {openedEmail.sender}</p><small>{readableDate(openedEmail.received_at)}</small>
+                        <p className="cc-body">{openedEmail.body_text ?? 'A plain-text version is unavailable.'}</p>
+                        {openedEmail.attachments?.map(file => <button type="button" className="cc-button" key={file.id}
+                            disabled={busy} onClick={() => downloadInboundPdf(openedEmail.provider_id, file.id)}>
+                            Download {file.filename}
+                        </button>)}
+                        {!!openedEmail.skipped_attachments && <small>{openedEmail.skipped_attachments} attachment(s) excluded by the PDF pilot limits.</small>}
+                        {openedEmail.thread && openedEmail.thread.length > 1 && <section className="cc-stack" aria-label="Email conversation">
+                            <h4>In this conversation</h4>
+                            {openedEmail.thread.map(row => <button type="button" className="cc-thread-row" key={row.provider_id}
+                                disabled={busy} aria-current={row.provider_id === openedEmail.provider_id ? 'true' : undefined}
+                                onClick={() => readIncoming(row.provider_id)}>
+                                <strong>{row.subject || '(No subject)'}</strong>
+                                <small>{row.sender} · {readableDate(row.received_at)}</small>
+                            </button>)}
+                        </section>}
+                    </article>}
+                    {!contactId && !openedEmail && <p className="cc-empty">Select a conversation to view its history.</p>}
+            {contactId && whatsappThread.length > 0 && inboxFolder === 'inbox' && inboxChannel !== 'email' && <section className="cc-stack">
+                <div className="cc-bar"><h3>WhatsApp conversation</h3><button type="button" className="cc-button" onClick={() => {
+                    const thread = history.records.find(item => item.channel === 'whatsapp')
+                    openCompose('whatsapp', contact?.id)
+                    if (!contact && thread) setInitialAddress(thread.recipient)
+                }}>Open composer</button></div>
+                <p className="cc-status" role="status">{threadWindowOpen && threadWindow
+                    ? 'Reply window open until ' + readableDate(threadWindow)
+                    : 'Reply window closed · Approved template required'}</p>
+                <ol className="cc-whatsapp-thread">{whatsappThread.map(item => <li key={item.id} data-direction={item.incoming ? 'in' : 'out'}>
+                    <p className="cc-body">{item.body}</p>
+                    <small>{item.incoming ? 'Received' : statusLabel(item.status)} · {readableDate(item.time)}</small>
+                </li>)}</ol>
+            </section>}
+            {contactId && inboxFolder === 'inbox' && history.replies.filter(reply => reply.channel !== 'whatsapp' && (inboxChannel === 'all' || reply.channel === inboxChannel)).map(reply => <article className="cc-card" key={reply.provider_id}>
                 <small>{channelNames[reply.channel]} · {readableDate(reply.created_at)}</small><p className="cc-body">{reply.body}</p>
-            </article>)}</section>}
+            </article>)}
+            {contactId && (whatsappThread.length && inboxFolder === 'inbox' && inboxChannel !== 'email'
+                ? <details className="cc-stack"><summary>Delivery and audit history</summary>{renderHistory(visibleHistory)}</details>
+                : renderHistory(visibleHistory))}
+                </section>
+            </div>
         </section>}
         {tab === 'Templates' && <section className="cc-panel"><div className="cc-bar"><h3>Message templates</h3><button className="cc-button" type="button" onClick={() => openCompose()}>Create from composer</button></div>
             {!directory.templates.length && <p className="cc-empty">No templates yet. Save a message as a template from the composer.</p>}
@@ -373,60 +690,130 @@ export function CustomerCommunications() {
                 </div><footer><button className="cc-button cc-primary" disabled={busy}>Add to library</button></footer>
             </form>
         </Modal>}
-        {overlay === 'compose' && <Modal title="Compose message" description="Choose a channel and recipients, then add your message and any attachments." busy={busy} onClose={() => setOverlay(null)}>
-            <form className="cc-modal-content" onSubmit={saveDraft}>
+        {overlay === 'compose' && <Modal compact title={channel === 'whatsapp' ? 'New WhatsApp' : 'New email'} description="TournamentHQ Customer Services" busy={busy} onClose={() => {
+            if (discard) { setDiscard(false); return }
+            if (!sendReview.length && (composerDirty || subject || body || files.length || libraryId || providerTemplate)) setDiscard(true)
+            else setOverlay(null)
+        }}>
+            {discard ? <div className="cc-modal-content"><div className="cc-modal-body"><p role="alert">Discard your unsaved changes?</p></div><footer>
+                <button autoFocus type="button" className="cc-button" onClick={() => { setDiscard(false); requestAnimationFrame(() => document.getElementById('platform-composer-to')?.focus()) }}>Keep editing</button>
+                <button type="button" className="cc-button cc-primary" onClick={() => setOverlay(null)}>Discard changes</button>
+            </footer></div> : null}{sendReview.length ? <div className="cc-modal-content"><div className="cc-modal-body cc-stack">
+                <p>Confirm the recipients and details below.</p>
+                {sendReview.map(item => <article className="cc-card" key={item.id}>
+                    <p>To {item.recipient}</p>
+                    {!!item.cc.length && <p>CC {item.cc.join(', ')}</p>}
+                    {!!item.bcc?.length && <p>BCC {item.bcc.join(', ')}</p>}
+                    {!!item.document_names.length && <p>Attachments {item.document_names.join(', ')}</p>}
+                </article>)}
+            </div><footer>
+                <button autoFocus type="button" className="cc-button" onClick={() => setOverlay(null)}>Keep draft</button>
+                <button type="button" className="cc-button cc-primary" disabled={busy} onClick={() => processMessages(sendReview, 'send')}>Confirm Send {channelNames[channel]}</button>
+            </footer></div> : <form hidden={discard} className="cc-modal-content" onSubmit={saveDraft} onChange={() => setComposerDirty(true)}>
                 <div className="cc-modal-body cc-stack"><fieldset className="cc-form-grid" disabled={busy}>
-                    <label>Channel<select value={channel} onChange={event => {
-                        setChannel(event.target.value as Channel); setProviderTemplate('')
-                    }}>{(Object.keys(channelNames) as Channel[]).map(method => <option key={method} value={method}
-                        disabled={method === 'sms' && !directory.channels.sms}>
-                        {channelNames[method]}{directory.channels[method] ? '' : method === 'sms' ? ' (Not configured)' : ' (Delivery unavailable)'}
-                    </option>)}</select></label>
-                    <label>Customer directory<select value={startingId} required onChange={event => {
-                        setStartingId(event.target.value); setExtras(items => items.filter(item => item !== event.target.value))
-                    }}><option value="">Choose a recipient</option>
-                        {directory.contacts.map(item => <option key={item.id} value={item.id}>{item.name} ({addressFor(item, channel) ?? 'Missing details'})</option>)}
-                    </select></label>
-                    <details className="cc-wide cc-card"><summary>Additional recipients {extras.length ? '(' + extras.length + ')' : ''}</summary>
-                        <div className="cc-checklist">{directory.contacts.filter(item => item.id !== startingId).map(item => <label key={item.id}>
-                            <input type="checkbox" checked={extras.includes(item.id)} onChange={event => {
-                                const checked = event.target.checked
-                                setExtras(items => checked ? [...items, item.id] : items.filter(id => id !== item.id))
-                            }} /> {item.name}
-                        </label>)}</div>
-                    </details>
-                    {!!selected.length && <ul className="cc-wide cc-recipients" aria-label="Recipient review">{selected.map(item => <li key={item.id}>
-                        {item.name} · {addressFor(item, channel) ?? 'Missing address'} · {allowedFor(item, channel) ? 'Allowed' : 'Permission required'}
+                    <div className="cc-compose-row cc-wide"><span>From</span>
+                        <strong>{channel === 'email' ? directory.senderEmail || 'TournamentHQ Customer Services' : 'TournamentHQ Customer Services'}</strong>
+                    </div>
+                    <div className="cc-compose-row cc-wide">
+                        <label htmlFor="platform-composer-to">To</label>
+                        <input id="platform-composer-to" autoFocus key={channel} name="to" value={initialAddress} onChange={event => { setInitialAddress(event.target.value); setMissingWhatsApp(false); setWindowError('') }}
+                            type={channel === 'email' ? 'email' : 'tel'} multiple={channel === 'email'}
+                            list="platform-recipient-suggestions"
+                            placeholder={channel === 'email' ? 'Enter email address or search contacts' : 'Enter international number or search contacts'} maxLength={5100} />
+                        {channel === 'email' && <div className="cc-copy-toggles">
+                            <button type="button" aria-pressed={copy.cc} onClick={() => setCopy(current => ({ ...current, cc: !current.cc }))}>Cc</button>
+                            <button type="button" aria-pressed={copy.bcc} onClick={() => setCopy(current => ({ ...current, bcc: !current.bcc }))}>Bcc</button>
+                        </div>}
+                        <datalist id="platform-recipient-suggestions">
+                            {directory.contacts.filter(item => addressFor(item, channel)).map(item =>
+                                <option key={item.id} value={addressFor(item, channel)!} label={item.name} />)}
+                        </datalist>
+                    </div>
+                    {channel === 'email' && copy.cc && <label className="cc-compose-row cc-wide"><span>Cc</span><input name="cc" type="email" multiple /></label>}
+                    {channel === 'email' && copy.bcc && <label className="cc-compose-row cc-wide"><span>Bcc</span><input name="bcc" type="email" multiple /></label>}
+                    {!!selected.length && <ul className="cc-wide cc-recipients" aria-label="Selected contacts">{selected.map(item => <li key={item.id}>
+                        {item.name} · {addressFor(item, channel) ?? 'Missing address'}
+                        <button type="button" className="cc-icon" aria-label={'Remove ' + item.name} onClick={() => {
+                            if (item.id === startingId) setStartingId('')
+                            setExtras(items => items.filter(id => id !== item.id))
+                            setComposerDirty(true)
+                        }}><X size={14} /></button>
                     </li>)}</ul>}
-                    <label className="cc-wide">Template<select key={channel} defaultValue="" onChange={event => {
-                        const template = directory.templates.find(item => item.id === event.target.value)
-                        if (template) { setSubject(template.subject); setBody(template.body); setProviderTemplate(template.provider_template ?? '') }
-                    }}><option value="">Choose a template</option>
-                        {directory.templates.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select></label>
-                    {channel === 'email' && extras.length === 0 && <label className="cc-wide">CC<input name="cc" placeholder="Separate addresses with commas" /></label>}
-                    <label className="cc-wide">{channel === 'email' ? 'Subject' : 'Internal message title'}<input value={subject} onChange={event => setSubject(event.target.value)} required maxLength={200} /></label>
-                    {channel === 'whatsapp' ? <label className="cc-wide">Approved WhatsApp template<select required value={providerTemplate} onChange={event => setProviderTemplate(event.target.value)}>
+                    <label className="cc-wide cc-compose-row"><span>{channel === 'email' ? 'Subject' : 'Title'}</span><input value={subject} onChange={event => setSubject(event.target.value)} required maxLength={200} /></label>
+                    {channel === 'whatsapp' && <div className="cc-wide cc-whatsapp-window">
+                        <p role="status">{windowError || (checkingWindow ? 'Checking reply window…' : windowOpen && windowExpiry
+                            ? 'Reply window open until ' + readableDate(windowExpiry)
+                            : 'A free-form reply requires an open customer service window. Choose an approved template.')}</p>
+                        {windowOpen && <label className="cc-compose-check"><input type="checkbox" checked={preferTemplate} onChange={event => {
+                            setPreferTemplate(event.target.checked); setFiles([]); setLibraryId('')
+                        }} /> Use an approved template instead</label>}
+                    </div>}
+                    {channel === 'whatsapp' && !replyMode ? <label className="cc-wide">Approved WhatsApp template<select aria-label="Approved WhatsApp template" required value={providerTemplate} onChange={event => setProviderTemplate(event.target.value)}>
                         <option value="">Choose an approved template</option>
                         {Object.entries(directory.approved).map(([key, item]) => <option key={key} value={key}>{key}{item.document ? ' (document)' : ''}</option>)}
-                    </select></label> : <label className="cc-wide">Message<textarea value={body} onChange={event => setBody(event.target.value)} required rows={6} maxLength={channel === 'sms' ? 1000 : 20000} /></label>}
-                    <label>Documents<input name="documents" type="file" multiple={channel === 'email'} accept=".pdf,.docx" onChange={event => setFiles(Array.from(event.target.files ?? []))} /><small>PDF or Word (.docx), up to 5 MiB total.</small></label>
-                    <label>Library document<select name="library" value={libraryId} onChange={event => setLibraryId(event.target.value)}><option value="">None</option>
-                        {directory.library.map(item => <option key={item.id} value={item.id}>{item.filename}</option>)}
-                    </select></label>
+                    </select>{directory.approved[providerTemplate]?.preview && <small className="cc-body">{directory.approved[providerTemplate].preview}</small>}</label> : <label className="cc-wide cc-compose-message"><span className="cc-visually-hidden">Message</span><textarea aria-label="Message" placeholder="Write your message…" value={body} onChange={event => setBody(event.target.value)} required rows={6} maxLength={replyMode ? 4096 : channel === 'sms' ? 1000 : 20000} /></label>}
+                    {!replyMode && <>
+                        <input ref={attachmentInput} hidden aria-label="Attach documents" type="file" multiple={channel === 'email'} accept={channel === 'whatsapp' ? '.pdf' : '.pdf,.docx'} onChange={event => {
+                            setFiles(Array.from(event.target.files ?? []))
+                            event.target.value = ''
+                            setComposerDirty(true)
+                        }} />
+                        {files.map((file, index) => <div className="cc-wide cc-attachment" key={file.name + index}>
+                            <FileText size={18} /><div><strong>{file.name}</strong><small>Attachment</small></div>
+                            <button className="cc-icon" type="button" aria-label={'Remove ' + file.name} onClick={() => setFiles(items => items.filter((_, position) => position !== index))}><X size={16} /></button>
+                        </div>)}
+                    </>}
+                    {channel !== 'sms' && <label className="cc-wide cc-compose-check"><input type="checkbox" name="save_recipients" /> Save recipient to contacts</label>}
+                    {channel === 'email' && <p className="cc-wide">For individual service correspondence and requested information. Recipient opt-outs still apply.</p>}
+                    {channel === 'whatsapp' && missingWhatsApp && <label className="cc-wide">
+                        WhatsApp opt-in evidence<input name="permission_evidence" maxLength={500} placeholder="How and when the recipient opted in" />
+                    </label>}
+                    <details className="cc-wide cc-compose-options"><summary>Templates and more options</summary>
+                        <div className="cc-form-grid">
+                            {!replyMode && <label>Library document<select name="library" value={libraryId} onChange={event => setLibraryId(event.target.value)}><option value="">None</option>
+                                {directory.library.map(item => <option key={item.id} value={item.id}>{item.filename}</option>)}
+                            </select></label>}
+                            <label>Message template<select defaultValue="" onChange={event => {
+                                const template = directory.templates.find(item => item.id === event.target.value)
+                                if (template) { setPreferTemplate(Boolean(template.provider_template)); setSubject(template.subject); setBody(template.body); setProviderTemplate(template.provider_template ?? '') }
+                            }}><option value="">Choose a template</option>
+                                {directory.templates.filter(item => item.channel === channel).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select></label>
+                        </div>
+                    </details>
                 </fieldset>
                 {notice && <p role="status" className="cc-notice">{notice}</p>}
+                {templateName !== null && <div className="cc-template-name">
+                    <label>Template name<input autoFocus value={templateName} onChange={event => setTemplateName(event.target.value)} maxLength={120} /></label>
+                    <button type="button" className="cc-button" onClick={() => setTemplateName(null)}>Cancel</button>
+                    <button type="button" className="cc-button" disabled={busy || !templateName.trim()} onClick={() => void run(async () => {
+                        await call('add_template', { name: templateName.trim(), subject, body: body || 'Approved WhatsApp template', channel, provider_template: providerTemplate })
+                        await reloadDirectory()
+                        setTemplateName(null)
+                        setNotice('Template saved.')
+                    })}>Save template</button>
+                </div>}
                 </div><footer>
-                    <button type="button" className="cc-button" disabled={busy || !subject.trim() || !(channel === 'whatsapp' ? providerTemplate : body.trim())} onClick={() => {
-                        const name = window.prompt('Template name')
-                        if (name?.trim()) void run(async () => {
-                            await call('add_template', { name, subject, body: body || 'Approved WhatsApp template', channel, provider_template: providerTemplate })
-                            await reloadDirectory()
-                            setNotice('Template saved.')
-                        })
-                    }}>Save as template</button>
-                    <button type="submit" className="cc-button cc-primary" disabled={busy}>Save draft</button>
+                    <button type="submit" value="send" className="cc-button cc-primary" disabled={busy || Boolean(checkingWindow) || !directory.channels[channel]}><Send size={16} /> Send {channel === 'email' ? 'email' : channelNames[channel]}</button>
+                    {!replyMode && <button type="button" className="cc-compose-tool" aria-label="Attach documents" title="Attach documents" disabled={busy} onClick={() => attachmentInput.current?.click()}><Paperclip size={18} /></button>}
+                    <button type="button" className="cc-button" disabled={busy || replyMode || !subject.trim() || !(channel === 'whatsapp' ? providerTemplate : body.trim())}
+                        onClick={() => setTemplateName('')}>Save as template</button>
+                    <button type="submit" value="draft" className="cc-compose-tool cc-save-draft" disabled={busy}>Save draft</button>
+                    <button type="button" className="cc-compose-tool cc-discard-draft" aria-label="Discard draft" title="Discard draft" disabled={busy} onClick={() => setDiscard(true)}><Trash2 size={18} /></button>
                 </footer>
+            </form>}
+        </Modal>}
+        {confirmAction && <Modal compact title={confirmAction.label} description="Platform Communications" busy={busy} onClose={() => setConfirmAction(null)}>
+            <form className="cc-modal-content" onSubmit={event => {
+                event.preventDefault()
+                const value = String(new FormData(event.currentTarget).get('evidence') ?? '').trim()
+                if (confirmAction.evidence && !value) return
+                confirmAction.apply(value)
+                setConfirmAction(null)
+            }}>
+                {confirmAction.evidence && <div className="cc-modal-body"><label>Permission evidence<input name="evidence" autoFocus required maxLength={500} /></label></div>}
+                <footer><button type="button" className="cc-button" onClick={() => setConfirmAction(null)}>Back</button>
+                    <button type="submit" className="cc-button cc-primary">Confirm</button></footer>
             </form>
         </Modal>}
         {overlay === 'review' && <Modal title="Review draft" description="Check the recipients, message and attached documents before sending." busy={busy} onClose={() => setOverlay(null)}>
@@ -434,6 +821,7 @@ export function CustomerCommunications() {
                 <div className="cc-bar"><h4>{message.subject}</h4><span className="cc-status" data-status={message.status}>{statusLabel(message.status)}</span></div>
                 <p>{channelNames[message.channel]} · To {message.recipient}</p>
                 {!!message.cc.length && <p>CC {message.cc.join(', ')}</p>}
+                {!!message.bcc?.length && <p>BCC {message.bcc.join(', ')}</p>}
                 <p className="cc-body">{message.body}</p>
                 {!!message.document_names.length && <p>Documents {message.document_names.join(', ')}</p>}
             </article>)}
