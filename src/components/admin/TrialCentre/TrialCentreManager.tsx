@@ -99,6 +99,19 @@ export function TrialCentreManager() {
         catch (e) { setError(e instanceof Error ? e.message : 'Unable to update status.') } finally { setSaving(false) }
     }
 
+    async function setGuardianVerification(row: Trialist, verified: boolean) {
+        setSaving(true)
+        setError('')
+        setNotice('')
+        try {
+            await trialistService.setGuardianVerification(organisationId, row.id, verified)
+            setNotice(verified ? 'Adult guardian verification recorded.' : 'Adult guardian verification removed.')
+        } catch (error) {
+            setError(error instanceof Error ? error.message : 'Unable to update guardian verification.')
+        } finally {
+            setSaving(false)
+        }
+    }
     async function sendInvite(row: Trialist) {
         if (!organisationId) return
         try { setSaving(true); await trialistService.sendInvitation(organisationId, row.id); await load(); setNotice('Trial invitation sent.') }
@@ -165,6 +178,19 @@ export function TrialCentreManager() {
             <label className="flex items-center gap-3 text-sm font-semibold text-slate-300"><input type="checkbox" checked={form.eligible_for_match_trial} onChange={(e)=>update('eligible_for_match_trial',e.target.checked)}/>Eligible for match-trial RSVP</label>
             <label className="md:col-span-2 text-sm font-semibold text-slate-300">Private recruitment notes<textarea value={form.internal_notes} onChange={(e)=>update('internal_notes',e.target.value)} rows={4} className="mt-1 w-full rounded-xl border border-white/10 bg-[#071009] p-3 text-white"/></label>
         </div>
+        {selected && <section className="mt-6 rounded-2xl border border-white/10 bg-black/20 p-5">
+            <h4 className="font-black text-white">Verify an adult guardian</h4>
+            <p className="my-2 text-sm text-slate-300">Save the guardian email first. Verify the relationship and match the address to an authorised guardian in the same team’s contacts.</p>
+            <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={saving || !selected.guardian_email || !selected.team_id}
+                    onClick={() => void setGuardianVerification(selected, true)}
+                    className="rounded-xl border border-lime-300/40 px-4 py-2 font-bold text-lime-200 disabled:opacity-40">
+                    Record verified guardian
+                </button>
+                <button type="button" disabled={saving} onClick={() => void setGuardianVerification(selected, false)}
+                    className="rounded-xl border border-white/20 px-4 py-2 font-bold">Remove verification</button>
+            </div>
+        </section>}
         {selected && <div className="mt-6 rounded-2xl border border-white/10 bg-black/20 p-5"><div className="mb-4 flex items-center gap-2"><ClipboardCheck className="h-5 w-5 text-[#8cf566]"/><h4 className="font-black text-white">Coach Assessment</h4></div><div className="grid gap-4 md:grid-cols-3">{(['technical','tactical','physical','attitude','coachability','teamwork'] as const).map((key)=><label key={key} className="text-sm font-semibold capitalize text-slate-300">{key}<input type="number" min={1} max={5} value={assessment?.[key] ?? 3} onChange={(e)=>setAssessment((a)=>({...(a ?? { id:'', trialist_id:selected.id, organisation_id:organisationId, strengths:null, development_areas:null, coach_notes:null, public_feedback:null, recommendation:'keep_observing', created_at:'', updated_at:'', technical:3,tactical:3,physical:3,attitude:3,coachability:3,teamwork:3 }),[key]:Number(e.target.value)}))} className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"/></label>)}</div><div className="mt-4 grid gap-4 md:grid-cols-2">{(['strengths','development_areas','coach_notes','public_feedback'] as const).map((key)=><label key={key} className="text-sm font-semibold capitalize text-slate-300">{key.replace('_',' ')}<textarea value={assessment?.[key] ?? ''} onChange={(e)=>setAssessment((a)=>({...(a ?? { id:'', trialist_id:selected.id, organisation_id:organisationId, strengths:null, development_areas:null, coach_notes:null, public_feedback:null, recommendation:'keep_observing', created_at:'', updated_at:'', technical:3,tactical:3,physical:3,attitude:3,coachability:3,teamwork:3 }),[key]:e.target.value}))} rows={3} className="mt-1 w-full rounded-xl border border-white/10 bg-[#071009] p-3 text-white"/></label>)}</div><label className="mt-4 block text-sm font-semibold text-slate-300">Recommendation<select value={assessment?.recommendation ?? 'keep_observing'} onChange={(e)=>setAssessment((a)=>({...(a ?? { id:'', trialist_id:selected.id, organisation_id:organisationId, strengths:null, development_areas:null, coach_notes:null, public_feedback:null, recommendation:'keep_observing', created_at:'', updated_at:'', technical:3,tactical:3,physical:3,attitude:3,coachability:3,teamwork:3 }),recommendation:e.target.value as Exclude<TrialDecision,null>}))} className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white">{decisions.map((d)=><option key={d.value} value={d.value}>{d.label}</option>)}</select></label><div className="mt-4 flex flex-wrap gap-2"><button onClick={() => void saveAssessment()} disabled={saving} className="rounded-xl border border-[#8cf566]/40 px-4 py-3 font-black text-[#8cf566]"><Save className="mr-2 inline h-4 w-4"/>Save assessment</button><button onClick={() => void sendReport(selected)} disabled={saving || !assessment || !(selected.guardian_email ?? selected.email)} className="rounded-xl border border-white/10 px-4 py-3 font-black text-white disabled:opacity-40"><Mail className="mr-2 inline h-4 w-4"/>Send trial report</button></div></div>}
         </div><footer className="flex justify-end gap-2 border-t border-white/10 p-5"><button onClick={()=>setShowForm(false)} className="rounded-xl border border-white/10 px-4 py-3 font-bold text-white">Cancel</button><button onClick={()=>void saveTrialist()} disabled={saving} className="rounded-xl bg-[#8cf566] px-5 py-3 font-black text-black"><Save className="mr-2 inline h-4 w-4"/>{saving ? 'Saving…' : 'Save Trialist'}</button></footer></section></div>}
     </div>

@@ -1,14 +1,17 @@
 export function sessionReminderText(
   event: { title: string; starts_at: string; timezone: string; venue: string },
   organisation: string,
-  url: string,
+  url: string | null,
 ): string {
   const date = new Intl.DateTimeFormat("en-GB", {
     timeZone: event.timezone,
     dateStyle: "full",
     timeStyle: "short",
   }).format(new Date(event.starts_at));
-  return `${organisation}\nSession reminder: ${event.title}\n${date}\nVenue: ${event.venue || "To be confirmed"}\nPlease confirm availability: ${url}`;
+  const responseInstructions = url
+    ? `Please confirm availability: ${url}`
+    : "Please use your original private invitation to confirm availability.";
+  return `${organisation}\nSession reminder: ${event.title}\n${date}\nVenue: ${event.venue || "To be confirmed"}\n${responseInstructions}`;
 }
 export function reminderTemplateParameters(
   event: { title: string; starts_at: string; timezone: string; venue: string },

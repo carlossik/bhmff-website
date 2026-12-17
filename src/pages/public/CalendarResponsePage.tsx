@@ -8,6 +8,7 @@ type Details = {
   timezone: string;
   venue: string;
   response: string | null;
+  playerName?: string | null;
 };
 export function CalendarResponsePage() {
   const [details, setDetails] = useState<Details | null>(null);
@@ -65,7 +66,7 @@ export function CalendarResponsePage() {
               }).format(new Date(details.startsAt))}{" "}
               · {details.venue || "Venue TBC"}
             </p>
-            <p className="mt-5 font-bold">Can you attend?</p>
+            <p className="mt-5 font-bold">{details.playerName ? `Can ${details.playerName} attend?` : 'Can you attend?'}</p>
             <div className="mt-3 flex flex-wrap gap-3">
               {(
                 [

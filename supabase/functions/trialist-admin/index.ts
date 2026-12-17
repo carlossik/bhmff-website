@@ -1,13 +1,15 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@^2'
 
 type JsonRecord = Record<string, unknown>
-type AdminAction = 'send_invitation' | 'send_report'
+type AdminAction = 'send_invitation' | 'send_report' | 'verify_guardian' | 'revoke_guardian'
 
 type TrialistRow = {
     id: string
     organisation_id: string
     first_name: string
     last_name: string
+    team_id: string | null
+    date_of_birth: string | null
     guardian_email: string | null
     email: string | null
     trial_date: string | null
@@ -113,6 +115,14 @@ function trialDateText(value: string | null): string {
     })
 }
 
+function knownAdult(dateOfBirth: string | null, teamAge: string | null) {
+    if (!dateOfBirth || !['adult', 'adults', 'senior', 'seniors', 'veterans', 'vets', 'open age', 'open-age']
+        .includes(teamAge?.trim().toLowerCase() ?? '')) return false
+    const today = new Date()
+    today.setUTCFullYear(today.getUTCFullYear() - 18)
+    return /^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) && dateOfBirth <= today.toISOString().slice(0, 10)
+}
+
 async function sendResendEmail(input: {
     apiKey: string
     from: string
@@ -163,8 +173,7 @@ Deno.serve(async (request) => {
         if (
             !supabaseUrl ||
             !anonKey ||
-            !serviceRoleKey ||
-            !resendApiKey
+            !serviceRoleKey
         ) {
             throw new Error(
                 'Trial Centre server configuration is incomplete.',
@@ -201,7 +210,7 @@ Deno.serve(async (request) => {
         const trialistId = readString(bodyValue, 'trialistId')
 
         if (
-            !['send_invitation', 'send_report'].includes(action) ||
+            !['send_invitation', 'send_report', 'verify_guardian', 'revoke_guardian'].includes(action) ||
             !organisationId ||
             !trialistId
         ) {
@@ -235,7 +244,7 @@ Deno.serve(async (request) => {
         const { data: trialistData, error: trialistError } = await admin
             .from('club_trialists')
             .select(
-                'id,organisation_id,first_name,last_name,guardian_email,email,trial_date,venue_name,status,decision',
+                'id,organisation_id,first_name,last_name,team_id,date_of_birth,guardian_email,email,trial_date,venue_name,status,decision',
             )
             .eq('id', trialistId)
             .eq('organisation_id', organisationId)
@@ -247,18 +256,53 @@ Deno.serve(async (request) => {
         }
 
         const trialist = trialistData as TrialistRow
-        const recipientEmail =
-            trialist.guardian_email?.trim() || trialist.email?.trim() || ''
-
-        if (!recipientEmail) {
-            return jsonResponse(
-                {
-                    error:
-                        'Add a player or parent/guardian email address first.',
-                },
-                409,
-            )
+        if (action === 'revoke_guardian') {
+            const revoked = await admin.from('club_trial_guardian_verifications').delete()
+                .eq('trialist_id', trialistId).eq('organisation_id', organisationId)
+            if (revoked.error) throw new Error('Guardian verification could not be removed.')
+            return jsonResponse({ verified: false })
         }
+
+        const guardianEmail = trialist.guardian_email?.trim().toLowerCase() ?? ''
+        const guardianContacts = guardianEmail && trialist.team_id
+            ? await admin.from('communication_contacts').select('id,email')
+                .eq('organisation_id', organisationId).eq('team_id', trialist.team_id)
+                .eq('subject_type', 'guardian').eq('active', true)
+                .eq('operational_email_enabled', true).eq('email', guardianEmail).limit(2)
+            : { data: [], error: null }
+        if (guardianContacts.error) throw new Error('Guardian contact could not be verified.')
+        const guardian = guardianContacts.data?.length === 1 ? guardianContacts.data[0] : null
+        if (action === 'verify_guardian') {
+            if (bodyValue.confirmed !== true || !guardian || !trialist.team_id) {
+                return jsonResponse({ error: 'Confirm the guardian relationship and use a matching authorised guardian contact from the same team.' }, 409)
+            }
+            const saved = await admin.from('club_trial_guardian_verifications').upsert({
+                trialist_id: trialistId, organisation_id: organisationId, team_id: trialist.team_id,
+                contact_id: guardian.id, verified_email: guardianEmail, verified_by: userData.user.id,
+                verified_at: new Date().toISOString(),
+            })
+            if (saved.error) throw new Error('Guardian verification could not be recorded.')
+            return jsonResponse({ verified: true })
+        }
+
+        if (!resendApiKey) throw new Error('Trial Centre email is not configured.')
+        let recipientEmail = ''
+        if (guardian && trialist.team_id) {
+            const verified = await admin.from('club_trial_guardian_verifications').select('trialist_id')
+                .eq('trialist_id', trialistId).eq('organisation_id', organisationId).eq('team_id', trialist.team_id)
+                .eq('contact_id', guardian.id).eq('verified_email', guardianEmail).maybeSingle()
+            if (verified.error) throw new Error('Guardian verification could not be read.')
+            if (verified.data) recipientEmail = guardianEmail
+        }
+        if (!recipientEmail && trialist.team_id) {
+            const team = await admin.from('teams').select('age_group').eq('organisation_id', organisationId)
+                .eq('id', trialist.team_id).maybeSingle()
+            if (team.error) throw new Error('Trialist team age group could not be verified.')
+            if (knownAdult(trialist.date_of_birth, team.data?.age_group ?? null)) recipientEmail = trialist.email?.trim() ?? ''
+        }
+        if (!recipientEmail) return jsonResponse({
+            error: 'Verify an authorised adult guardian before sending invitations or reports for youth or unclassified trialists.',
+        }, 409)
 
         if (action === 'send_report') {
             const { data: assessmentData, error: assessmentError } =
