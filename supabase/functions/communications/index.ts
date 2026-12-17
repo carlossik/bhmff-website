@@ -78,6 +78,7 @@ type TemplateRow = {
 
 type RecipientInput = {
     officialUserId?: string | null
+    tournamentContactId?: string | null
     recipientName: string
     email: string | null
     phone: string | null
@@ -561,19 +562,6 @@ async function requireAccess(
         )
     }
 
-    if (platformAdmin) {
-        return {
-            admin,
-            user,
-            organisationId,
-            organisationName: organisation.name,
-            organisationType: organisation.organisation_type,
-            canSendGeneral: true,
-            canSendFinance: true,
-            isPlatformAdmin: true,
-        }
-    }
-
     const {
         data: membership,
         error: membershipError,
@@ -592,9 +580,17 @@ async function requireAccess(
         )
     }
 
+    if (!membership) {
+        throw new CommunicationsError(403, 'Active organisation membership is required for customer communications.')
+    }
+    const { data: actor, error: actorError } = await admin.from('profiles')
+        .select('active').eq('id', user.id).eq('active', true).maybeSingle()
+    if (actorError) throw new CommunicationsError(500, 'Unable to verify communications access.')
+    if (!actor) throw new CommunicationsError(403, 'Active profile is required for customer communications.')
+
     const canSendGeneral =
-        membership?.role === 'competition_manager' ||
-        membership?.role === 'super_admin'
+        membership.role === 'competition_manager' ||
+        membership.role === 'super_admin'
 
     let canSendFinance = canSendGeneral
 
@@ -634,7 +630,7 @@ async function requireAccess(
         organisationType: organisation.organisation_type,
         canSendGeneral,
         canSendFinance,
-        isPlatformAdmin: false,
+        isPlatformAdmin: Boolean(platformAdmin),
     }
 }
 
