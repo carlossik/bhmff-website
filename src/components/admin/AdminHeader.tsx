@@ -1,14 +1,18 @@
+import type { ReactNode } from 'react'
 import { formatAdminRole, type AdminProfile } from '../../services/accessControl'
 import { useOrganisation } from '../../context/OrganisationContext'
 import { CompetitionSelector } from './CompetitionSelector'
 type AdminHeaderProps = {
     profile: AdminProfile
     onLogout: () => void
+    notifications?: ReactNode
+    compact?: boolean
 }
 
 export function AdminHeader({
                                 profile,
                                 onLogout,
+                                notifications, compact = false,
                             }: AdminHeaderProps) {
 
     const {
@@ -29,6 +33,17 @@ export function AdminHeader({
                 : profile.role === 'delegated_admin'
                     ? currentOrganisation.delegated_admin_title?.trim() || formatAdminRole(profile.role)
                     : formatAdminRole(profile.role)
+
+    if (compact) return (
+        <header className="thq-compact-admin-header">
+            <a href="/" aria-label="TournamentHQ"><img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" /></a>
+            <div className="thq-compact-admin-account">
+                <span>{profile.full_name?.trim() || 'Administrator'}</span>
+                {notifications}
+                <button type="button" className="btn secondary small" onClick={onLogout}>Logout</button>
+            </div>
+        </header>
+    )
 
     return (
         <header className="adminHeader">
@@ -79,6 +94,7 @@ export function AdminHeader({
 
                     </div>
 
+                    {notifications}
                     <button
                         type="button"
                         className="btn secondary small"

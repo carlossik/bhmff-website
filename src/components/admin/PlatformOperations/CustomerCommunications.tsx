@@ -1,3 +1,4 @@
+import type { AdminNotification } from '../AdminNotifications'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Ellipsis, FileText, Mail, MessageCircle, Paperclip, Plus, Search, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
 import './CustomerCommunications.css'
@@ -126,7 +127,10 @@ function encode(file: File): Promise<{ filename: string; content: string }> {
     })
 }
 
-export function CustomerCommunications() {
+export function CustomerCommunications({ notificationTarget, notificationRevision }: {
+    notificationTarget?: AdminNotification | null
+    notificationRevision?: number
+} = {}) {
     const [directory, setDirectory] = useState(emptyDirectory)
     const [contactId, setContactId] = useState('')
     const [tab, setTab] = useState<Tab>('Inbox')
@@ -214,7 +218,7 @@ export function CustomerCommunications() {
     }, [contactId])
 
     useEffect(() => {
-        if (tab !== 'Inbox' || !contactId) return
+        if (tab !== 'Inbox' || !contactId || (notificationRevision ?? 0) > 0) return
         let active = true
         let loading = false
         const refresh = async () => {
@@ -234,7 +238,24 @@ export function CustomerCommunications() {
             window.clearInterval(timer)
             document.removeEventListener('visibilitychange', refresh)
         }
-    }, [contactId, tab])
+    }, [contactId, tab, Boolean(notificationRevision)])
+
+    useEffect(() => {
+        if (!notificationTarget?.target_id) return
+        setInboxChannel('all')
+        setInboxFolder('inbox')
+        setTab('Inbox')
+        if (notificationTarget.kind === 'communications.email.received') {
+            readIncoming(notificationTarget.target_id)
+        } else if (notificationTarget.kind === 'communications.whatsapp.received') {
+            setOpenedEmail(null)
+            setContactId(notificationTarget.target_id)
+        }
+    }, [notificationTarget])
+    useEffect(() => {
+        if (!notificationRevision || tab !== 'Inbox') return
+        void Promise.all([reloadMessages(), reloadIncoming(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(report)
+    }, [notificationRevision])
 
     const contact = directory.contacts.find(item => item.id === contactId)
     const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
