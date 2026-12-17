@@ -2,6 +2,10 @@ begin;
 insert into auth.users (id, email) values
  ('8300aa00-0000-4000-8000-000000000001','notice-admin@example.invalid'),
  ('8300aa00-0000-4000-8000-000000000002','notice-tenant@example.invalid');
+insert into public.profiles(id,email,active,role) values
+ ('8300aa00-0000-4000-8000-000000000001','notice-admin@example.invalid',true,'super_admin'),
+ ('8300aa00-0000-4000-8000-000000000002','notice-tenant@example.invalid',true,'super_admin')
+on conflict(id) do update set active=true;
 insert into public.platform_admins (user_id,active) values ('8300aa00-0000-4000-8000-000000000001',true);
 insert into public.platform_inbound_email(provider_id,sender,recipients,subject,received_at)
 values ('8300aa00-0000-4000-8000-000000000003','notice@example.invalid',array['test@example.invalid'],'Synthetic',now());
@@ -28,13 +32,24 @@ do $$ begin
         raise exception 'Read state not persisted to the inbox';
     end if;
 end $$;
+
+update public.profiles set active=false where id='8300aa00-0000-4000-8000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','8300aa00-0000-4000-8000-000000000001',true);
+do $$
+begin
+    if exists(select 1 from public.admin_notifications where target_id='8300aa00-0000-4000-8000-000000000003')
+       or has_function_privilege('anon','public.can_read_admin_notification(uuid,text,uuid)','EXECUTE') then
+        raise exception 'Disabled profile or anonymous helper grant';
+    end if;
+end;
+$$;
+reset role;
+update public.profiles set active=true where id='8300aa00-0000-4000-8000-000000000001';
+
 insert into public.organisations(id,name,slug,status,organisation_type) values
  ('8300aa00-0000-4000-8000-000000000004','Fixture Club A','notice-club-a','active','club'),
  ('8300aa00-0000-4000-8000-000000000005','Fixture Club B','notice-club-b','active','club');
-insert into public.profiles(id,email,active,role) values
- ('8300aa00-0000-4000-8000-000000000001','notice-admin@example.invalid',true,'super_admin'),
- ('8300aa00-0000-4000-8000-000000000002','notice-tenant@example.invalid',true,'super_admin')
-on conflict(id) do update set active=true;
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
  ('8300aa00-0000-4000-8000-000000000004','8300aa00-0000-4000-8000-000000000001','super_admin',true),
  ('8300aa00-0000-4000-8000-000000000005','8300aa00-0000-4000-8000-000000000002','super_admin',true);

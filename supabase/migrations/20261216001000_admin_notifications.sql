@@ -26,7 +26,7 @@ language sql stable security definer
 set search_path = ''
 as $$
     select p_recipient = auth.uid() and (
-        p_scope = 'personal' or (p_scope = 'club' and exists (
+        (p_scope = 'personal' and exists (select 1 from public.profiles where id = auth.uid() and active)) or (p_scope = 'club' and exists (
             select 1 from public.organisation_memberships m
             join public.organisations o on o.id = m.organisation_id
             join public.profiles p on p.id = m.user_id
@@ -34,7 +34,8 @@ as $$
               and m.active and p.active and o.status = 'active' and o.organisation_type = 'club'
               and m.role in ('super_admin', 'competition_manager')
         )) or (p_scope = 'platform' and exists (
-            select 1 from public.platform_admins where user_id = auth.uid() and active
+            select 1 from public.platform_admins a join public.profiles p on p.id = a.user_id
+            where a.user_id = auth.uid() and a.active and p.active
         ))
     );
 $$;
