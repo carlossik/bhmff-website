@@ -156,7 +156,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const [review, setReview] = useState<Message[]>([])
     const [scheduleAt, setScheduleAt] = useState('')
     const [inboxChannel, setInboxChannel] = useState<'all' | 'email' | 'whatsapp'>('all')
-    const [inboxFolder, setInboxFolder] = useState<'inbox' | 'sent' | 'drafts' | 'failed'>('inbox')
+    const [inboxFolder, setInboxFolder] = useState<'inbox' | 'received' | 'sent' | 'drafts' | 'failed'>('inbox')
     const [inboxSearch, setInboxSearch] = useState('')
     const [incoming, setIncoming] = useState<InboundRow[]>([])
     const [incomingMore, setIncomingMore] = useState(false)
@@ -261,6 +261,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
     directory.contacts.forEach(item => knownConversations.set(item.id, item.name))
     const inFolder = (message: Message) => {
+        if (inboxFolder === 'received') return false
         if (inboxChannel !== 'all' && message.channel !== inboxChannel) return false
         if (inboxFolder === 'drafts') return message.status === 'draft'
         if (inboxFolder === 'failed') return ['failed', 'bounced', 'unconfirmed'].includes(message.status)
@@ -274,7 +275,8 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const searchText = inboxSearch.trim().toLowerCase()
     const visibleThreads = [...conversationRows].filter(([id, message]) =>
         [knownConversations.get(id), message.subject, message.recipient].some(value => value?.toLowerCase().includes(searchText)))
-    const visibleIncoming = inboxFolder === 'inbox' && inboxChannel !== 'whatsapp'
+    const showInboundEmail = inboxFolder === 'received' || (inboxFolder === 'inbox' && inboxChannel !== 'whatsapp')
+    const visibleIncoming = showInboundEmail
         ? incoming.filter(row => [row.sender, row.subject].some(value => value.toLowerCase().includes(searchText)))
         : []
     const visibleHistory = (contactId ? history.records : messages).filter(inFolder)
@@ -562,7 +564,12 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
             })}>Refresh</button></header>
             <nav className="cc-inbox-controls" aria-label="Channel filters">
                 {(['all', 'email', 'whatsapp'] as const).map(method => <button type="button" key={method} className="cc-button"
-                    aria-pressed={inboxChannel === method} onClick={() => { setInboxChannel(method); setContactId(''); setOpenedEmail(null) }}>
+                    aria-pressed={inboxChannel === method} onClick={() => {
+                        if (inboxFolder === 'received' && method !== 'email') setInboxFolder('inbox')
+                        setInboxChannel(method)
+                        setContactId('')
+                        setOpenedEmail(null)
+                    }}>
                     {method === 'all' ? 'All' : channelNames[method]}</button>)}
                 <button type="button" className="cc-button" disabled title="SMS provider is not configured">SMS</button>
             </nav>
@@ -570,17 +577,24 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                 <aside className="cc-inbox-list" aria-label="Conversations">
                     <label className="cc-search"><Search size={17} /><input aria-label="Search conversations" placeholder="Search conversations…" value={inboxSearch} onChange={event => setInboxSearch(event.target.value)} /></label>
                     <nav className="cc-inbox-controls" aria-label="Message folders">
-                        {(['inbox', 'sent', 'drafts', 'failed'] as const).map(folder => <button type="button" key={folder}
-                            className="cc-button" aria-pressed={inboxFolder === folder} onClick={() => { setInboxFolder(folder); setContactId(''); setOpenedEmail(null) }}>{statusLabel(folder)}</button>)}
+                        {(['inbox', 'received', 'sent', 'drafts', 'failed'] as const).map(folder => <button type="button" key={folder}
+                            className="cc-button" aria-pressed={inboxFolder === folder} onClick={() => {
+                                setInboxFolder(folder)
+                                if (folder === 'received') setInboxChannel('email')
+                                setContactId('')
+                                setOpenedEmail(null)
+                            }}>{statusLabel(folder)}</button>)}
                     </nav>
-                    {!visibleThreads.length && !visibleIncoming.length && <p className="cc-empty">No conversations match these filters.</p>}
+                    {!visibleThreads.length && !visibleIncoming.length && <p className="cc-empty">
+                        {inboxFolder === 'received' && !searchText ? 'No received emails.' : 'No conversations match these filters.'}
+                    </p>}
                     {visibleIncoming.map(row => <button key={row.provider_id} type="button" className="cc-thread-row"
                         disabled={busy} aria-current={openedEmail?.provider_id === row.provider_id ? 'true' : undefined}
                         onClick={() => readIncoming(row.provider_id)}>
                         <span className="cc-bar"><strong>{row.sender}</strong><small>{row.unread ? 'Unread email' : 'Email'}</small></span>
                         <span>{row.subject || '(No subject)'}</span><small>{readableDate(row.received_at)}</small>
                     </button>)}
-                    {inboxFolder === 'inbox' && inboxChannel !== 'whatsapp' && incomingMore &&
+                    {showInboundEmail && incomingMore &&
                         <button type="button" className="cc-button" disabled={busy}
                             onClick={() => void run(() => reloadIncoming(incoming.length))}>Load older email</button>}
                     {visibleThreads.map(([id, item]) => <button key={id} type="button" className="cc-thread-row"
