@@ -28,6 +28,13 @@ insert into public.support_cases(organisation_id, requester, title, priority, re
 values ('fa000000-0000-4000-8000-000000000101','fa000000-0000-4000-8000-000000000006','Support fixture','normal','Finance must remain out of scope','active',now()+interval '5 minutes'),
        ('fa000000-0000-4000-8000-000000000101','fa000000-0000-4000-8000-000000000006','Expired support fixture','normal','Finance must remain out of scope','expired',now()-interval '1 minute');
 
+insert into public.club_seasons(id,organisation_id,name,season_label) values
+ ('fa000000-0000-4000-8000-000000000301','fa000000-0000-4000-8000-000000000101','Fixture season','Finance scope');
+insert into public.club_players(id,organisation_id,first_name,last_name) values
+ ('fa000000-0000-4000-8000-000000000302','fa000000-0000-4000-8000-000000000101','Synthetic','Finance');
+insert into public.club_player_charges(id,organisation_id,season_id,team_id,player_id,charge_type,amount_due) values
+ ('fa000000-0000-4000-8000-000000000401','fa000000-0000-4000-8000-000000000101','fa000000-0000-4000-8000-000000000301','fa000000-0000-4000-8000-000000000201','fa000000-0000-4000-8000-000000000302','custom',10);
+grant select,delete on public.club_player_charges to authenticated;
 grant select,insert on public.club_finance_access to authenticated;
 set local role authenticated;
 do $$
@@ -48,6 +55,13 @@ begin
        or public.club_finance_has_team_access(club_a,team_a) is distinct from (n between 1 and 4)
        or public.club_finance_has_team_access(club_a,team_b) is distinct from (n between 1 and 3) then
       raise exception 'Unexpected Finance scope for synthetic case %',n;
+    end if;
+    if exists(select 1 from public.club_player_charges where organisation_id=club_a) is distinct from (n between 1 and 4) then
+      raise exception 'Unexpected direct charge access: %',n;
+    end if;
+    if n in (4,5,6,7) then
+      delete from public.club_player_charges where organisation_id=club_a;
+      if found then raise exception 'Insufficient role deleted a charge: %',n; end if;
     end if;
     if n in (5,6,7) and exists(select 1 from public.club_finance_access where organisation_id=club_a) then
       raise exception 'Unrelated, platform/support, or revoked membership saw Finance grants: %',n;

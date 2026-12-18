@@ -77,4 +77,15 @@ grant execute on function public.club_finance_is_org_super_admin(uuid),
     public.club_finance_has_full_access(uuid), public.club_finance_has_team_access(uuid,uuid),
     public.club_finance_can_read_budget(uuid,uuid) to authenticated, service_role;
 
+-- Legacy charge policies also had a direct platform override. A restrictive
+-- boundary limits every existing permissive path, including legacy callers.
+create policy club_player_charges_require_finance_scope
+on public.club_player_charges as restrictive for all to authenticated
+using (public.club_finance_has_team_access(organisation_id, team_id))
+with check (public.club_finance_has_team_access(organisation_id, team_id));
+
+create policy club_player_charges_require_full_finance_delete
+on public.club_player_charges as restrictive for delete to authenticated
+using (public.club_finance_has_full_access(organisation_id));
+
 commit;
