@@ -795,6 +795,30 @@ function OperationalAdminPortal({
     })
     const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
     const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
+    const [financeAccess, setFinanceAccess] = useState<{
+        organisationId: string; userId: string; full: boolean; teams: string[]
+    } | null>(null)
+    useEffect(() => {
+        if (platformWorkspaceActive || !isClub || !workspaceMembership?.active ||
+            workspaceMembership.user_id !== effectiveProfile.id || workspaceMembership.role === 'super_admin') return
+        let alive = true
+        const organisationId = workspaceMembership.organisation_id
+        const userId = effectiveProfile.id
+        void supabase.from('club_finance_access').select('role,team_id')
+            .eq('organisation_id', organisationId).eq('user_id', userId).eq('active', true)
+            .then(({ data }) => {
+                if (!alive) return
+                const rows = data ?? []
+                setFinanceAccess({
+                    organisationId, userId,
+                    full: rows.some(row => row.role === 'treasurer' || row.role === 'finance_admin'),
+                    teams: [...new Set(rows.flatMap(row => row.role === 'team_manager' && row.team_id ? [row.team_id] : []))],
+                })
+            })
+        return () => { alive = false }
+    }, [effectiveProfile.id, isClub, platformWorkspaceActive, workspaceMembership])
+    const currentFinanceAccess = financeAccess?.organisationId === currentOrganisation?.id &&
+        financeAccess?.userId === effectiveProfile.id ? financeAccess : null
     const customerSupportAccess = Boolean(workspaceMembership?.active && workspaceMembership.role === 'super_admin' && currentOrganisation?.status === 'active')
     const canUseModule = useCallback(
         (module: AdminModule) => {
@@ -802,7 +826,13 @@ function OperationalAdminPortal({
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
             // A platform operator must never borrow another member’s club role.
-            if (module === 'Club Finance' && (!workspaceMembership?.active || workspaceMembership.user_id !== effectiveProfile.id)) return false
+            if (module === 'Club Finance') {
+                if (!workspaceMembership?.active || workspaceMembership.user_id !== effectiveProfile.id) return false
+                if (workspaceMembership.role === 'super_admin' || currentFinanceAccess?.full || currentFinanceAccess?.teams.length) {
+                    return canAccessModule('super_admin', module, false, organisationType, subscriptionPlan)
+                }
+                return false
+            }
             if (!workspaceMembership) return module === 'Dashboard'
             return canAccessModule(
                 workspaceMembership.role,
@@ -813,7 +843,7 @@ function OperationalAdminPortal({
             )
         },
         [
-            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.id,
+            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.id, currentFinanceAccess,
             organisationType,
             subscriptionPlan,
         ],
@@ -2486,7 +2516,8 @@ function OperationalAdminPortal({
                 return <GoalsManager />
 
             case 'Club Finance':
-                return <ClubFinanceDashboard />
+                return <ClubFinanceDashboard key={currentOrganisation?.id}
+                    scopedTeamIds={workspaceMembership?.role === 'super_admin' || currentFinanceAccess?.full ? undefined : currentFinanceAccess?.teams} />
 
             case 'Communications':
                 return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager /> : <TournamentCommunications />

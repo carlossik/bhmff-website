@@ -2,7 +2,7 @@ name: TournamentHQ quality
 on:
   pull_request:
   push:
-    branches: [main, staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre, codex/finance-navigation-hotfix]
+    branches: [main, staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre, codex/finance-navigation-hotfix, codex/finance-tenant-security]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,6 +45,8 @@ jobs:
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Check the tenant Finance Edge authorisation
+        run: deno test --allow-env supabase/functions/club-finance-dashboard/authorization_test.ts
       - name: Check and test the signed inbound email function
         run: |
           deno check --no-lock --node-modules-dir=none supabase/functions/platform-resend-inbound/index.ts supabase/functions/platform-customer-communications/index.ts
