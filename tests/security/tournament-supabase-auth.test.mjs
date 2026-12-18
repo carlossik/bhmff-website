@@ -264,12 +264,17 @@ test('real disposable Auth and database with captured invitation delivery', { ti
 
             const financeClub = 'f2000000-0000-4000-8000-000000000030'
             sql(`
+                BEGIN;
+                SET LOCAL request.jwt.claim.role = 'service_role';
                 INSERT INTO public.organisations(id,name,slug,status,organisation_type,subscription_plan,subscription_status)
                 VALUES ('${financeClub}','Release Finance Club','release-finance-club','active','club','enterprise','active');
                 INSERT INTO public.organisation_memberships(organisation_id,user_id,role,active)
                 VALUES ('${financeClub}','${ownerId}','super_admin',true);
                 INSERT INTO public.platform_admins(user_id,active) VALUES ('${ownerId}',true);
+                COMMIT;
             `)
+            assert.equal(sql(`SELECT subscription_plan || ':' || subscription_status FROM public.organisations
+                WHERE id='${financeClub}';`), 'enterprise:active', 'Finance fixture needs a billing-authorised club plan')
             const financePage = await instance.newPage()
             await financePage.route('**/*', route => [origin, api].includes(new URL(route.request().url()).origin)
                 ? route.continue() : route.abort())
