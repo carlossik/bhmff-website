@@ -1,3 +1,4 @@
+import { SquadGuardianMatch } from './SquadGuardianMatch'
 import { reviewSquadImport, type ImportIdentity } from '../../../services/clubSquadImport'
 import {
     useCallback,
@@ -1583,6 +1584,7 @@ export function SquadManager() {
                                                 >
                                                     Remove
                                                 </button>
+                                                {organisationId && teamId && <SquadGuardianMatch key={teamId + member.player.id} organisationId={organisationId} teamId={teamId} playerId={member.player.id} />}
                                             </td>
                                         </tr>
                                     ),
