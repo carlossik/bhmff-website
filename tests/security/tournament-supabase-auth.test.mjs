@@ -261,6 +261,45 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             await page.getByRole('heading', { name: 'My assignments' }).waitFor()
             await page.getByText('Assigned participant', { exact: true }).waitFor()
             assert.equal(await page.getByRole('heading', { name: 'My assignments' }).count(), 1)
+
+            const financeClub = 'f2000000-0000-4000-8000-000000000030'
+            sql(`
+                INSERT INTO public.organisations(id,name,slug,status,organisation_type,subscription_plan,subscription_status)
+                VALUES ('${financeClub}','Release Finance Club','release-finance-club','active','club','enterprise','active');
+                INSERT INTO public.organisation_memberships(organisation_id,user_id,role,active)
+                VALUES ('${financeClub}','${ownerId}','match_official',true);
+                INSERT INTO public.platform_admins(user_id,active) VALUES ('${ownerId}',true);
+            `)
+            const financePage = await instance.newPage()
+            await financePage.route('**/*', route => [origin, api].includes(new URL(route.request().url()).origin)
+                ? route.continue() : route.abort())
+            await financePage.addInitScript(id => {
+                if (!localStorage.getItem('tournamenthq-current-organisation')) {
+                    localStorage.setItem('tournamenthq-current-organisation', id)
+                }
+            }, financeClub)
+            await financePage.goto(origin + '/admin')
+            await financePage.getByRole('button', { name: 'Reject', exact: true }).click()
+            await financePage.locator('input[type="email"]').fill(owner)
+            await financePage.locator('input[type="password"]').fill(password)
+            await financePage.getByRole('button', { name: /^sign in$/i }).click()
+            const workspaces = financePage.getByLabel('Active workspace')
+            const finance = financePage.getByRole('button', { name: 'Club Finance', exact: true })
+            await finance.waitFor()
+            assert.equal(await workspaces.inputValue(), financeClub)
+            await finance.click()
+            await financePage.getByRole('heading', { name: 'Release Finance Club Finance' }).waitFor()
+            await workspaces.selectOption('platform')
+            await finance.waitFor({ state: 'hidden' })
+            await financePage.reload()
+            await workspaces.waitFor()
+            assert.equal(await workspaces.inputValue(), 'platform')
+            await workspaces.selectOption(organisation)
+            await financePage.getByText('Competition Administration', { exact: true }).waitFor()
+            assert.equal(await finance.count(), 0)
+            await workspaces.selectOption(financeClub)
+            await finance.waitFor()
+
         } finally {
             await instance.close()
         }
