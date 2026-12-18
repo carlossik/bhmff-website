@@ -6,8 +6,11 @@ insert into public.profiles(id,email,role,active)
 select id,email,'super_admin',true from auth.users where email in ('squad-admin@example.invalid','squad-platform@example.invalid')
 on conflict(id) do update set active=true;
 insert into public.platform_admins(user_id,active) values ('ac100000-0000-4000-8000-000000000002',true);
+-- Seed a paid workspace through the same billing guard used by production.
+select set_config('request.jwt.claim.role','service_role',true);
 insert into public.organisations(id,name,slug,status,organisation_type,subscription_status) values
  ('ac100000-0000-4000-8000-000000000003','Squad fixture','atomic-squad-fixture','active','club','active');
+select set_config('request.jwt.claim.role','authenticated',true);
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
  ('ac100000-0000-4000-8000-000000000003','ac100000-0000-4000-8000-000000000001','super_admin',true);
 insert into public.teams(id,organisation_id,name) values
