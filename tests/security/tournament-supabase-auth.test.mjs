@@ -300,6 +300,22 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             await workspaces.selectOption(financeClub)
             await finance.waitFor()
 
+            await financePage.setViewportSize({ width: 390, height: 844 })
+            await finance.click()
+            await financePage.getByRole('heading', { name: 'Release Finance Club Finance' }).waitFor()
+            assert.ok(await financePage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+                'The club Finance viewport must not scroll horizontally')
+
+            sql(`
+                UPDATE public.platform_admins SET active=false WHERE user_id='${ownerId}';
+                UPDATE public.organisation_memberships SET role='super_admin'
+                WHERE organisation_id='${financeClub}' AND user_id='${ownerId}';
+            `)
+            await financePage.reload()
+            await finance.waitFor()
+            assert.equal(await financePage.getByLabel('Active workspace').count(), 0)
+
+
         } finally {
             await instance.close()
         }
