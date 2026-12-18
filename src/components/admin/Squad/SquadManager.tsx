@@ -1,3 +1,4 @@
+import { SquadGuardianMatch } from './SquadGuardianMatch'
 import {
     useCallback,
     useEffect,
@@ -1594,6 +1595,7 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                                                 >
                                                     Remove
                                                 </button>
+                                                {organisationId && teamId && <SquadGuardianMatch key={teamId + member.player.id} organisationId={organisationId} teamId={teamId} playerId={member.player.id} />}
                                             </td>
                                         </tr>
                                     ),
@@ -1983,6 +1985,13 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                                 </button>
                             </div>
                         </form>
+                        {editingMember && organisationId && teamId && (
+                            <section className="border-t border-white/10 px-5 py-4" aria-label="Parent or guardian">
+                                <h3 className="text-sm font-bold">Parent or guardian</h3>
+                                <SquadGuardianMatch key={teamId + editingMember.player.id}
+                                    organisationId={organisationId} teamId={teamId} playerId={editingMember.player.id} />
+                            </section>
+                        )}
                     </div>
                 )}
 
