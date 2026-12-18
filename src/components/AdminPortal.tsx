@@ -798,7 +798,12 @@ function OperationalAdminPortal({
         effectiveProfile.currentOrganisation.subscription_plan
 
     const [squadTarget, setSquadTarget] = useState<{ organisationId: string; seasonId: string; teamId: string } | null>(null)
-    const [platformWorkspace, setPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
+    const [platformWorkspace, setPlatformWorkspace] = useState(() => {
+        if (!profile.isPlatformAdmin) return false
+        const preference = sessionStorage.getItem('thq-admin-workspace')
+        // Preserve a selected club on first visit after the workspace upgrade.
+        return preference ? preference === 'platform' : profile.currentOrganisation.organisation_type !== 'club'
+    })
     const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
     const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
     const canUseModule = useCallback(
@@ -806,6 +811,8 @@ function OperationalAdminPortal({
             if (module === 'Customer Support Centre') return platformWorkspaceActive
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
+            // Club Finance explicitly authorises platform administrators on its server endpoint.
+            if (module === 'Club Finance' && effectiveProfile.isPlatformAdmin) return isClub
             if (!workspaceMembership) return module === 'Dashboard'
             if (module === 'Registrations') {
                 const pilotOrganisation = import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID
@@ -823,7 +830,7 @@ function OperationalAdminPortal({
             )
         },
         [
-            workspaceMembership, platformWorkspaceActive,
+            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.isPlatformAdmin, isClub,
             organisationType,
             subscriptionPlan,
         ],
@@ -2638,7 +2645,7 @@ function OperationalAdminPortal({
                             if (target !== 'platform') switchOrganisation(target)
                         }}>
                         <option value="platform">TournamentHQ Platform</option>
-                        {organisationAccess.map(access => <option key={access.organisation.id} value={access.organisation.id}>{access.organisation.name}</option>)}
+                        {organisationAccess.map(access => <option key={access.organisation.id} value={access.organisation.id}>{access.organisation.name}{access.organisation.organisation_type === 'club' ? ' (Club Management)' : ' (Tournament Administration)'}</option>)}
                     </select>
                 </label>}
 

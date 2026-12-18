@@ -2,7 +2,7 @@ name: TournamentHQ quality
 on:
   pull_request:
   push:
-    branches: [main, staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre]
+    branches: [main, staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre, codex/finance-navigation-hotfix]
   workflow_dispatch:
 permissions:
   contents: read
