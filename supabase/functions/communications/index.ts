@@ -933,6 +933,8 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         await requireWhatsAppWorkspaceOwner(context)
         const mode = requiredString(body, 'onboardingMode')
         if (mode !== 'business_app' && mode !== 'platform') throw new CommunicationsError(400, 'Select a valid WhatsApp account type.')
+        const configId = mode === 'business_app' ? Deno.env.get('THQ_META_COEXISTENCE_CONFIG_ID')?.trim() : metaEnvironment('THQ_META_SIGNUP_CONFIG_ID')
+        if (!configId) throw new CommunicationsError(409, 'WhatsApp Business App Coexistence is not configured.')
         const { error: cleanupError } = await context.admin.from('whatsapp_onboarding_sessions').delete()
             .eq('organisation_id', context.organisationId).eq('user_id', context.user.id).lt('expires_at', new Date().toISOString())
         if (cleanupError) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
@@ -941,7 +943,7 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         }).select('id').single()
         if (error || !data) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
         return jsonResponse({ sessionId: data.id, appId: metaEnvironment('THQ_META_APP_ID'),
-            configId: mode === 'business_app' ? Deno.env.get('THQ_META_COEXISTENCE_CONFIG_ID')?.trim() || metaEnvironment('THQ_META_SIGNUP_CONFIG_ID') : metaEnvironment('THQ_META_SIGNUP_CONFIG_ID'),
+            configId,
             graphVersion: metaVersion() })
     }
     await requireWhatsAppWorkspaceOwner(context)
@@ -1711,6 +1713,9 @@ async function handleSend(
     const wantsClubWhatsApp = (context.organisationType === 'club' || Boolean(context.competitionId)) && explicitChannels.includes('whatsapp')
     // Club-owned API messages require an explicit review. Auto-routing never sends a different template silently.
     if (wantsClubWhatsApp) {
+        if (!controlledWhatsAppTest && context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()) {
+            throw new CommunicationsError(403, 'This synthetic workspace can only send the controlled WhatsApp acceptance test.')
+        }
         if (explicitChannels.length !== 1) throw new CommunicationsError(400, 'Send the reviewed WhatsApp template separately from other delivery channels.')
         if (!connectionReady(whatsappConnection)) throw new CommunicationsError(400, 'Connect or reconnect the organisation WhatsApp account before sending.')
         if (whatsappConnection?.requires_customer_activation && !whatsappConnection.customer_activated_at && !controlledWhatsAppTest) {
