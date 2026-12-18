@@ -8,8 +8,8 @@ on conflict(id) do update set active=true;
 insert into public.platform_admins(user_id,active) values ('ac100000-0000-4000-8000-000000000002',true);
 -- Seed a paid workspace through the same billing guard used by production.
 select set_config('request.jwt.claim.role','service_role',true);
-insert into public.organisations(id,name,slug,status,organisation_type,subscription_status) values
- ('ac100000-0000-4000-8000-000000000003','Squad fixture','atomic-squad-fixture','active','club','active');
+insert into public.organisations(id,name,slug,status,organisation_type,subscription_status,enabled_modules) values
+ ('ac100000-0000-4000-8000-000000000003','Squad fixture','atomic-squad-fixture','active','club','active',array['Calendar']);
 select set_config('request.jwt.claim.role','authenticated',true);
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
  ('ac100000-0000-4000-8000-000000000003','ac100000-0000-4000-8000-000000000001','super_admin',true);
@@ -60,4 +60,42 @@ begin
     end if;
 end;
 $test$;
+insert into public.communication_contacts(id,organisation_id,team_id,subject_type,display_name,email)
+values ('ac100000-0000-4000-8000-000000000006','ac100000-0000-4000-8000-000000000003',
+        'ac100000-0000-4000-8000-000000000004','guardian','Synthetic Guardian','guardian@example.invalid');
+select set_config('test.squad_player', (select id::text from public.club_players
+    where organisation_id='ac100000-0000-4000-8000-000000000003'), true);
+set local role authenticated;
+do $guardian$
+declare
+    org uuid := 'ac100000-0000-4000-8000-000000000003';
+    team uuid := 'ac100000-0000-4000-8000-000000000004';
+    contact uuid := 'ac100000-0000-4000-8000-000000000006';
+    player uuid := current_setting('test.squad_player')::uuid;
+begin
+    perform set_config('request.jwt.claim.sub','ac100000-0000-4000-8000-000000000002',true);
+    if exists (select 1 from public.list_squad_guardian_matches(org,team,player)) then
+        raise exception 'Platform-only actor saw guardian contacts';
+    end if;
+    begin
+        perform public.verify_calendar_guardian(contact,player);
+        raise exception 'Platform-only actor verified a guardian';
+    exception when insufficient_privilege then null;
+    end;
+
+    perform set_config('request.jwt.claim.sub','ac100000-0000-4000-8000-000000000001',true);
+    if (select count(*) from public.list_squad_guardian_matches(org,team,player) where contact_id=contact and not linked) <> 1 then
+        raise exception 'Club administrator could not find the existing guardian';
+    end if;
+    perform public.verify_calendar_guardian(contact,player);
+    if not exists (select 1 from public.list_squad_guardian_matches(org,team,player) where contact_id=contact and linked) then
+        raise exception 'Verified link was not saved';
+    end if;
+    perform public.verify_calendar_guardian(contact,player,true);
+    if exists (select 1 from public.list_squad_guardian_matches(org,team,player) where linked) then
+        raise exception 'Revoked link is still active';
+    end if;
+end;
+$guardian$;
+reset role;
 rollback;
