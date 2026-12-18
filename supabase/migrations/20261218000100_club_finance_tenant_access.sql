@@ -79,6 +79,18 @@ grant execute on function public.club_finance_is_org_super_admin(uuid),
 
 -- Legacy charge policies also had a direct platform override. A restrictive
 -- boundary limits every existing permissive path, including legacy callers.
+-- Replace known legacy policies that queried private membership tables as the caller.
+drop policy if exists club_player_charges_member_select on public.club_player_charges;
+create policy club_player_charges_member_select on public.club_player_charges
+for select to authenticated
+using (public.club_finance_has_team_access(organisation_id, team_id));
+
+drop policy if exists club_player_charges_member_write on public.club_player_charges;
+create policy club_player_charges_member_write on public.club_player_charges
+for all to authenticated
+using (public.club_finance_has_full_access(organisation_id))
+with check (public.club_finance_has_full_access(organisation_id));
+
 create policy club_player_charges_require_finance_scope
 on public.club_player_charges as restrictive for all to authenticated
 using (public.club_finance_has_team_access(organisation_id, team_id))
