@@ -110,7 +110,7 @@ async function retrieveAttachments(input: unknown, endpoint: string, apiKey: str
     return { attachments: files, skipped_attachments: skipped }
 }
 
-export async function receiveResendEmail(request: Request) {
+export async function receiveResendEmail(request: Request, makeAdmin = createAdminClient) {
     if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
     if (setting('ENABLED') !== 'true') return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
     const senders = setting('ALLOWED_SENDERS')
@@ -133,19 +133,19 @@ export async function receiveResendEmail(request: Request) {
     } catch {
         return jsonResponse({ error: 'Invalid webhook signature.' }, 400)
     }
-    if (event?.type !== 'email.received') return jsonResponse({ ok: true })
-    if (pilotSubject(event.data?.subject) === null ||
-        !allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true })
+    if (event?.type !== 'email.received') return jsonResponse({ ok: true, outcome: 'ignored_event' })
+    if (!allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_sender' })
+    if (pilotSubject(event.data?.subject) === null) return jsonResponse({ ok: true, outcome: 'filtered_subject' })
     const recipients = event.data?.to
     if (!Array.isArray(recipients) || !recipients.some(value =>
-        typeof value === 'string' && value.trim().toLowerCase() === testMailbox)) return jsonResponse({ ok: true })
+        typeof value === 'string' && value.trim().toLowerCase() === testMailbox)) return jsonResponse({ ok: true, outcome: 'filtered_recipient' })
     const id = event.data?.email_id
     if (typeof id !== 'string' || !providerIdPattern.test(id)) return jsonResponse({ error: 'Invalid email identifier.' }, 400)
     try {
-        const admin = createAdminClient()
+        const admin = makeAdmin()
         const existing = await admin.from('platform_inbound_email').select('provider_id').eq('provider_id', id).maybeSingle()
         if (existing.error) throw existing.error
-        if (existing.data) return jsonResponse({ ok: true })
+        if (existing.data) return jsonResponse({ ok: true, outcome: 'duplicate' })
         const endpoint = 'https://api.resend.com/emails/receiving/' + id
         const response = await fetch(endpoint, {
             headers: { Authorization: 'Bearer ' + apiKey }, redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -155,14 +155,14 @@ export async function receiveResendEmail(request: Request) {
         if (input.id !== id) throw new Error('Retrieved email ID mismatch.')
         const row = extractInboundEmail(input, inbox)
         const subject = pilotSubject(input.subject)
-        if (!row || subject === null || !allowedPilotSender(input.from, senders)) return jsonResponse({ ok: true })
+        if (!row || subject === null || !allowedPilotSender(input.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_retrieved_message' })
         const files = await retrieveAttachments(input.attachments, endpoint, apiKey, setting('PDF_SHA256'))
-        const { error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, ...files }, {
+        const { data, error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, ...files }, {
             onConflict: 'provider_id', ignoreDuplicates: true,
-        })
+        }).select('provider_id').maybeSingle()
         if (error) throw error
-        return jsonResponse({ ok: true })
+        return jsonResponse({ ok: true, outcome: data ? 'ingested' : 'duplicate' })
     } catch {
-        return jsonResponse({ error: 'Email could not be recorded.' }, 503)
+        return jsonResponse({ error: 'Email could not be recorded.', outcome: 'processing_failed' }, 503)
     }
 }

@@ -1,3 +1,3 @@
 import { receiveResendEmail } from './handler.ts'
 
-Deno.serve(receiveResendEmail)
+Deno.serve(request => receiveResendEmail(request))
