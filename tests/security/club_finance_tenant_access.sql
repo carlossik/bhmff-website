@@ -30,6 +30,8 @@ values ('fa000000-0000-4000-8000-000000000101','fa000000-0000-4000-8000-00000000
 
 insert into public.club_seasons(id,organisation_id,name,season_label) values
  ('fa000000-0000-4000-8000-000000000301','fa000000-0000-4000-8000-000000000101','Fixture season','Finance scope');
+insert into public.club_team_seasons(organisation_id,season_id,team_id) values
+ ('fa000000-0000-4000-8000-000000000101','fa000000-0000-4000-8000-000000000301','fa000000-0000-4000-8000-000000000201');
 insert into public.club_players(id,organisation_id,first_name,last_name) values
  ('fa000000-0000-4000-8000-000000000302','fa000000-0000-4000-8000-000000000101','Synthetic','Finance');
 insert into public.club_player_charges(id,organisation_id,season_id,team_id,player_id,charge_type,amount_due) values
