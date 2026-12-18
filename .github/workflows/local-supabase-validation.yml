@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [staging]
   push:
-    branches: [staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre]
+    branches: [staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre, codex/fcfs-main-reconciliation]
 permissions:
   contents: read
 jobs:
