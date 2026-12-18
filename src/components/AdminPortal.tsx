@@ -2636,8 +2636,8 @@ function OperationalAdminPortal({
                             setActiveTab(row.kind.startsWith('communications.club.template.') && visibleTabs.includes('WhatsApp Setup') ? 'WhatsApp Setup' : 'Communications')
                         }
                     }} />} />
-                {effectiveProfile.isPlatformAdmin && <label className="my-3 flex items-center gap-3">Active workspace
-                    <select className="rounded border border-lime-900 bg-[#152016] p-2" value={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
+                {effectiveProfile.isPlatformAdmin && <label className="my-3 flex flex-wrap items-center gap-3">Active workspace
+                    <select className="min-w-0 max-w-full rounded border border-lime-900 bg-[#152016] p-2" value={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
                         onChange={event => {
                             const target = event.target.value
                             sessionStorage.setItem('thq-admin-workspace', target === 'platform' ? 'platform' : 'organisation')
