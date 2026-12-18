@@ -267,7 +267,7 @@ test('real disposable Auth and database with captured invitation delivery', { ti
                 INSERT INTO public.organisations(id,name,slug,status,organisation_type,subscription_plan,subscription_status)
                 VALUES ('${financeClub}','Release Finance Club','release-finance-club','active','club','enterprise','active');
                 INSERT INTO public.organisation_memberships(organisation_id,user_id,role,active)
-                VALUES ('${financeClub}','${ownerId}','match_official',true);
+                VALUES ('${financeClub}','${ownerId}','super_admin',true);
                 INSERT INTO public.platform_admins(user_id,active) VALUES ('${ownerId}',true);
             `)
             const financePage = await instance.newPage()
@@ -305,6 +305,15 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             await financePage.getByRole('heading', { name: 'Release Finance Club Finance' }).waitFor()
             assert.ok(await financePage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
                 'The club Finance viewport must not scroll horizontally')
+
+            sql(`
+                UPDATE public.organisation_memberships SET role='match_official'
+                WHERE organisation_id='${financeClub}' AND user_id='${ownerId}';
+            `)
+            await financePage.reload()
+            await workspaces.waitFor()
+            await financePage.getByText('Club Administration', { exact: true }).waitFor()
+            assert.equal(await finance.count(), 0, 'Platform role alone must not expose Club Finance navigation')
 
             sql(`
                 UPDATE public.platform_admins SET active=false WHERE user_id='${ownerId}';

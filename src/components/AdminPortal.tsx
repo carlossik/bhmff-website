@@ -811,8 +811,8 @@ function OperationalAdminPortal({
             if (module === 'Customer Support Centre') return platformWorkspaceActive
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
-            // Club Finance explicitly authorises platform administrators on its server endpoint.
-            if (module === 'Club Finance' && effectiveProfile.isPlatformAdmin) return isClub
+            // A platform operator must never borrow another member’s club role.
+            if (module === 'Club Finance' && (!workspaceMembership?.active || workspaceMembership.user_id !== effectiveProfile.id)) return false
             if (!workspaceMembership) return module === 'Dashboard'
             if (module === 'Registrations') {
                 const pilotOrganisation = import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID
@@ -830,7 +830,7 @@ function OperationalAdminPortal({
             )
         },
         [
-            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.isPlatformAdmin, isClub,
+            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.id,
             organisationType,
             subscriptionPlan,
         ],
