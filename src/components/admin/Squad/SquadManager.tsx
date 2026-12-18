@@ -1225,7 +1225,12 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                         },
                     )
 
-            setImportReview({ organisationId, seasonId, teamId, entries: reviewSquadImport(rows, members.map(member => member.player)) })
+            setImportReview({ organisationId, seasonId, teamId, entries: reviewSquadImport(rows, members.map(member => member.player)).map(entry => {
+                    if (entry.row.sex && entry.row.sex !== 'not_specified' && !sexOptions.some(([option]) => option === entry.row.sex)) {
+                        entry.issues.push('Choose a supported value for the optional sex column.')
+                    }
+                    return entry
+                }) })
         } catch (error) {
             setError(error instanceof Error ? error.message : 'Unable to review CSV.')
         } finally {
@@ -1242,64 +1247,17 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
         setImportReview(null)
         setSaving(true)
         setError(null)
-        let completed = 0
         try {
-            for (
-                const row of rows
-            ) {
-                await clubSquadService
-                    .createMember(
-                        organisationId,
-                        seasonId,
-                        teamId,
-                        {
-                            first_name:
-                                row.first_name,
-                            last_name:
-                                row.last_name,
-                            photo_url: '',
-        public_name_enabled: false,
-                            email:
-                                row.email,
-                            phone:
-                                row.phone,
-                            squad_number:
-                                row.squad_number,
-                            position:
-                                row.position,
-                            registration_status:
-                                normaliseRegistration(
-                                    row.registration_status,
-                                ),
-                            sign_on_fee_amount:
-                                row.sign_on_fee_amount ||
-                                '0',
-                            sign_on_fee_status:
-                                normalisePayment(
-                                    row.sign_on_fee_status,
-                                ),
-                            notes:
-                                row.notes,
-                            active:
-                                true,
-                        },
-                        row.sex,
-                    )
-                completed++
-            }
-
-            setNotice(
-                `${rows.length} player${
-                    rows.length === 1
-                        ? ''
-                        : 's'
-                } imported.`,
-            )
-
+            const completed = await clubSquadService.importReviewedPlayers(organisationId, seasonId, teamId, rows.map(row => ({
+                first_name: row.first_name, last_name: row.last_name, photo_url: '', public_name_enabled: false,
+                email: row.email, phone: row.phone, squad_number: row.squad_number, position: row.position, sex: row.sex,
+                registration_status: normaliseRegistration(row.registration_status), sign_on_fee_amount: row.sign_on_fee_amount || '0',
+                sign_on_fee_status: normalisePayment(row.sign_on_fee_status), notes: row.notes, active: true,
+            })))
+            setNotice(completed + ' players imported.')
             await loadSquad()
-        } catch (caughtError) {
-            await loadSquad()
-            setError('Import stopped after ' + completed + ' of ' + rows.length + ' players. Review a fresh CSV before retrying.')
+        } catch {
+            setError('The import could not be confirmed. Refresh the squad and review the CSV again before retrying.')
         } finally {
             setSaving(false)
 

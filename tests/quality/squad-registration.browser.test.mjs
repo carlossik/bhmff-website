@@ -19,6 +19,7 @@ const fixtures = {
             if (location.search.includes('failure')) throw new Error('Synthetic lookup failure')
             return [{ contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Mobile ending 0123', linked: Boolean(playerId) }]
         },
+        importReviewedPlayers: async (...args) => { window.reviewedImport = args; return args[3].length },
         getSquad: async () => [{
         id: 'member', squad_number: 7, active: true, registration_status: 'registered',
         sign_on_fee_amount: 0, sign_on_fee_status: 'not_due', subs_status: 'not_due',
@@ -51,7 +52,7 @@ const fixtures = {
                 return { data: { ...contact, squad_contact_preference: args.p_preference }, error: null };
             }
             return { data: [
-                { contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Gu…', linked: true, has_relationship: true, relationship_label: 'Parent', is_primary: Boolean(window.primaryGuardian) },
+                { contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Guï¿½', linked: true, has_relationship: true, relationship_label: 'Parent', is_primary: Boolean(window.primaryGuardian) },
                 ...(window.additionalGuardian ? [{ contact_id: 'second', display_name: 'Second synthetic guardian', linked: true, has_relationship: true, relationship_label: window.additionalGuardian }] : []),
             ], error: null };
         },
@@ -62,7 +63,7 @@ const fixtures = {
     }`,    TeamPaymentSettings: `export const TeamPaymentSettings = () => null`,
 }
 
-async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnly = false) {
+async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnly = false, importOnly = false) {
     const server = await createServer({
         configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' },
         server: { host: '127.0.0.1', port: 0 },
@@ -97,6 +98,28 @@ async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnl
         await server.listen()
         const { port } = server.httpServer.address()
         browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+        if (importOnly) {
+            const page = await browser.newPage({viewport:{width:390,height:844}})
+            await page.goto('http://127.0.0.1:' + port + '/squad-registration-fixture?team=adult')
+            const upload = page.locator('input[type=file]')
+            const preview = page.getByRole('region',{name:'Review player import'})
+            const confirm = preview.getByRole('button',{name:'Import reviewed players'})
+            async function review(csv) {
+                await upload.setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv)})
+                await preview.waitFor()
+                assert.equal(await page.evaluate(() => window.reviewedImport),undefined)
+            }
+            await page.getByRole('button',{name:'Review CSV'}).waitFor()
+            await review('first_name,last_name\nSynthetic,Player')
+            await preview.getByText('Possible existing player in this squad.').waitFor()
+            assert.equal(await confirm.isDisabled(),true)
+            await preview.getByRole('button',{name:'Cancel'}).click()
+            await review('last_name,first_name\nExample,New')
+            await confirm.click()
+            assert.deepEqual(await page.evaluate(() => window.reviewedImport.slice(0,3)),['club','season','team'])
+            assert.equal(await page.evaluate(() => window.reviewedImport[3][0].first_name),'New')
+            return
+        }
         if (identifierOnly) {
             const page = await browser.newPage({viewport:{width:390,height:844}})
             page.setDefaultTimeout(7000)
@@ -236,7 +259,7 @@ async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnl
             if (!await edit.isVisible()) await page.getByLabel('Actions for Synthetic Player').click()
             await edit.click()
             await page.getByRole('heading', { name: 'Edit Player', exact: true }).waitFor()
-            if (mode === 'youth') await section.getByText('Synthetic guardian · Verified guardian').waitFor()
+            if (mode === 'youth') await section.getByText('Synthetic guardian ï¿½ Verified guardian').waitFor()
             else await section.getByText('Agreed to receive operational email').waitFor()
             assert.deepEqual(errors, [], errors.join('\n'))
             await page.close()
@@ -263,3 +286,5 @@ async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnl
 test('Squad registration opens Add Player and Edit Player for youth and adult teams', () => exerciseSquadRegistration())
 test('REG-016 manual Squad registration accepts a leading-zero identifier and discards cancelled edits', () => exerciseSquadRegistration(true))
 test('existing Guardian Save retries a rejected update with a deterministic UK locale', () => exerciseSquadRegistration(false,true))
+
+test('CR-007 previews Squad CSV and imports only after explicit confirmation', () => exerciseSquadRegistration(false,false,true))

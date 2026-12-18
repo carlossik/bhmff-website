@@ -8,6 +8,6 @@ mkdirSync(artifacts, { recursive: true })
 export default {
     paths: ['tests/acceptance/*.feature'],
     import: ['tests/acceptance/*.steps.ts'],
-    tags: [browser === 'webkit' ? 'not @chromium or @webkit' : browser === 'firefox' ? 'not @chromium or @firefox' : '', process.env.THQ_LOCAL_FULL_STACK === '1' ? '' : 'not @local-api', requested].filter(Boolean).map(tag => '(' + tag + ')').join(' and '),
+    tags: [browser === 'webkit' ? 'not @chromium or @webkit' : browser === 'firefox' ? 'not @chromium or @firefox' : '', process.env.THQ_LOCAL_FULL_STACK === '1' ? '' : 'not @local-api', process.env.THQ_LOCAL_SQUAD_IMPORT === '1' ? '' : 'not @local-squad-import', requested].filter(Boolean).map(tag => '(' + tag + ')').join(' and '),
     format: ['progress','html:'+artifacts+'/cucumber.html','json:'+artifacts+'/cucumber.json'],
 }

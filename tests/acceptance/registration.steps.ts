@@ -15,11 +15,11 @@ setDefaultTimeout(150_000)
 BeforeAll(() => {
     assert.ok(['chromium','firefox','webkit'].includes(profile),'Use chromium, firefox or webkit')
     mkdirSync(evidence,{recursive:true})
-    const feature = ['registration','registration-full-stack'].map(name=>readFileSync('tests/acceptance/'+name+'.feature','utf8')).join('\n')
+    const feature = ['registration','registration-full-stack','squad-import'].map(name=>readFileSync('tests/acceptance/'+name+'.feature','utf8')).join('\n')
     for (const match of feature.matchAll(/^ *(?<tags>@[^\n]+)\n *Scenario: (?<scenario>[^\n]+)/gm)) {
         const id = match.groups!.scenario.trim()
-        const module = match.groups!.tags.includes('@communications-parity') ? 'Communications' : 'Registration'
-        checks.set(id,{check:{id,scope:'shared',module,defects:match.groups!.tags.match(/REG-\d+/g) ?? []},status:'unexecuted'})
+        const module = match.groups!.tags.includes('@communications-parity') ? 'Communications' : match.groups!.tags.includes('@CR-007') ? 'Squad' : 'Registration'
+        checks.set(id,{check:{id,scope:'shared',module,defects:match.groups!.tags.match(/(?:REG|CR)-\d+/g) ?? []},status:'unexecuted'})
     }
 })
 
@@ -100,4 +100,18 @@ AfterAll(() => {
         sports:[],
     })
     writeFileSync(resolve(evidence,'quality.json'),JSON.stringify({commit,profile,environment:'synthetic-local',...report},null,2))
+})
+
+When('staff review a synthetic squad CSV', function () {
+    run(this,process.execPath,['--test','tests/quality/club-squad-import.test.mjs'])
+    run(this,process.execPath,['--test','--test-name-pattern=CR-007','tests/quality/squad-registration.browser.test.mjs'])
+})
+
+Then('an authorised import is atomic and rejects unverified guardian records', function () {
+    const migration = readFileSync('supabase/migrations/20261220007100_club_squad_atomic_import.sql','utf8')
+    const fixture = readFileSync('tests/security/club_squad_atomic_import.sql','utf8')
+    const statements = [migration,fixture].map(sql => sql.replace(/^\s*(begin|commit|rollback);\s*$/gmi,'')).join('\n')
+    const guarded = "begin;\ndo $$ begin if current_database()<>'thq_sport_phase2' then raise exception 'Disposable database only'; end if; end $$;\n"
+    run(this,'docker',['exec','-i','supabase_db_thq-contest-060-uat','psql','-Xq','-v','ON_ERROR_STOP=1','-U','supabase_admin','-d','thq_sport_phase2'],
+        guarded + statements.replace('create function public.import_club_squad_players','create or replace function public.import_club_squad_players') + '\nrollback;')
 })

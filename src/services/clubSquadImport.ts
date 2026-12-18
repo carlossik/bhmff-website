@@ -1,5 +1,5 @@
 type Identity = { first_name: string; last_name?: string | null; email?: string | null }
-export type ImportIdentity = Identity & { guardian_email: string; guardian_phone: string; guardian_name: string }
+export type ImportIdentity = Identity & { guardian_email: string; guardian_phone: string; guardian_name: string; sex?: string }
 
 export function reviewSquadImport<T extends ImportIdentity>(rows: T[], existing: Identity[]) {
     const nameKey = (row: Identity) => [row.first_name, row.last_name]
@@ -15,6 +15,7 @@ export function reviewSquadImport<T extends ImportIdentity>(rows: T[], existing:
         const name = nameKey(row)
         const email = emailKey(row)
         if (!row.first_name.trim()) issues.push('First name is missing.')
+        if (row.first_name.trim().length > 100 || (row.last_name?.trim().length ?? 0) > 100) issues.push('Names must be 100 characters or fewer.')
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) issues.push('Player email is invalid.')
         if (existingNames.has(name) || (email && existingEmails.has(email))) issues.push('Possible existing player in this squad.')
         if (seenNames.has(name) || (email && seenEmails.has(email))) issues.push('Possible duplicate in this file.')
