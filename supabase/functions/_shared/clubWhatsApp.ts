@@ -211,10 +211,13 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (scopedAccounts.length && !scopedAccounts.includes(input.wabaId)) {
         throw new Error('This WhatsApp account was not authorised in the connection flow.')
     }
-    const numbers = await metaRequest(`${input.wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,platform_type&limit=100`, token)
+    const numbers = await metaRequest(`${input.wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,platform_type,is_on_biz_app&limit=100`, token)
     const number = numbers.data?.find((item: any) => String(item.id) === input.phoneNumberId)
     if (!number || number.platform_type !== 'CLOUD_API') {
         throw new Error('Select a registered WhatsApp Cloud API number. Provider-hosted numbers may require migration by their account owner.')
+    }
+    if (input.onboardingMode === 'business_app' && number.is_on_biz_app !== true) {
+        throw new Error('Meta did not confirm Business App Coexistence for this number. No TournamentHQ connection was saved.')
     }
     const { data: existing, error: existingError } = await admin.from('organisation_whatsapp_connections')
         .select('organisation_id').eq('phone_number_id', input.phoneNumberId).maybeSingle()
