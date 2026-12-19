@@ -790,10 +790,9 @@ function OperationalAdminPortal({
     const [platformWorkspace, setPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
     const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
     const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
-    const customerSupportAccess = Boolean(workspaceMembership?.active && workspaceMembership.role === 'super_admin' && currentOrganisation?.status === 'active')
     const canUseModule = useCallback(
         (module: AdminModule) => {
-            if (module === 'Customer Support Centre') return platformWorkspaceActive || customerSupportAccess
+            if (module === 'Customer Support Centre') return platformWorkspaceActive
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
             if (!workspaceMembership) return module === 'Dashboard'
@@ -806,7 +805,7 @@ function OperationalAdminPortal({
             )
         },
         [
-            workspaceMembership, platformWorkspaceActive, customerSupportAccess,
+            workspaceMembership, platformWorkspaceActive,
             organisationType,
             subscriptionPlan,
         ],
@@ -873,7 +872,7 @@ function OperationalAdminPortal({
     )
 
     const platformNotificationAccess = platformWorkspaceActive
-    const clubNotificationId = !platformWorkspaceActive && isClub && (visibleTabs.includes('Communications') || customerSupportAccess) &&
+    const clubNotificationId = !platformWorkspaceActive && isClub && visibleTabs.includes('Communications') &&
         ['super_admin', 'competition_manager'].includes(workspaceMembership?.role ?? '')
         ? effectiveProfile.currentOrganisation.id : null
     const notificationAccess = platformNotificationAccess || Boolean(clubNotificationId)
@@ -2508,10 +2507,10 @@ function OperationalAdminPortal({
                 )
 
             case 'Customer Support Centre':
-                return <SupportCentre key={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
-                    organisationId={platformWorkspaceActive ? null : currentOrganisation?.id ?? null}
+                return platformWorkspaceActive ? <SupportCentre key="platform"
+                    organisationId={null}
                     notificationRevision={notifications.revision}
-                    targetId={notificationTarget?.kind === 'support.case.updated' ? notificationTarget.target_id : null} />
+                    targetId={notificationTarget?.kind === 'support.case.updated' ? notificationTarget.target_id : null} /> : null
             case 'Customer Communications':
                 return <CustomerCommunications notificationTarget={notificationTarget} notificationRevision={notifications.revision} />
             case 'Platform Operations':
@@ -2558,7 +2557,7 @@ function OperationalAdminPortal({
                 <AdminHeader profile={effectiveProfile} onLogout={onLogout}
                     compact={platformWorkspaceActive || activeTab === 'Customer Support Centre'}
                     notifications={notificationAccess && <AdminNotificationBell feed={notifications} userId={effectiveProfile.id} open={row => {
-                        if (row.kind === 'support.case.updated' && (row.scope === 'platform' ? platformWorkspaceActive : row.organisation_id === clubNotificationId)) {
+                        if (row.kind === 'support.case.updated' && row.scope === 'platform' && platformWorkspaceActive) {
                             setNotificationTarget({ ...row })
                             setActiveTab('Customer Support Centre')
                         } else if (row.kind === 'communications.email.received' || row.kind === 'communications.whatsapp.received') {
