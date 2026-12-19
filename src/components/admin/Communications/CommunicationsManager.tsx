@@ -504,7 +504,17 @@ export function CommunicationsManager() {
                 </div>
             )}
 
-            {isClub && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId} onChanged={() => void load(true)} />}
+            <nav aria-label="Club communications" className="flex flex-wrap gap-3">
+                <a href="#club-email" className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 font-bold text-[#08120c]">
+                    <Mail aria-hidden="true" className="h-4 w-4" /> Email and message history
+                </a>
+                {isClub && organisationId && <a href="#club-whatsapp" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2 font-bold text-white">
+                    <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp setup
+                </a>}
+            </nav>
+            <div id="club-email" className="scroll-mt-28">
+                <h2 className="text-xl font-bold text-white">Club email and messages</h2>
+            </div>
 
             {providers.length > 0 && (
                 <section className="grid gap-4 md:grid-cols-3">
@@ -897,6 +907,10 @@ export function CommunicationsManager() {
                     </div>
                 </div>
             </section>
+
+            {isClub && organisationId && <section id="club-whatsapp" className="scroll-mt-28" aria-label="Club WhatsApp">
+                <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId} onChanged={() => void load(true)} />
+            </section>}
 
             <CommunicationComposerModal
                 open={composerOpen}
