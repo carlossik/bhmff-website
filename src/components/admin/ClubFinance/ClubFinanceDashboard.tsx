@@ -1,3 +1,4 @@
+import { PaymentRequestDraft } from './PaymentRequestDraft'
 import {
     type ReactNode,
     useCallback,
@@ -2079,6 +2080,11 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
+            {tab === 'overview' && summary && fullFinanceAccess && (
+                <PaymentRequestDraft organisationName={currentOrganisation.name} currency={currency}
+                    charged={summary.totalCharged} paid={summary.totalCollected}
+                    outstanding={summary.outstandingTotal} overdue={summary.overdueTotal} />
+            )}
             {tab === 'overview' && summary && (
                 <div className="space-y-5">
                     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">

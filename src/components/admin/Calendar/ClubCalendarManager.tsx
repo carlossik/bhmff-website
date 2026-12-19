@@ -29,6 +29,16 @@ type Fixture = {
   status: string;
   club_opponents: { name: string } | null;
 };
+const responseFilters = [
+  ["all", "All"],
+  ["yes", "Confirmed"],
+  ["no", "Declined"],
+  ["maybe", "Maybe"],
+  ["outstanding", "No response"],
+] as const;
+type ResponseFilter = (typeof responseFilters)[number][0];
+
+const shareSessionNotice = "A club session is scheduled. Please contact your club for details and confirm your availability via your private invitation.";
 const fresh = (): CalendarDraft => ({
   teamId: "",
   seasonId: "",
@@ -75,6 +85,29 @@ export function ClubCalendarManager() {
   const [responses, setResponses] = useState<
     Awaited<ReturnType<typeof clubCalendarService.responses>>
   >([]);
+  const [responseFilter, setResponseFilter] = useState<ResponseFilter>("all");
+  const responseGroup = (response: string | null) => response || "outstanding";
+  const participantResponses = new Map<string, typeof responses[number]>();
+  for (const row of responses) {
+    if (!row.response && !["accepted", "dry_run"].includes(row.status)) continue;
+    const key = row.playerId ? `player:${row.playerId}` : `contact:${row.contactId}`;
+    const previous = participantResponses.get(key);
+    if (!previous || (row.respondedAt ?? "") > (previous.respondedAt ?? "")) {
+      participantResponses.set(key, row);
+    }
+  }
+  const invited = [...participantResponses.values()];
+  const visibleResponses = invited.filter(
+    (row) => responseFilter === "all" || responseGroup(row.response) === responseFilter,
+  );
+  const responseRate = invited.length
+    ? Math.round(invited.filter((row) => row.response).length / invited.length * 100)
+    : 0;
+  const responseTones = { yes: "text-emerald-300", no: "text-red-300", maybe: "text-amber-200", outstanding: "text-slate-200" };
+  const responseColors = { yes: "#7bdba0", no: "#e88989", maybe: "#e4c467", outstanding: "#536c55" };
+  const counts = responseFilters.slice(1).map(([key, label]) => ({
+    key: key as keyof typeof responseTones, label, count: invited.filter(row => responseGroup(row.response) === key).length,
+  }));
   const [members, setMembers] = useState<AdminUser[]>([]);
   const [coachTeam, setCoachTeam] = useState("");
   const [coachUser, setCoachUser] = useState("");
@@ -248,6 +281,7 @@ export function ClubCalendarManager() {
   }
   async function open(e: CalendarEvent) {
     setSelected(e);
+    setResponseFilter("all");
     setRoster([]);
     setResponses([]);
     setError("");
@@ -288,6 +322,19 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
+  async function remindOutstanding(event: CalendarEvent) {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const queued = await clubCalendarService.queueOutstandingReminders(event.id);
+      setNotice(queued ? `${queued} email reminder${queued === 1 ? "" : "s"} queued.` : "No eligible outstanding email reminders to queue.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Reminders could not be queued.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function mark(id: string, value: string) {
     if (!selected) return;
     try {
@@ -323,7 +370,8 @@ export function ClubCalendarManager() {
     }
   }
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 font-sans">
+      <div className="space-y-5" hidden={Boolean(selected)}>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black">Club calendar</h2>
@@ -338,7 +386,7 @@ export function ClubCalendarManager() {
           onClick={() => newEvent()}
           disabled={!teams.length || !seasons.length}
         >
-          Add session or event
+          + New session
         </button>
       </header>
       {error && (
@@ -569,6 +617,7 @@ export function ClubCalendarManager() {
           ))}
         </details>
       )}
+      </div>
       {form && (
         <Modal
           title={editing ? "Edit this occurrence" : "Add session or event"}
@@ -794,9 +843,14 @@ export function ClubCalendarManager() {
         </Modal>
       )}
       {selected && (
-        <Modal title={selected.title} onClose={() => setSelected(null)}>
+        <section aria-label="Session RSVP dashboard" className="space-y-4">
+          <header className="flex flex-wrap justify-between gap-3">
+            <div><button type="button" className="text-sm text-lime-300" onClick={() => setSelected(null)}>← Club calendar</button>
+              <h2 className="mt-1 text-2xl font-bold">{selected.title}</h2></div>
+            <button type="button" className="rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008]" onClick={() => newEvent()}>+ New session</button>
+          </header>
           <p className="text-sm text-slate-400">
-            {teamName(selected.team_id)} · {selected.venue || "Venue TBC"} ·{" "}
+            {teamName(selected.team_id)} · {calendarDate(selected.starts_at, selected.timezone)} · {selected.venue || "Venue TBC"} ·{" "}
             {selected.status}
           </p>
           {error && (
@@ -834,7 +888,64 @@ export function ClubCalendarManager() {
               )}
             </div>
           )}
-          <h3 className="my-3 font-bold">Attendance</h3>
+          <section className="rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h3 className="text-lg font-bold">RSVP and attendance</h3>
+            {selected.status === "scheduled" && <div className="flex flex-wrap gap-2">
+              <button type="button" className={button} disabled={busy || !counts.some(item => item.key === "outstanding" && item.count)} onClick={() => void remindOutstanding(selected)}>Remind outstanding</button>
+              <a className={button} target="_blank" rel="noopener noreferrer"
+                href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share to WhatsApp</a>
+              <button type="button" className={button} onClick={() => void navigator.clipboard.writeText(shareSessionNotice)
+                .then(() => setNotice("Group-safe session notice copied."))
+                .catch(() => setError("The clipboard is unavailable. Use Share to WhatsApp."))}>Copy invitation</button>
+            </div>}
+          </div>
+          {notice && <p role="status" className="mt-2 text-sm text-lime-200">{notice}</p>}
+          <dl className="my-4 grid grid-cols-3 gap-2 lg:grid-cols-6">
+            {[{ label: "Invited", value: invited.length, tone: "" },
+              ...counts.map(item => ({ label: item.label, value: item.count, tone: responseTones[item.key] })),
+              { label: "Response rate", value: responseRate + "%", tone: "text-lime-200" }].map(item =>
+              <div key={item.label} className="min-w-0 rounded-lg border border-[#30462c] bg-[#1b2a1c] p-2 sm:p-3">
+                <dt className="text-xs text-[#a0b39b]">{item.label}</dt>
+                <dd className={`mt-1 text-2xl font-bold ${item.tone}`}>{item.value}</dd>
+              </div>)}
+          </dl>
+          <div role="img" aria-label={counts.map(item => `${item.label}: ${item.count}`).join(", ")}
+            className="mb-4 flex h-2.5 overflow-hidden rounded-full bg-[#29392a]">
+            {counts.map(item => <span key={item.key} style={{ flexGrow: item.count, backgroundColor: responseColors[item.key] }} />)}
+          </div>
+          <div className="mb-3 flex flex-wrap gap-2" aria-label="RSVP response filters">
+            {responseFilters.map(([filter, label]) => (
+              <button key={filter} type="button" className={`rounded-lg border border-[#40513b] px-3 py-2 text-xs font-semibold ${responseFilter === filter ? "bg-lime-300 text-black" : ""}`}
+                aria-pressed={responseFilter === filter} onClick={() => setResponseFilter(filter)}>{label}</button>
+            ))}
+          </div>
+          {!visibleResponses.length ? <p className="text-sm text-slate-400">No invitations match this filter.</p> :
+            <table style={{ minWidth: 0 }} className="w-full table-fixed text-left text-xs sm:text-sm">
+              <thead className="bg-[#1a291b] text-[#a0b39b]"><tr><th className="p-2">Player</th><th className="p-2">Guardian / contact</th><th className="p-2">Response</th><th className="hidden p-2 sm:table-cell">Responded</th></tr></thead>
+              <tbody>{visibleResponses.map(row => {
+                const state = counts.find(item => item.key === responseGroup(row.response)) ?? counts[counts.length - 1];
+                return <tr key={row.playerId ?? row.contactId} className="border-b border-[#30402f]">
+                  <td className="break-words p-2 font-semibold">{row.playerName ?? row.contactName}</td>
+                  <td className="break-words p-2">{row.playerName ? row.contactName : "—"}</td>
+                  <td className="p-2"><span className={`rounded bg-[#243328] px-1.5 py-1 font-semibold ${responseTones[state.key]}`}>{state.label}</span>
+                    {row.respondedAt && <small className="mt-1 block text-[#a0b39b] sm:hidden">{calendarDate(row.respondedAt)}</small>}</td>
+                  <td className="hidden break-words p-2 sm:table-cell">{row.respondedAt ? calendarDate(row.respondedAt) : "—"}</td>
+                </tr>;
+              })}</tbody>
+            </table>}
+          </section>
+          {responses.length > 0 && <details className="mt-3 text-sm">
+            <summary>Delivery details by channel</summary>
+            {responses.map((r) => (
+              <p key={`${r.contactId}:${r.playerId ?? ""}:${r.channel}`}>
+                {r.contactName}{r.playerName ? ` · ${r.playerName}` : ""} · {r.channel} · {r.status}
+                {r.error ? ` · ${r.error}` : ""}
+              </p>
+            ))}
+          </details>}
+          <details className="mt-5">
+            <summary className="mb-3 cursor-pointer font-bold text-lime-200">Record actual attendance</summary>
           {roster.length === 0 && (
             <p className="text-sm text-slate-400">
               No active squad members for this team and season.
@@ -859,21 +970,8 @@ export function ClubCalendarManager() {
               </select>
             </label>
           ))}
-          <h3 className="mb-3 mt-6 font-bold">Reminder delivery and RSVP</h3>
-          {responses.length === 0 && (
-            <p className="text-sm text-slate-400">
-              No reminders processed yet. Responses appear here once contacts
-              receive their private reply link.
-            </p>
-          )}
-          {responses.map((r, i) => (
-            <p key={i} className="mb-2 text-sm">
-              {r.contactName} · {r.channel} · {r.status} ·{" "}
-              {r.response || "No reply"}
-              {r.error ? ` · ${r.error}` : ""}
-            </p>
-          ))}
-        </Modal>
+          </details>
+        </section>
       )}
     </div>
   );

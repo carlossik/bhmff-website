@@ -215,6 +215,14 @@ export const clubSquadService = {
         ).map(mapRow)
     },
 
+    async importReviewedPlayers(organisationId: string, seasonId: string, teamId: string, rows: ClubSquadMemberFormValues[]): Promise<number> {
+        const { data, error } = await supabase.rpc('import_club_squad_players', {
+            p_org: organisationId, p_season: seasonId, p_team: teamId, p_rows: rows,
+        })
+        throwSupabaseError(error, 'Could not import the reviewed squad')
+        return Number(data ?? 0)
+    },
+
     async createMember(
         organisationId: string,
         seasonId: string,

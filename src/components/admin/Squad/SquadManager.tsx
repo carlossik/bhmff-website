@@ -1,3 +1,5 @@
+import { SquadGuardianMatch } from './SquadGuardianMatch'
+import { reviewSquadImport, type ImportIdentity } from '../../../services/clubSquadImport'
 import {
     useCallback,
     useEffect,
@@ -268,6 +270,10 @@ export function SquadManager() {
     const [teamId, setTeamId] =
         useState('')
 
+    const [importReview, setImportReview] = useState<{
+        organisationId: string; seasonId: string; teamId: string;
+        entries: ReturnType<typeof reviewSquadImport<ClubSquadCsvRow & ImportIdentity>>
+    } | null>(null)
     const [members, setMembers] =
         useState<
             ClubSquadMember[]
@@ -936,7 +942,7 @@ export function SquadManager() {
         )
     }
 
-    async function importCsv(
+    async function previewCsv(
         file: File,
     ) {
         if (
@@ -954,8 +960,9 @@ export function SquadManager() {
             setSaving(true)
             setError(null)
 
-            const text =
-                await file.text()
+            setImportReview(null)
+            if (file.size > 1024 * 1024) throw new Error('The CSV must be 1 MB or smaller.')
+            const text = (await file.text()).replace(/^\uFEFF/, '')
 
             const lines =
                 text
@@ -1004,8 +1011,9 @@ export function SquadManager() {
                 )
             }
 
-            const rows:
-                ClubSquadCsvRow[] =
+            if (new Set(headers).size !== headers.length) throw new Error('CSV column names must be unique.')
+            if (lines.length > 501) throw new Error('Review a maximum of 500 players per file.')
+            const rows =
                 lines
                     .slice(1)
                     .map(
@@ -1027,7 +1035,11 @@ export function SquadManager() {
                                     ] ??
                                     ''
 
+                            if (values.length !== headers.length) throw new Error('A CSV row has a different number of fields than its header.')
                             return {
+                                guardian_name: value('guardian_name'),
+                                guardian_email: value('guardian_email'),
+                                guardian_phone: value('guardian_phone'),
                                 first_name:
                                     value(
                                         'first_name',
@@ -1071,75 +1083,35 @@ export function SquadManager() {
                             }
                         },
                     )
-                    .filter(
-                        (row: ClubSquadCsvRow) =>
-                            Boolean(
-                                row.first_name.trim(),
-                            ),
-                    )
 
-            for (
-                const row of rows
-            ) {
-                await clubSquadService
-                    .createMember(
-                        organisationId,
-                        seasonId,
-                        teamId,
-                        {
-                            first_name:
-                                row.first_name,
-                            last_name:
-                                row.last_name,
-                            photo_url: '',
-        public_name_enabled: false,
-                            email:
-                                row.email,
-                            phone:
-                                row.phone,
-                            squad_number:
-                                row.squad_number,
-                            position:
-                                row.position,
-                            registration_status:
-                                normaliseRegistration(
-                                    row.registration_status,
-                                ),
-                            sign_on_fee_amount:
-                                row.sign_on_fee_amount ||
-                                '0',
-                            sign_on_fee_status:
-                                normalisePayment(
-                                    row.sign_on_fee_status,
-                                ),
-                            notes:
-                                row.notes,
-                            active:
-                                true,
-                        },
-                    )
-            }
+            setImportReview({ organisationId, seasonId, teamId, entries: reviewSquadImport(rows, members.map(member => member.player)) })
+        } catch (error) {
+            setError(error instanceof Error ? error.message : 'Unable to review CSV.')
+        } finally {
+            setSaving(false)
+        }
+    }
 
-            setNotice(
-                `${rows.length} player${
-                    rows.length === 1
-                        ? ''
-                        : 's'
-                } imported.`,
-            )
+    async function applyCsvReview() {
+        if (!importReview || !organisationId || !seasonId || !teamId || saving ||
+            importReview.organisationId !== organisationId || importReview.seasonId !== seasonId ||
+            importReview.teamId !== teamId || importReview.entries.some(entry => entry.issues.length)) return
 
+        const rows = importReview.entries.map(entry => entry.row)
+        setImportReview(null)
+        setSaving(true)
+        setError(null)
+        try {
+            const completed = await clubSquadService.importReviewedPlayers(organisationId, seasonId, teamId, rows.map(row => ({
+                first_name: row.first_name, last_name: row.last_name, photo_url: '', public_name_enabled: false,
+                email: row.email, phone: row.phone, squad_number: row.squad_number, position: row.position,
+                registration_status: normaliseRegistration(row.registration_status), sign_on_fee_amount: row.sign_on_fee_amount || '0',
+                sign_on_fee_status: normalisePayment(row.sign_on_fee_status), notes: row.notes, active: true,
+            })))
+            setNotice(completed + ' players imported.')
             await loadSquad()
-        } catch (caughtError) {
-            console.error(
-                caughtError,
-            )
-
-            setError(
-                caughtError instanceof
-                    Error
-                    ? caughtError.message
-                    : 'Unable to import CSV.',
-            )
+        } catch {
+            setError('The import could not be confirmed. Refresh the squad and review the CSV again before retrying.')
         } finally {
             setSaving(false)
 
@@ -1162,6 +1134,23 @@ export function SquadManager() {
 
     return (
         <div className="space-y-5">
+            {importReview && importReview.organisationId === organisationId && importReview.seasonId === seasonId && importReview.teamId === teamId &&
+                <section aria-label="Review player import" className="rounded-2xl border border-white/10 bg-[#0b1510] p-5">
+                    <h3 className="!text-xl font-bold text-white">Review player import</h3>
+                    <p className="mt-2 text-sm text-slate-300">{importReview.entries.length} rows · {importReview.entries.filter(entry => entry.issues.length).length} need attention. The review has made no changes.</p>
+                    <div className="my-4 max-h-72 overflow-auto">
+                        <table className="w-full text-left text-sm"><thead><tr><th scope="col">CSV row</th><th scope="col">Player</th><th scope="col">Review</th></tr></thead>
+                            <tbody>{importReview.entries.map(({row, rowNumber, issues}) => <tr key={rowNumber} className="border-t border-white/10">
+                                <td className="py-2">{rowNumber}</td><td>{row.first_name} {row.last_name}</td><td>{issues.join(' ') || 'Ready'}</td>
+                            </tr>)}</tbody>
+                        </table>
+                    </div>
+                    <div className="flex flex-wrap gap-3">
+                        <button type="button" className="rounded-xl border border-white/15 px-4 py-2" onClick={() => setImportReview(null)}>Cancel</button>
+                        <button type="button" className="rounded-xl bg-lime-300 px-4 py-2 font-bold text-black disabled:opacity-40"
+                            disabled={saving || importReview.entries.some(entry => entry.issues.length)} onClick={() => void applyCsvReview()}>Import reviewed players</button>
+                    </div>
+                </section>}
             <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[#0b1510] p-5 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8cf566]">
@@ -1192,9 +1181,10 @@ export function SquadManager() {
                                     .files?.[0]
 
                             if (file) {
-                                void importCsv(
+                                void previewCsv(
                                     file,
                                 )
+                                event.target.value = ''
                             }
                         }}
                     />
@@ -1213,7 +1203,7 @@ export function SquadManager() {
                         className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white disabled:opacity-40"
                     >
                         <Upload className="h-4 w-4" />
-                        Import CSV
+                        Review CSV
                     </button>
 
                     <button
@@ -1594,6 +1584,7 @@ export function SquadManager() {
                                                 >
                                                     Remove
                                                 </button>
+                                                {organisationId && teamId && <SquadGuardianMatch key={teamId + member.player.id} organisationId={organisationId} teamId={teamId} playerId={member.player.id} />}
                                             </td>
                                         </tr>
                                     ),
