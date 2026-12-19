@@ -54,6 +54,17 @@ Deno.test('Meta signup preserves the click, and silent popup, cancellation and f
         await assert.rejects(stalled.promise, /check its status/)
         assert.equal(timers.size, 0)
 
+        const longSignup = launchEmbeddedSignup({
+            ...prepared,
+            signup: { ...prepared.signup, expiresAt: new Date(Date.now() + 29 * 60 * 1000).toISOString() },
+        }, () => Promise.reject(new Error('unexpected connection')))
+        events.dispatchEvent(new Event('blur'))
+        assert.equal([...timers.values()].some(timer => timer.delay === 5 * 60 * 1000), false)
+        const expiry = [...timers.values()].find(timer => timer.delay > 25 * 60 * 1000)
+        assert.ok(expiry, 'active Coexistence uses the server-issued expiry')
+        elapse(expiry.delay)
+        await assert.rejects(longSignup.promise, /did not receive a completion callback/)
+
         const standard = launchEmbeddedSignup({ ...prepared, onboardingMode: 'platform' }, () => Promise.resolve())
         assert.equal((options?.extras as Record<string, string>).featureType, undefined)
         standard.cancel()

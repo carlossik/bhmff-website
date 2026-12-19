@@ -1,5 +1,5 @@
 import { parseEmbeddedSignupEvent, type OnboardingMode } from '../../../supabase/functions/_shared/whatsapp/embeddedSignupProtocol.ts'
-export type SignupSession = { sessionId: string; appId: string; configId: string; graphVersion: string }
+export type SignupSession = { sessionId: string; appId: string; configId: string; graphVersion: string; expiresAt?: string }
 export type SignupCompletion = { sessionId: string; code: string; wabaId: string; phoneNumberId?: string }
 type FacebookSdk = {
     init(options: Record<string, unknown>): void
@@ -47,7 +47,18 @@ export function launchEmbeddedSignup(prepared: PreparedWhatsAppSignup,
     let cancel = () => {}
     const promise = new Promise<void>((resolve, reject) => {
         if (activeSignup) { reject(new Error('Complete or cancel the open Meta window first.')); return }
-        if (Date.now() - prepared.preparedAt > 9 * 60 * 1000) { reject(new Error('Refresh the connection options and try again.')); return }
+        const now = Date.now()
+        const expiresAt = Date.parse(prepared.signup.expiresAt ?? '')
+        const isBusinessApp = prepared.onboardingMode === 'business_app'
+        const hasServerExpiry = Number.isFinite(expiresAt)
+        if ((hasServerExpiry && expiresAt <= now) ||
+            ((!isBusinessApp || !hasServerExpiry) && now - prepared.preparedAt > 9 * 60 * 1000)) {
+            reject(new Error('Your connection options have expired. Refresh and try again.'))
+            return
+        }
+        const remaining = isBusinessApp && hasServerExpiry
+            ? Math.min(expiresAt - now, 30 * 60 * 1000)
+            : 5 * 60 * 1000
         activeSignup = true
         let code: string | undefined
         let ids: Pick<SignupCompletion, 'wabaId' | 'phoneNumberId'> | undefined
@@ -92,7 +103,12 @@ export function launchEmbeddedSignup(prepared: PreparedWhatsAppSignup,
                 settle(new Error('Meta did not finish authorisation. Refresh options before trying again.'))
             }
         }
-        const timeout = window.setTimeout(() => settle(new Error('Meta did not complete the connection. Refresh options and try again.')), 5 * 60 * 1000)
+        const timeout = window.setTimeout(() => {
+            const received = code ? 'TournamentHQ received Meta authorisation, but no matching sender details.'
+                : ids ? 'TournamentHQ received sender details, but no Meta authorisation.'
+                    : 'TournamentHQ did not receive a completion callback from Meta.'
+            settle(new Error(received + ' Refresh options to check the saved connection. If Meta already created your account, reuse those assets.'))
+        }, remaining)
         popupTimer = window.setTimeout(() => {
             if (document.hasFocus()) settle(new Error('Meta did not respond. Allow popups for this site, then refresh options and try again.'))
         }, 20000)
