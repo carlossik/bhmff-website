@@ -32,6 +32,8 @@ export function WhatsAppConnectionPanel({
     const controlledTest = useMemo(() => whatsAppConnectionService.controlledTest(organisationId, competitionId), [organisationId, competitionId])
     const [revision, setRevision] = useState(0)
     const cancelRef = useRef<(() => void) | null>(null)
+    const cancelConnectionRef = useRef<(() => void) | null>(null)
+    const [connecting, setConnecting] = useState(false)
 
     useEffect(() => {
         let active = true
@@ -40,7 +42,9 @@ export function WhatsAppConnectionPanel({
         setApprovedTemplates(0)
         setPrepared(null)
         setStatus(null)
+        setConnecting(false)
         setBusy(false)
+        setConnecting(false)
         setError('')
         void whatsAppConnectionService.status(organisationId, competitionId).then(async (result) => {
             if (!active) return
@@ -51,19 +55,42 @@ export function WhatsAppConnectionPanel({
                 if (active) setPrepared(connection)
             }
         }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to load WhatsApp settings.') })
-        return () => { active = false; cancelRef.current?.(); cancelRef.current = null }
+        return () => { active = false; cancelRef.current?.(); cancelRef.current = null; cancelConnectionRef.current = null }
     }, [organisationId, competitionId, mode, revision, templatesOnly])
 
     function connect() {
-        if (!prepared || !ownsNumber) return
+        if (busy || cancelRef.current || !prepared || !ownsNumber) return
         setBusy(true)
+        setConnecting(true)
         setError('')
-        const attempt = whatsAppConnectionService.connect(organisationId, prepared, competitionId)
         let active = true
+        let attempt: ReturnType<typeof whatsAppConnectionService.connect>
+        try {
+            attempt = whatsAppConnectionService.connect(organisationId, prepared, competitionId)
+        } catch {
+            setPrepared(null)
+            setError('Could not start Meta login. Refresh options and try again.')
+            setConnecting(false)
+            setBusy(false)
+            return
+        }
         cancelRef.current = () => { active = false; attempt.cancel() }
-        void attempt.promise.then(() => { if (active) onChanged?.() })
-            .catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to connect WhatsApp.') })
-            .finally(() => { if (active) { setBusy(false); cancelRef.current = null; setRevision((value) => value + 1) } })
+        cancelConnectionRef.current = attempt.cancel
+        void attempt.promise.then(() => {
+            if (!active) return
+            onChanged?.()
+            setRevision((value) => value + 1)
+        }).catch((caught) => {
+            if (!active) return
+            setPrepared(null)
+            setError(caught instanceof Error ? caught.message : 'Unable to connect WhatsApp. Refresh options and try again.')
+        }).finally(() => {
+            if (!active) return
+            setBusy(false)
+            setConnecting(false)
+            cancelRef.current = null
+            cancelConnectionRef.current = null
+        })
     }
     async function renewPlatformToken() {
         if (!renewToken.trim()) { setError('Enter the new access token.'); return }
@@ -144,6 +171,7 @@ export function WhatsAppConnectionPanel({
             </label>
             <button className={button} disabled={busy || !prepared || !ownsNumber} onClick={connect}>{busy ? 'Connecting…' : status.connected ? 'Reconnect with Meta' : 'Connect with Meta'}</button>
             <button className={button} disabled={busy} onClick={() => setRevision((value) => value + 1)}>Refresh options</button>
+            {connecting && <button type="button" className={button} onClick={() => cancelConnectionRef.current?.()}>Cancel connection</button>}
         </div>}
                 {eligible && <button type="button" className="mt-3 rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008] disabled:opacity-50" disabled={busy} onClick={() => void checkReadiness()}>Check customer account</button>}
               </section>

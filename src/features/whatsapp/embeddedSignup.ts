@@ -1,4 +1,4 @@
-import { parseEmbeddedSignupEvent, type OnboardingMode } from '../../../supabase/functions/_shared/whatsapp/embeddedSignupProtocol'
+import { parseEmbeddedSignupEvent, type OnboardingMode } from '../../../supabase/functions/_shared/whatsapp/embeddedSignupProtocol.ts'
 export type SignupSession = { sessionId: string; appId: string; configId: string; graphVersion: string }
 export type SignupCompletion = { sessionId: string; code: string; wabaId: string; phoneNumberId?: string }
 type FacebookSdk = {
@@ -36,6 +36,7 @@ function loadSdk(): Promise<FacebookSdk> {
 
 export async function prepareEmbeddedSignup(signup: SignupSession, onboardingMode: OnboardingMode): Promise<PreparedWhatsAppSignup> {
     const sdk = await loadSdk()
+    if (typeof sdk.init !== 'function' || typeof sdk.login !== 'function') throw new Error('Meta login did not initialise. Refresh options and try again.')
     sdk.init({ appId: signup.appId, version: signup.graphVersion, autoLogAppEvents: false, xfbml: false })
     return { signup, sdk, onboardingMode, preparedAt: Date.now() }
 }
@@ -52,8 +53,13 @@ export function launchEmbeddedSignup(prepared: PreparedWhatsAppSignup,
         let ids: Pick<SignupCompletion, 'wabaId' | 'phoneNumberId'> | undefined
         let completing = false
         let settled = false
+        let popupTimer: number | undefined
+        let completionTimer: number | undefined
+        const clearPopupTimer = () => window.clearTimeout(popupTimer)
         const closeListeners = () => {
             window.clearTimeout(timeout)
+            clearPopupTimer()
+            window.removeEventListener('blur', clearPopupTimer)
             window.removeEventListener('message', onMessage)
         }
         const settle = (error?: unknown) => {
@@ -61,6 +67,7 @@ export function launchEmbeddedSignup(prepared: PreparedWhatsAppSignup,
             settled = true
             activeSignup = false
             closeListeners()
+            window.clearTimeout(completionTimer)
             if (error) reject(error)
             else resolve()
         }
@@ -68,24 +75,38 @@ export function launchEmbeddedSignup(prepared: PreparedWhatsAppSignup,
             if (!code || !ids || settled || completing) return
             completing = true
             closeListeners()
-            void finish({ ...ids, code, sessionId: prepared.signup.sessionId }).then(() => settle(), settle)
+            completionTimer = window.setTimeout(() => settle(new Error(
+                'Meta authorised the request, but TournamentHQ did not confirm the connection. Refresh options to check its status before trying again.',
+            )), 30000)
+            const completion = { ...ids, code, sessionId: prepared.signup.sessionId }
+            void Promise.resolve().then(() => finish(completion)).then(() => settle(), settle)
         }
         const onMessage = (event: MessageEvent) => {
             const next = parseEmbeddedSignupEvent(event.origin, event.data, prepared.onboardingMode)
-            if (next?.kind === 'complete') {
+            if (!next) return
+            clearPopupTimer()
+            if (next.kind === 'complete') {
                 ids = { wabaId: next.wabaId, phoneNumberId: next.phoneNumberId }
                 complete()
-            } else if (next?.kind === 'cancelled' || next?.kind === 'error') {
-                settle(new Error('Meta did not finish authorisation. Restart when you are ready to complete the Meta steps.'))
+            } else {
+                settle(new Error('Meta did not finish authorisation. Refresh options before trying again.'))
             }
         }
-        const timeout = window.setTimeout(() => settle(new Error('The Meta connection timed out. Start again.')), 5 * 60 * 1000)
-        cancel = () => { if (!completing) settle(new Error('Meta connection cancelled.')) }
+        const timeout = window.setTimeout(() => settle(new Error('Meta did not complete the connection. Refresh options and try again.')), 5 * 60 * 1000)
+        popupTimer = window.setTimeout(() => {
+            if (document.hasFocus()) settle(new Error('Meta did not respond. Allow popups for this site, then refresh options and try again.'))
+        }, 20000)
+        cancel = () => settle(new Error(completing
+            ? 'Stopped waiting for confirmation. Refresh options to check whether the connection was saved.'
+            : 'Meta connection cancelled. Close the Meta window if it is open, then refresh options.'))
+        window.addEventListener('blur', clearPopupTimer, { once: true })
         window.addEventListener('message', onMessage)
+        // Call the SDK in the click stack so the browser retains user activation.
         try {
             prepared.sdk.login(response => {
                 if (settled || completing) return
-                code = response.authResponse?.code
+                clearPopupTimer()
+                code = response?.authResponse?.code
                 if (!code) { settle(new Error('Meta did not authorise the connection.')); return }
                 complete()
             }, {
