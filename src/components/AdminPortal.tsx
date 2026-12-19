@@ -897,7 +897,7 @@ function OperationalAdminPortal({
                         items: section.items.filter(
                             (item) => {
                                 if (
-                                    isClub &&
+                                    !platformWorkspaceActive && isClub &&
                                     item.module ===
                                     'Organisations'
                                 ) {
