@@ -940,9 +940,10 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         if (cleanupError) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
         const { data, error } = await context.admin.from('whatsapp_onboarding_sessions').insert({
             organisation_id: context.organisationId, user_id: context.user.id, onboarding_mode: mode,
-        }).select('id').single()
+            ...(mode === 'business_app' ? { expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString() } : {}),
+        }).select('id,expires_at').single()
         if (error || !data) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
-        return jsonResponse({ sessionId: data.id, appId: metaEnvironment('THQ_META_APP_ID'),
+        return jsonResponse({ sessionId: data.id, expiresAt: data.expires_at, appId: metaEnvironment('THQ_META_APP_ID'),
             configId,
             graphVersion: metaVersion() })
     }
