@@ -69,16 +69,16 @@ export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, se
         finally { setBusy(false); setActivateConfirmed(false) }
     }
 
-    return <section className="wa-template" aria-label="WhatsApp readiness and controlled test">
-        <h3>Readiness and test</h3>
+    return <section className="wa-template" aria-label="WhatsApp connection readiness">
+        <h3>Connection readiness</h3>
         <ul>
             <li>Customer account: {connected ? accountLabel : 'Awaiting Meta authorisation'}</li>
             <li>Connection: {ready ? 'Credentials available' : 'Complete setup or reconnect'}</li>
             <li>Approved Utility templates: {templates.length}</li>
-            <li>Synthetic test recipient: {status?.configured ? 'Ending ' + status.recipientEnding : 'Awaiting an authorised test number'}</li>
+            {status?.configured && <li>Synthetic test recipient: ending {status.recipientEnding}</li>}
         </ul>
         {error && <p role="alert">{error}</p>}
-        {ready && <button type="button" disabled={busy} onClick={() => void check(false)}>Refresh test readiness</button>}
+        {ready && <button type="button" disabled={busy} onClick={() => void check(false)}>Refresh readiness</button>}
         {ready && status?.configured && <>
             <label>Approved template<select value={selection} onChange={event => { setSelection(event.target.value); setConfirmed(false) }} disabled={busy}>
                 <option value="">Choose a template</option>
