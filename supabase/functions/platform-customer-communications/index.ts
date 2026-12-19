@@ -143,6 +143,10 @@ Deno.serve(async request => {
         if (url.searchParams.get('dispatch') === 'due') return await dispatch(request)
         const { admin, user } = await requirePlatformAdmin(request)
         const input = await readJson(request)
+        if (['inbound_emails', 'open_inbound_email', 'inbound_attachment'].includes(String(input.action))) {
+            const profile = requireResult(await admin.from('profiles').select('active').eq('id', user.id).maybeSingle())
+            if (!profile?.active) throw new HttpError(403, 'An active platform administrator profile is required.')
+        }
         switch (input.action) {
             case 'summary': {
                 const [contacts, sent, documents] = await Promise.all([
