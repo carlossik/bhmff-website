@@ -307,7 +307,7 @@ function exportReportCsv(report: ClubFinanceReport): void {
     URL.revokeObjectURL(url)
 }
 
-export function ClubFinanceDashboard() {
+export function ClubFinanceDashboard({ scopedTeamIds }: { scopedTeamIds?: string[] } = {}) {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
 
@@ -326,7 +326,7 @@ export function ClubFinanceDashboard() {
     const [ledger, setLedger] = useState<ClubFinanceLedger | null>(null)
     const [ledgerPlayerId, setLedgerPlayerId] = useState<string | null>(null)
     const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null)
-    const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+    const [selectedTeamId, setSelectedTeamId] = useState<string | null>(scopedTeamIds?.[0] ?? null)
     const [loading, setLoading] = useState(true)
     const [refreshing, setRefreshing] = useState(false)
     const [saving, setSaving] = useState(false)
@@ -456,7 +456,6 @@ export function ClubFinanceDashboard() {
     }, [charges, search])
 
     const fullFinanceAccess =
-        dashboard?.access.role === 'platform_admin' ||
         dashboard?.access.role === 'super_admin' ||
         dashboard?.access.role === 'treasurer' ||
         dashboard?.access.role === 'finance_admin'
@@ -811,7 +810,7 @@ export function ClubFinanceDashboard() {
         setDashboard(null)
         setReferenceData(emptyReferenceData)
         setSelectedSeasonId(null)
-        setSelectedTeamId(null)
+        setSelectedTeamId(scopedTeamIds?.[0] ?? null)
         setCharges([])
         setFeeRules([])
         setPayments([])
@@ -1991,7 +1990,7 @@ export function ClubFinanceDashboard() {
                             value={selectedSeasonId ?? ''}
                             onChange={(event) => {
                                 setSelectedSeasonId(event.target.value || null)
-                                setSelectedTeamId(null)
+                                setSelectedTeamId(scopedTeamIds?.[0] ?? null)
                             }}
                             className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#050d08] px-3 text-sm font-semibold text-white outline-none focus:border-[#8cf566]/60"
                         >
@@ -2011,8 +2010,8 @@ export function ClubFinanceDashboard() {
                             onChange={(event) => setSelectedTeamId(event.target.value || null)}
                             className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#050d08] px-3 text-sm font-semibold text-white outline-none focus:border-[#8cf566]/60"
                         >
-                            <option value="">Club-wide</option>
-                            {availableTeams.map((team) => (
+                            {!scopedTeamIds && <option value="">Club-wide</option>}
+                            {availableTeams.filter(team => !scopedTeamIds || scopedTeamIds.includes(team.id)).map((team) => (
                                 <option key={team.id} value={team.id}>
                                     {team.name}{team.ageGroup ? ` • ${team.ageGroup}` : ''}
                                 </option>

@@ -418,36 +418,21 @@ export async function requireClubFinanceAccess(
         )
     }
 
-    const {
-        data: platformAdminData,
-        error: platformAdminError,
-    } = await admin
-        .from('platform_admins')
-        .select('active')
-        .eq('user_id', user.id)
-        .eq('active', true)
-        .maybeSingle()
+    const { data: profile, error: profileError } = await admin
+        .from('profiles').select('active').eq('id', user.id).maybeSingle()
+    if (profileError) throw new ClubFinanceError(500, 'Club Finance access could not be verified.')
 
-    if (platformAdminError) {
-        throw new ClubFinanceError(
-            500,
-            platformAdminError.message,
-        )
+    async function deny(reason: string): Promise<never> {
+        const { error } = await admin.from('platform_operations_events').insert({
+            source: 'edge_function', category: 'security', event_type: 'club_finance.access_denied',
+            severity: 'warning', processing_status: 'processed', organisation_id: organisationId,
+            user_id: user.id, message: 'Club Finance access denied.', details: { reason },
+        })
+        if (error) console.warn('Club Finance access denial audit could not be recorded.')
+        throw new ClubFinanceError(403, 'You do not have access to Club Finance.')
     }
 
-    if (platformAdminData) {
-        return {
-            client,
-            admin,
-            user,
-            organisationId,
-            currency: organisation.currency?.trim() || 'GBP',
-            role: 'platform_admin',
-            teamId: options.teamId ?? null,
-            correlationId,
-        }
-    }
-
+    if (!profile?.active) return await deny('inactive_profile')
     const {
         data: membershipData,
         error: membershipError,
@@ -465,6 +450,8 @@ export async function requireClubFinanceAccess(
             membershipError.message,
         )
     }
+
+    if (!membershipData?.active) return await deny('missing_active_membership')
 
     if (
         membershipData &&
@@ -524,10 +511,7 @@ export async function requireClubFinanceAccess(
     }
 
     if (options.full) {
-        throw new ClubFinanceError(
-            403,
-            'Treasurer or finance administrator access is required.',
-        )
+        return await deny('full_finance_role_required')
     }
 
     const requestedTeamId = options.teamId ?? null
@@ -572,10 +556,7 @@ export async function requireClubFinanceAccess(
         }
     }
 
-    throw new ClubFinanceError(
-        403,
-        'You do not have access to Club Finance.',
-    )
+    return await deny('finance_role_or_team_required')
 }
 
 function safeErrorDetails(
