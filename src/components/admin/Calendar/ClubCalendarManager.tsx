@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -31,7 +32,7 @@ type Fixture = {
 };
 const responseFilters = [
   ["all", "All"],
-  ["yes", "Confirmed"],
+  ["yes", "Accepted"],
   ["no", "Declined"],
   ["maybe", "Maybe"],
   ["outstanding", "No response"],
@@ -86,6 +87,11 @@ export function ClubCalendarManager() {
     Awaited<ReturnType<typeof clubCalendarService.responses>>
   >([]);
   const [responseFilter, setResponseFilter] = useState<ResponseFilter>("all");
+  const [responseSearch, setResponseSearch] = useState("");
+  const [responseOrder, setResponseOrder] = useState<"name" | "recent">("name");
+  const [eventTab, setEventTab] = useState<"participants" | "attendance">("participants");
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
   for (const row of responses) {
@@ -97,9 +103,20 @@ export function ClubCalendarManager() {
     }
   }
   const invited = [...participantResponses.values()];
-  const visibleResponses = invited.filter(
-    (row) => responseFilter === "all" || responseGroup(row.response) === responseFilter,
-  );
+  const participantName = (row: typeof invited[number]) => row.playerName ?? row.contactName;
+  const query = responseSearch.trim().toLocaleLowerCase();
+  const visibleResponses = invited.filter((row) =>
+    (responseFilter === "all" || responseGroup(row.response) === responseFilter) &&
+    (!query || [participantName(row), row.contactName].some(name => name.toLocaleLowerCase().includes(query))),
+  ).sort((a, b) => {
+    if (responseOrder === "recent") {
+      const byResponse = (b.respondedAt ?? "").localeCompare(a.respondedAt ?? "");
+      if (byResponse !== 0) return byResponse;
+    }
+    return participantName(a).localeCompare(participantName(b), "en-GB");
+  });
+  const recorded = roster.filter(row => row.attendance !== "unknown").length;
+  const attendanceRate = roster.length ? Math.round(recorded / roster.length * 100) : 0;
   const responseRate = invited.length
     ? Math.round(invited.filter((row) => row.response).length / invited.length * 100)
     : 0;
@@ -279,17 +296,25 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
-  async function open(e: CalendarEvent) {
-    setSelected(e);
-    setResponseFilter("all");
-    setRoster([]);
-    setResponses([]);
+  async function open(e: CalendarEvent, refresh = false) {
+    const request = ++detailRequest.current;
+    if (!refresh) {
+      setSelected(e);
+      setResponseFilter("all");
+      setResponseSearch("");
+      setResponseOrder("name");
+      setEventTab("participants");
+      setRoster([]);
+      setResponses([]);
+    }
+    setDetailsLoading(true);
     setError("");
     try {
       const [a, r] = await Promise.all([
         clubCalendarService.attendance(e),
         clubCalendarService.responses(e.id),
       ]);
+      if (request !== detailRequest.current) return;
       setRoster(
         a.roster.map((row) => {
           const p = row.club_players as unknown as {
@@ -307,7 +332,11 @@ export function ClubCalendarManager() {
       );
       setResponses(r ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to load attendance.");
+      if (request === detailRequest.current) {
+        setError(e instanceof Error ? e.message : "Unable to load event responses and attendance.");
+      }
+    } finally {
+      if (request === detailRequest.current) setDetailsLoading(false);
     }
   }
   async function cancel(e: CalendarEvent, series = false) {
@@ -336,12 +365,13 @@ export function ClubCalendarManager() {
     }
   }
   async function mark(id: string, value: string) {
-    if (!selected) return;
+    if (!selected || detailsLoading) return;
+    const request = detailRequest.current;
     try {
       await clubCalendarService.mark(selected.id, id, value);
-      setRoster((v) =>
-        v.map((x) => (x.id === id ? { ...x, attendance: value } : x)),
-      );
+      if (request === detailRequest.current) {
+        setRoster((v) => v.map((x) => (x.id === id ? { ...x, attendance: value } : x)));
+      }
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Attendance could not be saved.",
@@ -890,7 +920,13 @@ export function ClubCalendarManager() {
           )}
           <section className="rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <h3 className="text-lg font-bold">RSVP and attendance</h3>
+            <div>
+              <h3 className="text-lg font-bold">Participants and attendance</h3>
+              <p className="mt-1 text-sm text-slate-300">Track replies and record actual attendance separately.</p>
+            </div>
+            <button type="button" className={button} disabled={detailsLoading} onClick={() => void open(selected, true)}>
+              {detailsLoading ? "Refreshing…" : "Refresh responses"}
+            </button>
             {selected.status === "scheduled" && <div className="flex flex-wrap gap-2">
               <button type="button" className={button} disabled={busy || !counts.some(item => item.key === "outstanding" && item.count)} onClick={() => void remindOutstanding(selected)}>Remind outstanding</button>
               <a className={button} target="_blank" rel="noopener noreferrer"
@@ -914,13 +950,36 @@ export function ClubCalendarManager() {
             className="mb-4 flex h-2.5 overflow-hidden rounded-full bg-[#29392a]">
             {counts.map(item => <span key={item.key} style={{ flexGrow: item.count, backgroundColor: responseColors[item.key] }} />)}
           </div>
+          <dl className="my-4 grid grid-cols-2 gap-2 rounded-lg border border-[#30462c] p-3 sm:grid-cols-4">
+            <div><dt className="text-xs text-slate-300">Present</dt><dd className="text-lg font-bold text-emerald-300">{roster.filter(row => row.attendance === "present").length}</dd></div>
+            <div><dt className="text-xs text-slate-300">Absent</dt><dd className="text-lg font-bold text-red-300">{roster.filter(row => row.attendance === "absent").length}</dd></div>
+            <div><dt className="text-xs text-slate-300">Not recorded</dt><dd className="text-lg font-bold">{roster.length - recorded}</dd></div>
+            <div><dt className="text-xs text-slate-300">Attendance progress</dt><dd className="text-lg font-bold">{recorded} / {roster.length} ({attendanceRate}%)</dd></div>
+          </dl>
+          <nav aria-label="Event records" className="mb-4 flex flex-wrap gap-2 border-b border-[#30462c] pb-3">
+            <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants ({invited.length})</button>
+            <button type="button" className={button} aria-pressed={eventTab === "attendance"} onClick={() => setEventTab("attendance")}>Attendance ({recorded})</button>
+          </nav>
+          {eventTab === "participants" && <>
+          <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
+            <label className="text-xs text-slate-300">Search participants
+              <input type="search" value={responseSearch} onChange={event => setResponseSearch(event.target.value)} className={input} placeholder="Player or guardian name" />
+            </label>
+            <label className="text-xs text-slate-300">Sort participants
+              <select value={responseOrder} onChange={event => setResponseOrder(event.target.value === "recent" ? "recent" : "name")} className={input}>
+                <option value="name">Player name (A–Z)</option>
+                <option value="recent">Latest response</option>
+              </select>
+            </label>
+          </div>
           <div className="mb-3 flex flex-wrap gap-2" aria-label="RSVP response filters">
             {responseFilters.map(([filter, label]) => (
               <button key={filter} type="button" className={`rounded-lg border border-[#40513b] px-3 py-2 text-xs font-semibold ${responseFilter === filter ? "bg-lime-300 text-black" : ""}`}
                 aria-pressed={responseFilter === filter} onClick={() => setResponseFilter(filter)}>{label}</button>
             ))}
           </div>
-          {!visibleResponses.length ? <p className="text-sm text-slate-400">No invitations match this filter.</p> :
+          {detailsLoading ? <p role="status" className="text-sm text-slate-300">Loading participant responses…</p> :
+          !visibleResponses.length ? <p className="text-sm text-slate-400">No invitations match this view.</p> :
             <table style={{ minWidth: 0 }} className="w-full table-fixed text-left text-xs sm:text-sm">
               <thead className="bg-[#1a291b] text-[#a0b39b]"><tr><th className="p-2">Player</th><th className="p-2">Guardian / contact</th><th className="p-2">Response</th><th className="hidden p-2 sm:table-cell">Responded</th></tr></thead>
               <tbody>{visibleResponses.map(row => {
@@ -934,7 +993,6 @@ export function ClubCalendarManager() {
                 </tr>;
               })}</tbody>
             </table>}
-          </section>
           {responses.length > 0 && <details className="mt-3 text-sm">
             <summary>Delivery details by channel</summary>
             {responses.map((r) => (
@@ -944,9 +1002,11 @@ export function ClubCalendarManager() {
               </p>
             ))}
           </details>}
-          <details className="mt-5">
-            <summary className="mb-3 cursor-pointer font-bold text-lime-200">Record actual attendance</summary>
-          {roster.length === 0 && (
+          </>}
+          {eventTab === "attendance" && <section className="mt-5" aria-label="Actual attendance">
+            <h4 className="mb-3 font-bold text-lime-200">Record actual attendance</h4>
+          {detailsLoading && <p role="status" className="text-sm text-slate-300">Loading attendance…</p>}
+          {!detailsLoading && roster.length === 0 && (
             <p className="text-sm text-slate-400">
               No active squad members for this team and season.
             </p>
@@ -959,18 +1019,20 @@ export function ClubCalendarManager() {
               <span>{p.name}</span>
               <select
                 value={p.attendance}
+                disabled={detailsLoading}
                 onChange={(e) => void mark(p.id, e.target.value)}
                 className="rounded-lg bg-[#0c180f] p-2"
               >
                 {["unknown", "present", "absent", "late", "excused"].map(
                   (a) => (
-                    <option key={a}>{a}</option>
+                    <option key={a} value={a}>{a === "unknown" ? "Not recorded" : a[0].toUpperCase() + a.slice(1)}</option>
                   ),
                 )}
               </select>
             </label>
           ))}
-          </details>
+          </section>}
+          </section>
         </section>
       )}
     </div>
