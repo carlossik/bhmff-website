@@ -12,12 +12,14 @@ type Props = {
     catalog: readonly TemplateBlueprint[]
     accountLabel: string
     initialScreen?: Screen
+    templateTarget?: string
     onApprovedChange?: (approved: number) => void
 }
 const label = (value: string) => value.toLowerCase().replace(/_/g, ' ')
+const templateTitle = (value: string) => label(value).replace(/^./, first => first.toUpperCase())
 const within = (value: string, search: string) => value.toLowerCase().includes(search.toLowerCase().trim())
 
-export function WhatsAppTemplateManagement({ service, catalog, accountLabel, initialScreen = 'library', onApprovedChange }: Props) {
+export function WhatsAppTemplateManagement({ service, catalog, accountLabel, initialScreen = 'library', templateTarget, onApprovedChange }: Props) {
     const [screen, setScreen] = useState<Screen>(initialScreen)
     const [records, setRecords] = useState<TemplateRecord[]>([])
     const [draft, setDraft] = useState<TemplateDraft>(emptyTemplateDraft)
@@ -143,7 +145,15 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
         records.find(record => record.draft.name === item.draft.name && record.draft.locale === item.draft.locale)
     const availableSelected = library.filter(item => starterKeys.includes(item.key) && !localStarter(item) && !externallyExisting(item))
     const reviewRows = records.filter(item =>
-        (!reviewFilter || templateState(item) === reviewFilter) && within(item.draft.name + ' ' + item.draft.purpose, reviewSearch))
+        (!reviewFilter || templateState(item) === reviewFilter) && within(item.draft.name + ' ' + templateTitle(item.draft.name) + ' ' + item.draft.purpose, reviewSearch))
+
+    const target = records.find(item => item.id === templateTarget)
+    useEffect(() => {
+        if (!target) return
+        setScreen('reviews')
+        setReviewFilter('')
+        setReviewSearch(templateTitle(target.draft.name))
+    }, [target?.id, templateTarget])
 
     return <section className="wa-template" aria-label="WhatsApp template management">
         <nav aria-label="Template management views">
@@ -154,7 +164,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
         {errors.length > 0 && <div role="alert"><ul>{errors.map(error => <li key={error}>{error}</li>)}</ul></div>}
         {notice && <p role="status">{notice}</p>}
         {screen === 'library' && <>
-            <h3 ref={focusTarget} tabIndex={-1}>Choose a template</h3>
+            <h3 ref={focusTarget} tabIndex={-1}>WhatsApp Template Library</h3>
             <p>Each template is reviewed by Meta for {accountLabel}.</p>
             <div className="wa-template-controls">
                 <label>Search starters<input value={librarySearch} onChange={event => setLibrarySearch(event.target.value)} /></label>
@@ -195,7 +205,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             {!library.length && <p>No starter templates match.</p>}
         </>}
         {screen === 'editor' && <>
-            <h3 ref={focusTarget} tabIndex={-1}>Template builder</h3>
+            <h3 ref={focusTarget} tabIndex={-1}>WhatsApp Template Builder</h3>
             <div className="wa-editor">
                 <fieldset disabled={busy || confirm !== null}>
                     <label>Template name<input value={draft.name} maxLength={80} disabled={linked}
@@ -254,8 +264,14 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             </section>}
         </>}
         {screen === 'reviews' && <>
-            <h3 ref={focusTarget} tabIndex={-1}>Template approval dashboard</h3>
+            <h3 ref={focusTarget} tabIndex={-1}>WhatsApp Template Approvals</h3>
             <p>{approved} current Utility {approved === 1 ? 'template' : 'templates'} eligible for review in the message composer.</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(['APPROVED', 'PENDING', 'REJECTED', 'DRAFT'] as const).map(state => <div key={state} className="rounded-xl bg-[#102017] p-3">
+                    <strong className="block text-lg">{loading ? '—' : records.filter(item => templateState(item) === state).length}</strong>
+                    <span className="capitalize text-slate-300">{label(state)}</span>
+                </div>)}
+            </div>
             <div className="wa-template-controls">
                 <label>Search submissions<input value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} /></label>
                 <label>Review status<select value={reviewFilter} onChange={event => setReviewFilter(event.target.value)}>
@@ -271,7 +287,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
                 <div className="wa-review-table"><table>
                     <thead><tr><th scope="col">Template</th><th scope="col">Workspace status</th><th scope="col">Meta status</th><th scope="col">Last sync</th><th scope="col">Actions</th></tr></thead>
                     <tbody>{reviewRows.map(item => <tr key={item.id}>
-                        <td>{item.draft.name}<small>{item.draft.category} · {item.draft.locale} · Revision {item.revision}</small></td>
+                        <td>{templateTitle(item.draft.name)}<small>{item.draft.category} · {item.draft.locale} · Revision {item.revision}</small></td>
                         <td><strong>{label(item.localState)}</strong></td>
                         <td><strong>{item.providerState ? label(item.providerState) : 'Awaiting Meta'}</strong>
                             {item.providerCategory && item.providerCategory !== item.draft.category && <small>Meta category: {item.providerCategory}</small>}

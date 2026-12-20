@@ -102,10 +102,18 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                 {!visibleThreads.length && <p className="text-sm text-slate-300">No matching conversations.</p>}
                 <ul className="max-h-[28rem] space-y-1 overflow-y-auto">{visibleThreads.map(([phone, items]) => {
                 const count = items.filter(item => item.incoming && unread.has(item.id)).length
+                const latest = items[0]
                 return <li key={phone}><button type="button" aria-pressed={selected === phone}
                     className="w-full break-words rounded-lg border border-white/10 p-2 text-left aria-pressed:border-lime-500"
                     onClick={() => { setSelected(phone); void mark(items, true) }}>
-                    {items.find(item => item.name)?.name || phone}{count ? ` · ${count} unread` : ''}
+                    <span className="flex flex-wrap items-center justify-between gap-x-2">
+                        <strong>{items.find(item => item.name)?.name || phone}</strong>
+                        <time dateTime={latest.at} className="text-xs text-slate-300">{new Date(latest.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</time>
+                    </span>
+                    <span className="mt-1 flex items-center gap-2">
+                        <span className="min-w-0 flex-1 truncate text-sm text-slate-300">{latest.body}</span>
+                        {count > 0 && <span className="shrink-0 rounded-full bg-lime-400 px-2 py-0.5 text-xs font-bold text-[#142008]">{count} unread</span>}
+                    </span>
                 </button></li>
             })}</ul>
             </div>

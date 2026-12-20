@@ -11,10 +11,11 @@ type WhatsAppConnectionPanelProps = {
     onViewTemplates?: () => void
     initialMode?: 'business_app' | 'platform'
     templateOrganisationName?: string
+    templateTarget?: string
 }
 
 export function WhatsAppConnectionPanel({
-    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName,
+    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName, templateTarget,
 }: WhatsAppConnectionPanelProps) {
     const templatesOnly = templateOrganisationName !== undefined
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -28,6 +29,7 @@ export function WhatsAppConnectionPanel({
     const [error, setError] = useState('')
     const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
+    const [templateProgress, setTemplateProgress] = useState<{ total: number; drafts: number; pending: number } | null>(null)
     const [approvedTemplates, setApprovedTemplates] = useState(0)
     const [testCompleted, setTestCompleted] = useState(false)
     const [billingAcknowledged, setBillingAcknowledged] = useState(false)
@@ -43,6 +45,7 @@ export function WhatsAppConnectionPanel({
         setBillingAcknowledged(false)
         setOwnsNumber(false)
         setApprovedTemplates(0)
+        setTemplateProgress(null)
         setPrepared(null)
         setStatus(null)
         setConnecting(false)
@@ -61,7 +64,10 @@ export function WhatsAppConnectionPanel({
                     if (active && test.configured) setTestCompleted(Boolean(test.activated || (test.reply && ['delivered', 'read'].includes(test.delivery ?? ''))))
                 }).catch(() => {})
                 void templates.list().then(items => {
-                    if (active) setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
+                    if (!active) return
+                    setTemplateProgress({ total: items.length, drafts: items.filter(item => item.localState === 'draft').length,
+                        pending: items.filter(item => item.providerState === 'PENDING').length })
+                    setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
                         item.providerCategory === 'UTILITY' && !item.needsSync).length)
                 }).catch(() => {})
             }
@@ -173,7 +179,10 @@ export function WhatsAppConnectionPanel({
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
         { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified || readiness?.onboarding?.lastSuccessfulCheck) },
         { title: 'Configure billing', detail: billingDetail, done: billingComplete },
-        { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
+        { title: 'Prepare message templates', detail: templateProgress
+            ? templateProgress.total === 0 ? 'No templates created. Open the library to get started.'
+                : `${approvedTemplates} approved · ${templateProgress.pending} submitted and awaiting Meta approval · ${templateProgress.drafts} drafts`
+            : 'Open Message Templates to check your review status.', done: approvedTemplates > 0 },
         { title: 'Test your connection', detail: 'Verify delivery and an incoming reply with an authorised test recipient.', done: testCompleted },
         { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: Boolean(readiness?.onboarding?.activatedAt) },
     ]
@@ -194,7 +203,7 @@ export function WhatsAppConnectionPanel({
                 <div role="progressbar" aria-label="WhatsApp setup progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={completeCount} className="my-3 h-2 overflow-hidden rounded-full bg-[#29392a]">
                     <div className="h-full bg-lime-400" style={{ width: `${completeCount / 6 * 100}%` }} />
                 </div>
-                <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">{steps.map((step, index) => <li key={step.title}
+                <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">{steps.map((step, index) => <li key={step.title}
                     className={`flex min-w-0 flex-col items-start gap-2 rounded-xl border border-[#30442e] bg-[#102017] p-2 sm:p-3 ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
                     <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#263c24] text-lime-200">{step.done ? '✓' : index + 1}</span>
                     <div><strong className="text-sm">{step.title}</strong><p className="text-xs text-[#a0b39b]">{step.detail}</p></div>
@@ -284,7 +293,7 @@ export function WhatsAppConnectionPanel({
                 connected={Boolean(status?.connected)} ready={eligible} service={templates} {...controlledTest} /> :
             eligible ? <WhatsAppTemplateManagement service={templates} catalog={tournamentWhatsAppPack}
                 accountLabel={templateOrganisationName ?? (status?.sender?.verifiedName || 'Connected WhatsApp account')}
-                initialScreen={templatesOnly ? 'reviews' : 'library'} onApprovedChange={setApprovedTemplates} /> :
+                initialScreen={templatesOnly ? 'reviews' : 'library'} templateTarget={templateTarget} onApprovedChange={setApprovedTemplates} /> :
             <p className="text-sm text-[#a0b39b]">{!status && !error ? 'Checking the organisation’s WhatsApp connection…' :
                 'Connect the customer’s WhatsApp account from the workspace to manage templates.'}</p>}
         {!templatesOnly && status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">

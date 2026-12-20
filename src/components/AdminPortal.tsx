@@ -2481,7 +2481,7 @@ function OperationalAdminPortal({
                 return <ClubFinanceDashboard />
 
             case 'Communications':
-                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id} notificationRevision={notifications.revision} templateTarget={notificationTarget?.kind.startsWith('communications.club.template.') && notificationTarget.organisation_id === currentOrganisation?.id ? notificationTarget.id : undefined} sourceKey={notificationTarget?.kind === 'communications.club.whatsapp.received' && notificationTarget.organisation_id === currentOrganisation?.id ? notificationTarget.source_key : undefined} /> : <TournamentCommunications />
+                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id} notificationRevision={notifications.revision} templateTarget={notificationTarget?.kind.startsWith('communications.club.template.') && notificationTarget.organisation_id === currentOrganisation?.id ? (notificationTarget.target_id ?? undefined) : undefined} sourceKey={notificationTarget?.kind === 'communications.club.whatsapp.received' && notificationTarget.organisation_id === currentOrganisation?.id ? notificationTarget.source_key : undefined} /> : <TournamentCommunications />
 
             case 'Sponsors':
                 return <SponsorsManager />

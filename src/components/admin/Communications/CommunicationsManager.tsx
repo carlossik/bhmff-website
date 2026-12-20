@@ -204,6 +204,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
 
     const [whatsAppWorkspace, setWhatsAppWorkspace] = useState<'inbox' | 'setup'>('inbox')
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const [templateChannel, setTemplateChannel] = useState<'WhatsApp' | 'Email' | 'SMS'>('WhatsApp')
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
@@ -215,13 +216,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
     useEffect(() => {
         setTab(templateTarget ? 'Templates' : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         if (sourceKey) setWhatsAppWorkspace('inbox')
+        setTemplateChannel('WhatsApp')
         setEmailSearch('')
         setEmailFailures(false)
     }, [organisationId, sourceKey, templateTarget])
     useEffect(() => {
         let active = true
         setPendingTemplates(null)
-        if (organisationId && tab === 'Overview') {
+        if (organisationId && (tab === 'Overview' || tab === 'Templates')) {
             void supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
                 .eq('organisation_id', organisationId).eq('scope', 'club')
                 .eq('kind', 'communications.club.whatsapp.received').is('read_at', null)
@@ -625,8 +627,27 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                         </aside>
                     </div>}
             </section>}
-            {tab === 'Templates' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                templateOrganisationName={currentOrganisation.name} />}
+            {tab === 'Templates' && organisationId && <section className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#0b1911] p-4">
+                <h3 className="text-lg font-bold text-white">Message Templates</h3>
+                <p className="text-sm text-slate-300">Manage reusable messages by channel.</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                    {(['WhatsApp', 'Email', 'SMS'] as const).map(channel => {
+                        const Icon = channelIcon(channel === 'WhatsApp' ? 'whatsapp' : channel === 'Email' ? 'email' : 'sms')
+                        return <button key={channel} type="button" aria-pressed={templateChannel === channel}
+                            className={`min-w-0 rounded-xl border p-3 text-left ${templateChannel === channel ? 'border-lime-400 bg-lime-400/5' : 'border-white/15'}`}
+                            onClick={() => setTemplateChannel(channel)}>
+                            <Icon className="mb-2 h-5 w-5 text-lime-300" />
+                            <strong className="block text-white">{channel} Templates</strong>
+                            <span className="mt-1 block text-sm text-slate-300">{channel === 'WhatsApp' ? 'Meta-managed approval' : 'Club-managed'}</span>
+                            <span className="mt-2 block text-sm text-amber-200">{channel === 'WhatsApp'
+                                ? pendingTemplates === null ? 'Review status unavailable' : `${pendingTemplates} awaiting approval`
+                                : channel === 'Email' ? 'Template management unavailable' : 'Channel not configured'}</span>
+                        </button>
+                    })}
+                </div>
+                {templateChannel === 'WhatsApp' && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
+                    templateOrganisationName={currentOrganisation.name} templateTarget={templateTarget} />}
+            </section>}
             {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                 onViewTemplates={() => selectTab('Templates')} />}
             {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">
@@ -949,12 +970,12 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                         <Clock3 className="h-5 w-5 text-slate-600" />
                     </div>
 
-                    <div className="mt-5 overflow-x-auto">
-                        <table className="min-w-full text-left text-sm">
+                    <div className="mt-5 min-w-0">
+                        <table className="w-full table-fixed break-words text-left text-sm">
                             <thead className="text-xs uppercase tracking-wide text-slate-500">
                                 <tr>
                                     <th className="pb-3 pr-4">Recipient</th>
-                                    <th className="pb-3 pr-4">Sent by</th>
+                                    <th className="hidden pb-3 pr-4 sm:table-cell">Channel</th>
                                     <th className="pb-3 pr-4">Status</th>
                                     <th className="pb-3">When</th>
                                 </tr>
@@ -973,7 +994,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="py-3 pr-4 text-slate-300">
+                                            <td className="hidden py-3 pr-4 text-slate-300 sm:table-cell">
                                                 <span className="inline-flex items-center gap-2 capitalize">
                                                     <Icon className="h-4 w-4 text-[#8cf566]" />
                                                     {item.channel}
