@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -361,7 +361,7 @@ function authLinkData(
 }
 
 async function loadBrandingIdentity(
-    adminClient: ReturnType<typeof createClient>,
+    adminClient: SupabaseClient,
     organisationId: string,
     fallbackName: string,
 ): Promise<BrandingIdentity> {
@@ -397,6 +397,11 @@ Deno.serve(async (request) => {
         return new Response('ok', {
             headers: corsHeaders,
         })
+    }
+
+    if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
+    if (Deno.env.get('THQ_INVITATIONS_PAUSED')?.trim().toLowerCase() === 'true') {
+        return jsonResponse({ code: 'THQ_INVITATIONS_PAUSED', error: 'Invitations are temporarily paused. Contact TournamentHQ support if you need to add a user now.' }, 503)
     }
 
     try {

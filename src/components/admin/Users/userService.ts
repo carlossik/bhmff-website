@@ -250,10 +250,16 @@ export const userService = {
 
         if (error) {
             if (error instanceof FunctionsHttpError) {
-                const details: { error?: string } | null = await error.context.json().catch(() => null)
-                if (typeof details?.error === 'string') throw new Error(details.error)
+                const status = error.context.status
+                const details: { error?: string; code?: string } | null = await error.context.json().catch(() => null)
+                if (details?.code === 'THQ_INVITATIONS_PAUSED') throw new Error('Invitations are temporarily paused. Contact TournamentHQ support if you need to add a user now.')
+                if (status === 401) throw new Error('Your session has expired. Sign in again to invite this user.')
+                if (status === 403) throw new Error('Use an active administrator account in the organisation you are inviting this user to.')
+                if ([400, 404, 409].includes(status) && typeof details?.error === 'string') throw new Error(details.error)
+                if (status === 502) throw new Error('Access may already be saved. Refresh User Access and use Send setup email if the user is listed.')
+                if (status >= 500) throw new Error('Invitations are temporarily unavailable. Refresh User Access before retrying.')
             }
-            throw new Error(error.message || 'Unable to invite the user.')
+            throw new Error('The invitation could not be confirmed. Refresh User Access before retrying.')
         }
 
         const response =

@@ -77,6 +77,7 @@ import { CustomerCommunications } from './admin/PlatformOperations/CustomerCommu
 import { PlatformOperationsDashboard } from './admin/PlatformOperations/PlatformOperationsDashboard'
 import { ClubFinanceDashboard } from './admin/ClubFinance/ClubFinanceDashboard'
 import { CommunicationsManager } from './admin/Communications/CommunicationsManager'
+import { ClubWhatsAppSetup } from './admin/Communications/WhatsAppConnectionPanel'
 import { TournamentCommunications } from './admin/Communications/TournamentCommunications'
 import { TournamentHQBrand } from './common/TournamentHQBrand'
 import '../styles/adminTournamentHQTheme.css'
@@ -314,6 +315,7 @@ const navigationSections: readonly NavigationSection[] = [
                 module: 'User Access',
                 icon: CircleUserRound,
             },
+            { module: 'WhatsApp Setup', icon: MessagesSquare },
         ],
     },
 ]
@@ -335,7 +337,7 @@ const defaultExpandedSections: Record<
     finance: true,
     content: false,
     platform: true,
-    administration: false,
+    administration: true,
 }
 
 type AdminPortalProps = {
@@ -796,6 +798,7 @@ function OperationalAdminPortal({
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
             if (!workspaceMembership) return module === 'Dashboard'
+            if (module === 'WhatsApp Setup') return organisationType === 'club' && workspaceMembership.active && workspaceMembership.role === 'super_admin' && canAccessModule('super_admin', 'Communications', false, organisationType, subscriptionPlan)
             return canAccessModule(
                 workspaceMembership.role,
                 module,
@@ -888,6 +891,7 @@ function OperationalAdminPortal({
                         title:
                             platformWorkspaceActive && section.id === 'competition' ? 'Organisation Management'
                                 : isClub && section.id === 'competition' ? 'Club Setup'
+                                : isClub && section.id === 'administration' ? 'Club Administration'
                                 : section.title,
                         icon:
                             isClub && section.id === 'competition'
@@ -2050,6 +2054,12 @@ function OperationalAdminPortal({
                 return (
                     <div>
                         {isClub && !subscriptionAccessLocked && canUseModule('Calendar') && <NextSessionCard onOpen={() => setActiveTab('Calendar')} />}
+                        {isClub && visibleTabs.includes('User Access') && (
+                            <button type="button" onClick={() => setActiveTab('User Access')}
+                                className="mb-4 inline-flex items-center gap-2 rounded-lg border border-lime-400/35 px-4 py-2 text-sm font-semibold text-lime-200 hover:bg-lime-400/10">
+                                <CircleUserRound className="h-4 w-4" /> Manage club users
+                            </button>
+                        )}
 
                         <div className="adminWorkspaceHeader">
                             <div>
@@ -2481,7 +2491,15 @@ function OperationalAdminPortal({
                 return <ClubFinanceDashboard />
 
             case 'Communications':
-                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id} notificationRevision={notifications.revision} templateTarget={notificationTarget?.kind.startsWith('communications.club.template.') && notificationTarget.organisation_id === currentOrganisation?.id ? (notificationTarget.target_id ?? undefined) : undefined} sourceKey={notificationTarget?.kind === 'communications.club.whatsapp.received' && notificationTarget.organisation_id === currentOrganisation?.id ? notificationTarget.source_key : undefined} /> : <TournamentCommunications />
+                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id}
+                    notificationRevision={notifications.revision} onWhatsAppSetup={visibleTabs.includes('WhatsApp Setup') ? () => {
+                        setNotificationTarget(null)
+                        setActiveTab('WhatsApp Setup')
+                    } : undefined} sourceKey={notificationTarget?.kind === 'communications.club.whatsapp.received' && notificationTarget.organisation_id === currentOrganisation.id ? notificationTarget.source_key : undefined} /> : <TournamentCommunications />
+            case 'WhatsApp Setup':
+                return currentOrganisation?.organisation_type === 'club' ? <ClubWhatsAppSetup key={currentOrganisation.id}
+                    organisationId={currentOrganisation.id} organisationName={currentOrganisation.name} notificationRevision={notifications.revision}
+                    templateTarget={notificationTarget?.kind.startsWith('communications.club.template.') && notificationTarget.organisation_id === currentOrganisation.id ? notificationTarget.target_id ?? undefined : undefined} /> : null
 
             case 'Sponsors':
                 return <SponsorsManager />
@@ -2565,7 +2583,7 @@ function OperationalAdminPortal({
                             setActiveTab('Customer Communications')
                         } else if ((row.kind === 'communications.club.whatsapp.received' || row.kind.startsWith('communications.club.template.')) && row.organisation_id === clubNotificationId) {
                             setNotificationTarget({ ...row })
-                            setActiveTab('Communications')
+                            setActiveTab(row.kind.startsWith('communications.club.template.') && visibleTabs.includes('WhatsApp Setup') ? 'WhatsApp Setup' : 'Communications')
                         }
                     }} />} />
                 {effectiveProfile.isPlatformAdmin && <label className="my-3 flex items-center gap-3">Active workspace
