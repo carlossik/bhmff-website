@@ -973,7 +973,27 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
                 confirmedAt = record.occurred_at
             }
         }
-        return jsonResponse({ ...readiness, billingConfirmation: {
+        const permissionEvent = 'club_whatsapp_permissions_verified'
+        const { data: prior, error: priorError } = await audit().select('occurred_at')
+            .eq('organisation_id', context.organisationId).eq('event_type', permissionEvent)
+            .contains('details', binding).order('occurred_at', { ascending: false }).limit(1).maybeSingle()
+        if (priorError) throw new CommunicationsError(503, 'Unable to load the saved setup milestones.')
+        let lastSuccessfulCheck = prior?.occurred_at ?? confirmedAt
+        const permission = readiness.credential
+        const verifiedNow = readiness.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
+            permission.valid === true && permission.appMatches === true &&
+            ['whatsapp_business_management', 'whatsapp_business_messaging'].every(scope => permission.grantedScopes.includes(scope)) &&
+            permission.granularManagement !== 'not_matched' && permission.granularMessaging !== 'not_matched'
+        if (verifiedNow && (!prior?.occurred_at || Date.now() - Date.parse(prior.occurred_at) > 15 * 60 * 1000)) {
+            const { data: saved, error: saveError } = await audit().insert({
+                source: 'edge_function', category: 'security', event_type: permissionEvent,
+                organisation_id: context.organisationId, user_id: context.user.id,
+                message: 'Customer WhatsApp token and effective messaging permissions verified.',
+                details: binding,
+            }).select('occurred_at').single()
+            if (!saveError && saved) lastSuccessfulCheck = saved.occurred_at
+        }
+        return jsonResponse({ ...readiness, onboarding: { lastSuccessfulCheck, activatedAt: connection.customer_activated_at ?? null }, billingConfirmation: {
             confirmedAt, paymentRestriction: billing.paymentRestriction, canConfirm: billing.canConfirm && !confirmedAt,
         } })
     }
