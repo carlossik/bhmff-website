@@ -111,6 +111,28 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await db.exec('set role authenticated')
         await assert.rejects(db.query('select * from public.club_calendar_guardians'), { code: '42501' })
         await assert.rejects(allowed(guardian), { code: '42501' })
+        await db.exec(`
+            reset role;
+            alter table public.organisations add column organisation_type text not null default 'club';
+            create table public.profiles(id uuid primary key, active boolean not null);
+            create table public.organisation_memberships(organisation_id uuid, user_id uuid, active boolean, role text);
+            create table public.club_calendar_coaches(organisation_id uuid, team_id uuid, user_id uuid);
+            insert into public.profiles values ('${id(99)}',true);
+        `)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220000600_calendar_workspace_authority.sql', import.meta.url), 'utf8'))
+        const canManage = async (club = org, squad = team) =>
+            (await db.query('select public.calendar_can_manage($1,$2) as allowed', [club,squad])).rows[0].allowed
+        assert.equal(await canManage(), false)
+        await assert.rejects(db.query('select public.queue_calendar_rsvp_followups($1)', [event]), { code: '42501' })
+        await db.query("insert into public.organisation_memberships values ($1,$2,true,'super_admin')", [org,id(99)])
+        assert.equal(await canManage(), true)
+        assert.equal(await canManage(otherOrg), false)
+        await db.exec("update public.organisation_memberships set role='match_official'")
+        assert.equal(await canManage(), false)
+        await db.query('insert into public.club_calendar_coaches values ($1,$2,$3)',[org,team,id(99)])
+        assert.equal(await canManage(), true)
+        await db.exec('update public.profiles set active=false')
+        assert.equal(await canManage(), false)
     } finally {
         await db.close()
     }
