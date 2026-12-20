@@ -53,6 +53,7 @@ const fresh = (): CalendarDraft => ({
   repeat: "none",
   until: "",
   reminder: "1440",
+  rsvpCutoff: "0",
   email: true,
   whatsapp: false,
 });
@@ -267,6 +268,7 @@ export function ClubCalendarManager() {
       notes: e.notes,
       repeat: "none",
       until: "",
+      rsvpCutoff: String(e.rsvp_cutoff_minutes ?? 0),
       reminder: e.reminder_minutes?.toString() ?? "",
       email: e.reminder_channels.includes("email"),
       whatsapp: e.reminder_channels.includes("whatsapp"),
@@ -814,6 +816,18 @@ export function ClubCalendarManager() {
                 )}
               </>
             )}
+            <label className="text-sm">
+              RSVP closes
+              <select className={input} value={form.rsvpCutoff}
+                onChange={event => setForm({ ...form, rsvpCutoff: event.target.value })}>
+                <option value="0">When the event starts</option>
+                <option value="60">1 hour before</option>
+                <option value="180">3 hours before</option>
+                <option value="1440">24 hours before</option>
+                <option value="2880">2 days before</option>
+                <option value="10080">7 days before</option>
+              </select>
+            </label>
             <label className="text-sm">
               Reminder
               <select

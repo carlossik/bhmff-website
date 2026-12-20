@@ -50,6 +50,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         `)
         await db.exec(migration)
         await db.exec(followups)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220000700_calendar_rsvp_deadlines.sql', import.meta.url), 'utf8'))
         const allowed = async (contact, channel = 'email') =>
             (await db.query('select public.calendar_contact_is_eligible($1,$2,$3) as yes', [event, contact, channel])).rows[0].yes
         const verify = (contact, revoke = false) =>
@@ -78,6 +79,11 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             (await db.query('select public.calendar_rsvp($1,$2) as result', [token, response])).rows[0].result
         assert.equal((await respond(firstToken,'no')).playerName, 'First')
         assert.equal((await respond(secondToken)).response, null)
+        await db.query('update public.club_calendar_events set rsvp_cutoff_minutes=2880 where id=$1',[event])
+        assert.ok(Date.parse((await respond(secondToken)).responseDeadline) < Date.now())
+        await assert.rejects(respond(secondToken,'yes'), /no longer accepting replies/)
+        assert.equal((await db.query('select public.queue_calendar_rsvp_followups($1) as queued',[event])).rows[0].queued,0)
+        await db.query('update public.club_calendar_events set rsvp_cutoff_minutes=0 where id=$1',[event])
         const queue = async (eventId = event) =>
             (await db.query('select public.queue_calendar_rsvp_followups($1) as total', [eventId])).rows[0].total
         await assert.rejects(queue(id(88)), { code:'42501' })

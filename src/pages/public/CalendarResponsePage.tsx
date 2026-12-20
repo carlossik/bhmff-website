@@ -7,6 +7,7 @@ type Details = {
   title: string;
   organisation: string;
   startsAt: string;
+  responseDeadline?: string;
   endsAt: string;
   timezone: string;
   venue: string;
@@ -43,7 +44,7 @@ export function CalendarResponsePage() {
     return () => { active = false; };
   }, [token]);
 
-  const closed = !details || Date.parse(details.startsAt) <= Date.now();
+  const closed = !details || Date.parse(details.responseDeadline ?? details.startsAt) <= Date.now();
   const saved = choices.find(choice => choice.value === details?.response);
   async function confirm() {
     if (busy || closed || !answer || answer === details?.response) return;
@@ -110,7 +111,7 @@ export function CalendarResponsePage() {
           </form>}
           {saved && <div role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4">
             <strong className="text-lime-300">RSVP saved · {saved.saved}</strong>
-            <p className="mt-1 text-sm text-slate-200">{closed ? "The response window has closed." : "You can change this response before the session starts."}</p>
+            <p className="mt-1 text-sm text-slate-200">{closed ? "The response window has closed." : "You can change this response before the RSVP deadline."}</p>
           </div>}
         </>}
       </section>

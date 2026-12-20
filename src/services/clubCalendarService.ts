@@ -14,6 +14,7 @@ export type CalendarEvent = {
   notes: string;
   status: "scheduled" | "cancelled";
   reminder_minutes: number | null;
+  rsvp_cutoff_minutes: number;
   reminder_channels: string[];
 };
 export type CalendarDraft = {
@@ -29,6 +30,7 @@ export type CalendarDraft = {
   repeat: "none" | "weekly" | "fortnightly";
   until: string;
   reminder: string;
+  rsvpCutoff: string;
   email: boolean;
   whatsapp: boolean;
 };
@@ -70,7 +72,7 @@ export const clubCalendarService = {
   },
   async create(org: string, d: CalendarDraft) {
     return checked(
-      await supabase.rpc("create_calendar_series", {
+      await supabase.rpc("create_calendar_series_with_rsvp_deadline", {
         p_org: org,
         p_team: d.teamId,
         p_season: d.seasonId,
@@ -83,6 +85,7 @@ export const clubCalendarService = {
         p_notes: d.notes,
         p_repeat: d.repeat,
         p_until: d.until || null,
+        p_rsvp_cutoff_minutes: Number(d.rsvpCutoff),
         p_reminder: d.reminder ? Number(d.reminder) : null,
         p_channels: [
           ...(d.email ? ["email"] : []),
@@ -102,6 +105,7 @@ export const clubCalendarService = {
           ends_at: localToInstant(d.end, d.timezone),
           venue: d.venue,
           notes: d.notes,
+          rsvp_cutoff_minutes: Number(d.rsvpCutoff),
           reminder_minutes: d.reminder ? Number(d.reminder) : null,
           reminder_channels: [
             ...(d.email ? ["email"] : []),
