@@ -72,6 +72,18 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await db.query('select public.verify_calendar_guardian($1,$2,false)', [guardian, sibling])
         const targets = () => db.query('select * from public.calendar_guardian_targets($1,$2,$3) order by squad_member_id', [event, guardian, 'email'])
         assert.deepEqual((await targets()).rows, [{ squad_member_id: id(10) }, { squad_member_id: id(11) }])
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001100_calendar_email_broadcast_preview.sql', import.meta.url), 'utf8'))
+        const previewEmail = async eventId =>
+            (await db.query('select public.preview_calendar_email_broadcast($1) as audience', [eventId])).rows[0].audience
+        await assert.rejects(previewEmail(otherOrg), { code: '42501' })
+        const audience = await previewEmail(event)
+        assert.equal(audience.length, 2)
+        assert.equal(audience.find(contact => contact.contactId === guardian).eligibility, 'eligible')
+        assert.equal(audience.find(contact => contact.contactId === direct).eligibility, 'recipient_not_verified')
+        assert.equal(audience.some(contact => Object.hasOwn(contact, 'email')), false)
+        await db.query('update communication_contacts set operational_email_enabled=false where id=$1', [guardian])
+        assert.equal((await previewEmail(event)).find(contact => contact.contactId === guardian).eligibility, 'email_not_permitted')
+        await db.query('update communication_contacts set operational_email_enabled=true where id=$1', [guardian])
         const firstToken = 'a'.repeat(64), secondToken = 'b'.repeat(64)
         await db.query(`insert into club_calendar_reminders(event_id,contact_id,channel,squad_member_id,token_hash)
             values ($1,$2,'email',$3,md5($5)),($1,$2,'email',$4,md5($6))`, [event, guardian, id(10), id(11), firstToken, secondToken])

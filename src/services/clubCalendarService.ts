@@ -166,6 +166,13 @@ export const clubCalendarService = {
         ),
     );
   },
+  async previewEmailBroadcast(eventId: string) {
+    return checked(await supabase.rpc("preview_calendar_email_broadcast", { p_event: eventId })) as {
+      contactId: string;
+      name: string | null;
+      eligibility: "eligible" | "missing_email" | "email_not_permitted" | "recipient_not_verified";
+    }[];
+  },
   async queueOutstandingReminders(eventId: string, recipients?: string[]) {
     if (recipients) {
       return checked(await supabase.rpc("queue_selected_calendar_rsvp_followups", {

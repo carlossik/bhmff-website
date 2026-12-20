@@ -93,8 +93,10 @@ export function ClubCalendarManager() {
   const [responseHistory, setResponseHistory] = useState<Awaited<ReturnType<typeof clubCalendarService.responseHistory>>>([]);
   const [eventTab, setEventTab] = useState<"participants" | "attendance" | "history">("participants");
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [eventAction, setEventAction] = useState<"share" | "reminders" | "summary" | null>(null);
+  const [eventAction, setEventAction] = useState<"share" | "reminders" | "summary" | "broadcast" | null>(null);
   const [selectedReminderKeys, setSelectedReminderKeys] = useState<string[]>([]);
+  const [broadcastPreview, setBroadcastPreview] = useState<Awaited<ReturnType<typeof clubCalendarService.previewEmailBroadcast>> | null>(null);
+  const [broadcastLoading, setBroadcastLoading] = useState(false);
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -379,6 +381,22 @@ export function ClubCalendarManager() {
     }, 30000);
     return () => { active = false; window.clearInterval(timer); };
   }, [selected?.id, detailsLoading]);
+
+  async function previewBroadcast(eventId: string) {
+    const request = detailRequest.current;
+    setEventAction("broadcast");
+    setBroadcastPreview(null);
+    setBroadcastLoading(true);
+    setError("");
+    try {
+      const audience = await clubCalendarService.previewEmailBroadcast(eventId);
+      if (request === detailRequest.current) setBroadcastPreview(audience);
+    } catch {
+      if (request === detailRequest.current) setError("Email eligibility could not be checked.");
+    } finally {
+      setBroadcastLoading(false);
+    }
+  }
 
   async function remindOutstanding(event: CalendarEvent, recipients?: string[]) {
     setBusy(true);
@@ -971,6 +989,8 @@ export function ClubCalendarManager() {
             <nav aria-label="Event actions" className="flex flex-wrap gap-2">
               <button type="button" className={button} aria-pressed={eventAction === "share"} onClick={() => setEventAction("share")}>Share</button>
               {selected.status === "scheduled" && <button type="button" className={button} aria-pressed={eventAction === "reminders"} onClick={() => setEventAction("reminders")}>Reminders</button>}
+              <button type="button" className={button} disabled={broadcastLoading || detailsLoading}
+                aria-pressed={eventAction === "broadcast"} onClick={() => void previewBroadcast(selected.id)}>Broadcast preview</button>
               <button type="button" className={button} aria-pressed={eventAction === "summary"} onClick={() => setEventAction("summary")}>Event summary</button>
             </nav>
           </div>
@@ -987,6 +1007,21 @@ export function ClubCalendarManager() {
             <button type="button" className={button} disabled={busy || detailsLoading || !invited.some(row => !row.response)} onClick={() => void remindOutstanding(selected)}>Remind all outstanding</button>
             <button type="button" className={button} disabled={busy || detailsLoading || !selectedReminderKeys.length} onClick={() => void remindOutstanding(selected, selectedReminderKeys)}>Remind selected ({selectedReminderKeys.length})</button>
           </div>}
+          {eventAction === "broadcast" && <section aria-label="Email broadcast eligibility" className="mt-3 space-y-2 text-sm">
+            <h4 className="font-semibold">Team email eligibility</h4>
+            <p>Checks active team contacts and verified guardian links. No messages are sent from this preview.</p>
+            {broadcastLoading && <p role="status">Checking eligibility…</p>}
+            {broadcastPreview && <>
+              <p>{broadcastPreview.filter(row => row.eligibility === "eligible").length} of {broadcastPreview.length} contacts eligible</p>
+              <ul className="max-h-64 overflow-y-auto">
+                {broadcastPreview.map(row => <li key={row.contactId} className="flex justify-between gap-3 border-b border-white/10 py-2">
+                  <span>{row.name || "Unnamed contact"}</span>
+                  <span>{{ eligible: "Eligible", missing_email: "Email missing", email_not_permitted: "Email not permitted",
+                    recipient_not_verified: "No eligible participant or verified guardian link" }[row.eligibility]}</span>
+                </li>)}
+              </ul>
+            </>}
+          </section>}
           {eventAction === "summary" && <p className="mt-3 text-sm text-slate-300">{invited.length} invited · {responseRate}% responded · {recorded} attendance records</p>}
           {notice && <p role="status" className="mt-2 text-sm text-lime-200">{notice}</p>}
           <dl className="my-4 grid grid-cols-3 gap-2 lg:grid-cols-6">
