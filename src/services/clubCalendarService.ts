@@ -191,6 +191,7 @@ export const clubCalendarService = {
       channel: string;
       status: string;
       response: string | null;
+      responseSource?: "web" | "whatsapp" | null;
       error: string | null;
     }[];
   },

@@ -58,4 +58,29 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.record_calendar_whatsapp_response(text,text,text,text,timestamptz,text,text) FROM public,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.record_calendar_whatsapp_response(text,text,text,text,timestamptz,text,text) TO service_role;
+create or replace function public.get_calendar_responses(p_event uuid)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare event public.club_calendar_events%rowtype;
+begin
+ select * into event from public.club_calendar_events where id=p_event;
+ if event.id is null or not public.calendar_can_manage(event.organisation_id,event.team_id) then
+    raise exception 'Calendar access required.' using errcode='42501';
+ end if;
+ return coalesce((
+    select jsonb_agg(jsonb_build_object('contactName',c.display_name,'playerName',p.first_name,
+        'contactId',r.contact_id,'playerId',r.squad_member_id,'respondedAt',r.responded_at,
+        'channel',r.channel,'status',r.status,'response',r.response,'error',r.error_message,
+        'responseSource',(select h.source from public.club_calendar_rsvp_history h
+          where h.event_id=r.event_id and h.contact_id=r.contact_id and h.squad_member_id is not distinct from r.squad_member_id
+            and h.response=r.response order by h.recorded_at desc,h.id desc limit 1)))
+    from public.club_calendar_reminders r
+    join public.communication_contacts c on c.id=r.contact_id and c.organisation_id=event.organisation_id
+    left join public.club_squad_members sm on sm.id=r.squad_member_id
+    left join public.club_players p on p.id=sm.player_id and p.organisation_id=event.organisation_id
+    where r.event_id=p_event
+ ),'[]'::jsonb);
+end;
+$$;
+
 COMMIT;

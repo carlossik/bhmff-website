@@ -8,6 +8,7 @@ import {
   loadWhatsAppConnection,
   connectionReady,
   listWhatsAppTemplates,
+  checkClubWhatsAppReadiness,
   sendClubWhatsApp,
 } from "../_shared/clubWhatsApp.ts";
 import {
@@ -15,6 +16,19 @@ import {
   reminderTemplateParameters,
   workerSecretMatches,
 } from "../_shared/calendarReminders.ts";
+import { calendarReplyButtons } from '../_shared/whatsapp/calendarReplies.ts'
+
+function verifiedRsvpTemplate(template: { category: string; components: {
+    type: string; text?: string; buttons?: { type: string; text: string }[]
+  }[] }) {
+  const body = template.components.find(component => component.type === "BODY")?.text;
+  const buttons = template.components.find(component => component.type === "BUTTONS")?.buttons;
+  return template.category === "UTILITY" &&
+    body === "Please confirm availability for the {{1}} session on {{2}} at {{3}}. RSVP closes {{4}}." &&
+    template.components.length === 2 && buttons?.length === 3 &&
+    ["I'm In", "I'm Out", "Maybe"].every((label, index) => buttons[index].type === "QUICK_REPLY" && buttons[index].text === label);
+}
+
 // @ts-ignore
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method !== "POST")
@@ -144,25 +158,66 @@ Deno.serve(async (request: Request): Promise<Response> => {
             throw new Error(
               "Connect your organisation WhatsApp account before using session reminders.",
             );
-          const name =
-            Deno.env.get("THQ_CALENDAR_WHATSAPP_TEMPLATE")?.trim() ||
-            "thq_session_reminder";
-          const language =
-            Deno.env.get("THQ_CALENDAR_WHATSAPP_LANGUAGE")?.trim() || "en_GB";
-          const template = (await listWhatsAppTemplates(connection!)).find(
-            (t) => t.name === name && t.language === language,
-          );
-          if (!template)
-            throw new Error(
-              "The approved utility session-reminder template is not available in this WhatsApp account.",
+          const interactive = Deno.env.get("THQ_CALENDAR_WHATSAPP_RSVP_ENABLED") === "true" &&
+            Boolean(job.squad_member_id && contact.subject_type === "guardian");
+          if (interactive) {
+            if (connection!.phone_number_id === "1338033572733418" ||
+                connection!.phone_number_id === Deno.env.get("PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID")?.trim() ||
+                connection!.waba_id === "1069738962552805" ||
+                connection!.waba_id === Deno.env.get("PLATFORM_CUSTOMER_META_WABA_ID")?.trim() ||
+                (connection!.requires_customer_activation && !connection!.customer_activated_at) ||
+                event.organisation_id === Deno.env.get("THQ_WHATSAPP_TEST_ORGANISATION_ID")?.trim()) {
+              throw new Error("This account is not authorised for interactive invitations.");
+            }
+            const [readiness, templates, squad] = await Promise.all([
+              checkClubWhatsAppReadiness(connection!),
+              listWhatsAppTemplates(connection!),
+              admin.from("teams").select("name").eq("id", event.team_id).eq("organisation_id", event.organisation_id).single(),
+            ]);
+            if (squad.error || !squad.data || readiness.assignment !== "found" ||
+                !readiness.tasks.includes("MESSAGING") || readiness.accountHealth !== "AVAILABLE" ||
+                readiness.senderHealth !== "AVAILABLE") {
+              throw new Error("Resolve WhatsApp messaging restrictions before sending invitations.");
+            }
+            const template = templates.find((item) => item.name === "club_event_rsvp_invitation" &&
+              item.language === "en_GB" && verifiedRsvpTemplate(item));
+            if (!template) throw new Error("The interactive Utility RSVP invitation is awaiting approval.");
+            const starts = new Date(event.starts_at);
+            const deadline = new Date(starts.getTime() - Number(event.rsvp_cutoff_minutes ?? 0) * 60000);
+            if (deadline.getTime() <= Date.now()) throw new Error("The RSVP deadline has passed.");
+            const date = new Intl.DateTimeFormat("en-GB", {
+              timeZone: event.timezone, dateStyle: "medium", timeStyle: "short",
+            });
+            const latest = await admin.rpc("calendar_guardian_targets", {
+              p_event: event.id, p_contact: contact.id, p_channel: "whatsapp",
+            });
+            if (latest.error || !latest.data?.some((target: { squad_member_id: string | null }) =>
+              target.squad_member_id === job.squad_member_id)) throw new Error("The guardian relationship no longer permits this invitation.");
+            result = await sendClubWhatsApp(connection!, contact.whatsapp_e164 || contact.phone_e164, template, {
+              "body:1": squad.data.name, "body:2": date.format(starts),
+              "body:3": event.venue || "To be confirmed", "body:4": date.format(deadline),
+            }, job.id, calendarReplyButtons(claim.token));
+          } else {
+            const name =
+              Deno.env.get("THQ_CALENDAR_WHATSAPP_TEMPLATE")?.trim() ||
+              "thq_session_reminder";
+            const language =
+              Deno.env.get("THQ_CALENDAR_WHATSAPP_LANGUAGE")?.trim() || "en_GB";
+            const template = (await listWhatsAppTemplates(connection!)).find(
+              (t) => t.name === name && t.language === language,
             );
-          result = await sendClubWhatsApp(
-            connection!,
-            contact.whatsapp_e164 || contact.phone_e164,
-            template,
-            reminderTemplateParameters(event, org.name, url),
-            job.id,
-          );
+            if (!template)
+              throw new Error(
+                "The approved utility session-reminder template is not available in this WhatsApp account.",
+              );
+            result = await sendClubWhatsApp(
+              connection!,
+              contact.whatsapp_e164 || contact.phone_e164,
+              template,
+              reminderTemplateParameters(event, org.name, url),
+              job.id,
+            );
+          }
         }
         const simulated =
           channelDryRunEnabled(job.channel) ||

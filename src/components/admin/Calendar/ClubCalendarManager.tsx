@@ -357,6 +357,25 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
+  useEffect(() => {
+    const eventId = selected?.id;
+    if (!eventId || detailsLoading) return;
+    let active = true;
+    let refreshing = false;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || refreshing) return;
+      refreshing = true;
+      void Promise.all([clubCalendarService.responses(eventId), clubCalendarService.responseHistory(eventId)])
+        .then(([current, history]) => {
+          if (active) {
+            setResponses(current ?? []);
+            setResponseHistory(history ?? []);
+          }
+        }).catch(() => {}).finally(() => { refreshing = false; });
+    }, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [selected?.id, detailsLoading]);
+
   async function remindOutstanding(event: CalendarEvent) {
     setBusy(true);
     setNotice("");
@@ -1007,6 +1026,7 @@ export function ClubCalendarManager() {
                   <td className="break-words p-2 font-semibold">{row.playerName ?? row.contactName}</td>
                   <td className="break-words p-2">{row.playerName ? row.contactName : "—"}</td>
                   <td className="p-2"><span className={`rounded bg-[#243328] px-1.5 py-1 font-semibold ${responseTones[state.key]}`}>{state.label}</span>
+                    {row.responseSource && <small className="ml-1 text-slate-300">{row.responseSource === "whatsapp" ? "WhatsApp" : "Web"}</small>}
                     {row.respondedAt && <small className="mt-1 block text-[#a0b39b] sm:hidden">{calendarDate(row.respondedAt)}</small>}</td>
                   <td className="hidden break-words p-2 sm:table-cell">{row.respondedAt ? calendarDate(row.respondedAt) : "—"}</td>
                 </tr>;
