@@ -18,7 +18,7 @@ import {
 
 // @ts-ignore -- Deno requires explicit .ts paths.
 import { eligibleControlledTemplate, listSendableWorkspaceTemplates, manageWorkspaceTemplates, verifyWorkspaceTemplateAccess, WorkspaceTemplateError, workspaceTemplateActions, type WorkspaceTemplateAction } from '../_shared/workspaceWhatsAppTemplates.ts'
-import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
+import { loadWhatsAppConnection, decryptToken, metaRequest, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -49,6 +49,7 @@ type CommunicationAction =
     | 'whatsapp_templates'
     | 'whatsapp_customer_readiness'
     | 'whatsapp_club_inbox'
+    | 'whatsapp_club_media'
     | 'whatsapp_confirm_customer_billing'
     | WorkspaceTemplateAction
     | 'whatsapp_controlled_test_status'
@@ -280,7 +281,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing', 'whatsapp_club_inbox'].includes(value)
+        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing', 'whatsapp_club_inbox', 'whatsapp_club_media'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -876,7 +877,7 @@ async function requireWhatsAppWorkspaceOwner(context: AccessContext) {
     }
 }
 
-async function handleClubWhatsAppInbox(context: AccessContext, connection: WhatsAppConnection | null) {
+async function requireClubWhatsAppInboxAccess(context: AccessContext) {
     if (context.organisationType !== 'club' || context.competitionId || !context.canSendGeneral) {
         throw new CommunicationsError(403, 'Club inbox access denied.')
     }
@@ -889,11 +890,15 @@ async function handleClubWhatsAppInbox(context: AccessContext, connection: Whats
     if (!profile.data || !['super_admin', 'competition_manager'].includes(membership.data?.role ?? '')) {
         throw new CommunicationsError(403, 'Club inbox access denied.')
     }
+}
+
+async function handleClubWhatsAppInbox(context: AccessContext, connection: WhatsAppConnection | null) {
+    await requireClubWhatsAppInboxAccess(context)
     if (!connection || connection.organisation_id !== context.organisationId) {
         return jsonResponse({ connected: false, inbound: [], outbound: [] })
     }
     const [inbound, outbound] = await Promise.all([
-        context.admin.from('organisation_whatsapp_replies').select('provider_message_id,sender_phone,body,created_at')
+        context.admin.from('organisation_whatsapp_replies').select('provider_message_id,sender_phone,body,created_at,media_type')
             .eq('organisation_id', context.organisationId).eq('phone_number_id', connection.phone_number_id)
             .order('created_at', { ascending: false }).limit(100),
         context.admin.from('communication_deliveries')
@@ -908,10 +913,78 @@ async function handleClubWhatsAppInbox(context: AccessContext, connection: Whats
     return jsonResponse({ connected: true, inbound: inbound.data ?? [], outbound: outbound.data ?? [] })
 }
 
+async function downloadClubWhatsAppMedia(context: AccessContext, connection: WhatsAppConnection | null, body: JsonRecord) {
+    await requireClubWhatsAppInboxAccess(context)
+    if (!connectionReady(connection) || connection!.organisation_id !== context.organisationId) {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const sender = connection!
+    if (sender.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() || sender.waba_id === '1069738962552805' ||
+        sender.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim() || sender.phone_number_id === '1338033572733418') {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const messageId = requiredString(body, 'messageId')
+    if (messageId.length > 256) throw new CommunicationsError(400, 'Invalid message reference.')
+    const row = await context.admin.from('organisation_whatsapp_replies').select('provider_media_id')
+        .eq('organisation_id', context.organisationId).eq('phone_number_id', sender.phone_number_id)
+        .eq('provider_message_id', messageId).maybeSingle()
+    if (row.error) throw new CommunicationsError(503, 'Unable to check attachment access.')
+    const mediaId = row.data?.provider_media_id
+    if (typeof mediaId !== 'string' || !/^[0-9]{1,32}$/.test(mediaId)) {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const limit = 12 * 1024 * 1024
+    try {
+        const token = await decryptToken(sender)
+        const metadata = await metaRequest(`${mediaId}?phone_number_id=${encodeURIComponent(sender.phone_number_id)}`, token)
+        const size = Number(metadata.file_size)
+        if (!Number.isSafeInteger(size) || size <= 0 || size > limit) {
+            throw new CommunicationsError(413, 'This attachment exceeds the download limit or has an unknown size.')
+        }
+        const url = new URL(metadata.url)
+        if (url.origin !== 'https://lookaside.fbsbx.com' || url.username || url.password || !url.pathname.startsWith('/whatsapp_business/')) {
+            throw new CommunicationsError(502, 'The attachment provider returned an unexpected download address.')
+        }
+        const file = await fetch(url, { headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(20000), redirect: 'error', cache: 'no-store' })
+        if (!file.ok || !file.body) throw new CommunicationsError(502, 'The attachment is unavailable from WhatsApp.')
+        const bytes = new Uint8Array(size)
+        const reader = file.body.getReader()
+        let offset = 0
+        try {
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                if (offset + value.byteLength > size) throw new CommunicationsError(502, 'The attachment size did not match.')
+                bytes.set(value, offset)
+                offset += value.byteLength
+            }
+        } finally {
+            await reader.cancel().catch(() => {})
+            reader.releaseLock()
+        }
+        if (offset !== size) throw new CommunicationsError(502, 'The attachment download was incomplete.')
+        const extensions = new Map([
+            ['image/jpeg', 'jpg'], ['image/png', 'png'], ['application/pdf', 'pdf'],
+            ['video/mp4', 'mp4'], ['video/3gpp', '3gp'], ['audio/ogg', 'ogg'], ['audio/mpeg', 'mp3'],
+            ['audio/mp4', 'm4a'], ['audio/aac', 'aac'], ['audio/amr', 'amr'],
+        ])
+        const mime = typeof metadata.mime_type === 'string' ? metadata.mime_type.split(';')[0].trim().toLowerCase() : ''
+        const extension = extensions.get(mime) ?? 'bin'
+        return new Response(bytes, { headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream',
+            'Access-Control-Expose-Headers': 'Content-Disposition',
+            'Content-Disposition': `attachment; filename="whatsapp-attachment.${extension}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } })
+    } catch (error) {
+        if (error instanceof CommunicationsError) throw error
+        throw new CommunicationsError(502, 'Unable to download this attachment from WhatsApp.')
+    }
+}
+
 async function handleWhatsAppAction(context: AccessContext, action: CommunicationAction, body: JsonRecord): Promise<Response> {
     // The sender belongs to the organisation; onboarding does not require a competition.
     const connection = await loadWhatsAppConnection(context.admin, context.organisationId)
     if (action === 'whatsapp_club_inbox') return handleClubWhatsAppInbox(context, connection)
+    if (action === 'whatsapp_club_media') return downloadClubWhatsAppMedia(context, connection, body)
     if (workspaceTemplateActions.includes(action as WorkspaceTemplateAction)) {
         try {
             return jsonResponse(await manageWorkspaceTemplates(context.admin, context.organisationId, context.user.id,
