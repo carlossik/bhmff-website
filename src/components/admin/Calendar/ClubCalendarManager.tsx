@@ -93,6 +93,8 @@ export function ClubCalendarManager() {
   const [responseHistory, setResponseHistory] = useState<Awaited<ReturnType<typeof clubCalendarService.responseHistory>>>([]);
   const [eventTab, setEventTab] = useState<"participants" | "attendance" | "history">("participants");
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [eventAction, setEventAction] = useState<"share" | "reminders" | "summary" | null>(null);
+  const [selectedReminderKeys, setSelectedReminderKeys] = useState<string[]>([]);
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -307,6 +309,8 @@ export function ClubCalendarManager() {
       setResponseSearch("");
       setResponseOrder("name");
       setEventTab("participants");
+      setEventAction(null);
+      setSelectedReminderKeys([]);
       setRoster([]);
       setResponses([]);
       setResponseHistory([]);
@@ -376,12 +380,12 @@ export function ClubCalendarManager() {
     return () => { active = false; window.clearInterval(timer); };
   }, [selected?.id, detailsLoading]);
 
-  async function remindOutstanding(event: CalendarEvent) {
+  async function remindOutstanding(event: CalendarEvent, recipients?: string[]) {
     setBusy(true);
     setNotice("");
     setError("");
     try {
-      const queued = await clubCalendarService.queueOutstandingReminders(event.id);
+      const queued = await clubCalendarService.queueOutstandingReminders(event.id, recipients);
       setNotice(queued ? `${queued} email reminder${queued === 1 ? "" : "s"} queued.` : "No eligible outstanding email reminders to queue.");
     } catch (error) {
       setError(error instanceof Error ? error.message : "Reminders could not be queued.");
@@ -964,15 +968,26 @@ export function ClubCalendarManager() {
             <button type="button" className={button} disabled={detailsLoading} onClick={() => void open(selected, true)}>
               {detailsLoading ? "Refreshing…" : "Refresh responses"}
             </button>
-            {selected.status === "scheduled" && <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} disabled={busy || !counts.some(item => item.key === "outstanding" && item.count)} onClick={() => void remindOutstanding(selected)}>Remind outstanding</button>
-              <a className={button} target="_blank" rel="noopener noreferrer"
-                href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share to WhatsApp</a>
-              <button type="button" className={button} onClick={() => void navigator.clipboard.writeText(shareSessionNotice)
-                .then(() => setNotice("Group-safe session notice copied."))
-                .catch(() => setError("The clipboard is unavailable. Use Share to WhatsApp."))}>Copy invitation</button>
-            </div>}
+            <nav aria-label="Event actions" className="flex flex-wrap gap-2">
+              <button type="button" className={button} aria-pressed={eventAction === "share"} onClick={() => setEventAction("share")}>Share</button>
+              {selected.status === "scheduled" && <button type="button" className={button} aria-pressed={eventAction === "reminders"} onClick={() => setEventAction("reminders")}>Reminders</button>}
+              <button type="button" className={button} aria-pressed={eventAction === "summary"} onClick={() => setEventAction("summary")}>Event summary</button>
+            </nav>
           </div>
+          {eventAction === "share" && <div className="mt-3 flex flex-wrap gap-2" aria-label="Share event notice">
+            <a className={button} target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share on WhatsApp</a>
+            <a className={button} href={`mailto:?subject=Club%20session&body=${encodeURIComponent(shareSessionNotice)}`}>Share via email</a>
+            {typeof navigator.share === "function" && <button type="button" className={button} onClick={() => void navigator.share({ text: shareSessionNotice })
+              .catch((error: unknown) => { if (!(error instanceof DOMException && error.name === "AbortError")) setError("Sharing is unavailable. Use Copy event notice."); })}>Share on this device</button>}
+            <button type="button" className={button} onClick={() => void navigator.clipboard.writeText(shareSessionNotice)
+              .then(() => setNotice("Privacy-safe event notice copied."))
+              .catch(() => setError("The clipboard is unavailable. Use Share via email."))}>Copy event notice</button>
+          </div>}
+          {eventAction === "reminders" && <div className="mt-3 flex flex-wrap gap-2" aria-label="Email reminders">
+            <button type="button" className={button} disabled={busy || detailsLoading || !invited.some(row => !row.response)} onClick={() => void remindOutstanding(selected)}>Remind all outstanding</button>
+            <button type="button" className={button} disabled={busy || detailsLoading || !selectedReminderKeys.length} onClick={() => void remindOutstanding(selected, selectedReminderKeys)}>Remind selected ({selectedReminderKeys.length})</button>
+          </div>}
+          {eventAction === "summary" && <p className="mt-3 text-sm text-slate-300">{invited.length} invited · {responseRate}% responded · {recorded} attendance records</p>}
           {notice && <p role="status" className="mt-2 text-sm text-lime-200">{notice}</p>}
           <dl className="my-4 grid grid-cols-3 gap-2 lg:grid-cols-6">
             {[{ label: "Invited", value: invited.length, tone: "" },
@@ -1022,8 +1037,18 @@ export function ClubCalendarManager() {
               <thead className="bg-[#1a291b] text-[#a0b39b]"><tr><th className="p-2">Player</th><th className="p-2">Guardian / contact</th><th className="p-2">Response</th><th className="hidden p-2 sm:table-cell">Responded</th></tr></thead>
               <tbody>{visibleResponses.map(row => {
                 const state = counts.find(item => item.key === responseGroup(row.response)) ?? counts[counts.length - 1];
-                return <tr key={row.playerId ?? row.contactId} className="border-b border-[#30402f]">
-                  <td className="break-words p-2 font-semibold">{row.playerName ?? row.contactName}</td>
+                const reminderKey = row.playerId ?? row.contactId;
+                return <tr key={reminderKey} className="border-b border-[#30402f]">
+                  <td className="break-words p-2 font-semibold">
+                    {eventAction === "reminders" && !row.response && <input type="checkbox" className="mr-2"
+                      aria-label={`Select ${participantName(row)} for a reminder`}
+                      checked={selectedReminderKeys.includes(reminderKey)}
+                      onChange={event => {
+                        const checked = event.target.checked;
+                        setSelectedReminderKeys(keys => checked ? [...keys, reminderKey] : keys.filter(key => key !== reminderKey));
+                      }} />}
+                    {participantName(row)}
+                  </td>
                   <td className="break-words p-2">{row.playerName ? row.contactName : "—"}</td>
                   <td className="p-2"><span className={`rounded bg-[#243328] px-1.5 py-1 font-semibold ${responseTones[state.key]}`}>{state.label}</span>
                     {row.responseSource && <small className="ml-1 text-slate-300">{row.responseSource === "whatsapp" ? "WhatsApp" : "Web"}</small>}

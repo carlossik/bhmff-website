@@ -166,7 +166,12 @@ export const clubCalendarService = {
         ),
     );
   },
-  async queueOutstandingReminders(eventId: string) {
+  async queueOutstandingReminders(eventId: string, recipients?: string[]) {
+    if (recipients) {
+      return checked(await supabase.rpc("queue_selected_calendar_rsvp_followups", {
+        p_event: eventId, p_recipients: recipients,
+      })) as number;
+    }
     return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
   },
   async responseHistory(eventId: string) {

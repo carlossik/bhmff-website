@@ -97,7 +97,14 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         const queue = async (eventId = event) =>
             (await db.query('select public.queue_calendar_rsvp_followups($1) as total', [eventId])).rows[0].total
         await assert.rejects(queue(id(88)), { code:'42501' })
-        assert.equal(await queue(), 1)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001000_selected_calendar_rsvp_followups.sql', import.meta.url), 'utf8'))
+        const queueSelected = async (keys, eventId = event) =>
+            (await db.query('select public.queue_selected_calendar_rsvp_followups($1,$2) as total', [eventId, keys])).rows[0].total
+        await assert.rejects(queueSelected([id(11)], otherOrg), { code: '42501' })
+        await assert.rejects(queueSelected([]), { code: '22023' })
+        assert.equal(await queueSelected([id(10), otherOrg]), 0)
+        assert.equal(await queueSelected([id(11), id(11)]), 1)
+        assert.equal(await queueSelected([id(11)]), 0)
         assert.equal(await queue(), 0)
         assert.equal((await db.query("select has_function_privilege('authenticated','public.claim_calendar_rsvp_followups(integer)','EXECUTE') as allowed")).rows[0].allowed, false)
         const claimed = (await db.query('select * from public.claim_calendar_rsvp_followups(25)')).rows
