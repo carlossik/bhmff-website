@@ -1,3 +1,4 @@
+import { parseReplyAttachment, uploadReplyAttachment } from '../_shared/whatsapp/replyAttachment.ts'
 import { assessCustomerBilling } from '../_shared/whatsapp/billingConfirmation.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
@@ -981,7 +982,7 @@ async function downloadClubWhatsAppMedia(context: AccessContext, connection: Wha
     }
 }
 
-type ClubReply = { phone: string; messageId: string; contactId: string }
+type ClubReply = { phone: string; messageId: string; contactId: string; text: string; attachment: ReturnType<typeof parseReplyAttachment> }
 
 async function verifyClubReply(context: AccessContext, sender: WhatsAppConnection, reply: ClubReply) {
     const result = await context.admin.rpc('club_whatsapp_reply_eligible', {
@@ -1003,9 +1004,11 @@ async function handleClubWhatsAppReply(context: AccessContext, sender: WhatsAppC
         (sender.requires_customer_activation && !sender.customer_activated_at) || channelDryRunEnabled('whatsapp')) {
         throw new CommunicationsError(409, 'This connection is restricted or awaiting activation.')
     }
-    const text = requiredString(body, 'text').trim()
+    const text = stringValue(body, 'text')?.trim() ?? ''
+    const attachment = parseReplyAttachment(body.attachment)
+    if (body.attachment !== undefined && !attachment) throw new CommunicationsError(400, 'Attach a JPEG, PNG or PDF of at most 1 MB.')
     const messageId = requiredString(body, 'messageId')
-    if (!text || text.length > 4096 || messageId.length > 256) throw new CommunicationsError(400, 'Enter a reply of at most 4,096 characters.')
+    if ((!text && !attachment) || text.length > (attachment ? 1024 : 4096) || messageId.length > 256) throw new CommunicationsError(400, 'Enter a reply or add an attachment. Attachment captions can contain up to 1,024 characters.')
     const row = await context.admin.from('organisation_whatsapp_replies').select('sender_phone')
         .eq('organisation_id', context.organisationId).eq('phone_number_id', sender.phone_number_id)
         .eq('provider_message_id', messageId).maybeSingle()
@@ -1019,14 +1022,15 @@ async function handleClubWhatsAppReply(context: AccessContext, sender: WhatsAppC
     if (contacts.error) throw new CommunicationsError(503, 'Unable to verify the club contact.')
     const contact = contacts.data?.length === 1 ? contacts.data[0] : null
     if (!contact) throw new CommunicationsError(409, 'Free-form replies require one eligible adult contact with recorded WhatsApp permission.')
-    const reply = { phone, messageId, contactId: contact.id }
+    const reply = { phone, messageId, contactId: contact.id, text, attachment }
     await verifyClubReply(context, sender, reply)
     const proof = await checkClubWhatsAppReadiness(sender)
     if (proof.assignment !== 'found' || !proof.tasks.includes('MESSAGING') ||
         proof.accountHealth !== 'AVAILABLE' || proof.senderHealth !== 'AVAILABLE') {
         throw new CommunicationsError(409, 'Resolve Meta messaging restrictions before replying.')
     }
-    return handleSend(context, { body: text, channels: ['whatsapp'], routingMode: 'explicit',
+    return handleSend(context, { body: attachment ? [attachment.kind === 'image' ? '[Image]' : '[PDF]', text].join(' ').trim() : text,
+        channels: ['whatsapp'], routingMode: 'explicit',
         sourceType: 'club_whatsapp_reply', whatsappConsentConfirmed: true,
         recipients: [{ recipientName: contact.display_name, contactId: contact.id, phone, whatsappPhone: phone }] }, false, reply)
 }
@@ -2199,13 +2203,26 @@ async function handleSend(
                     }).eq('id', deliveryId).eq('organisation_id', context.organisationId)
                     if (snapshotError) throw new Error('Unable to record the WhatsApp sender and consent confirmation.')
                 }
-                if (provider === 'meta' && clubReply) await verifyClubReply(context, whatsappConnection!, clubReply)
+                const submitReply = async (reply: ClubReply) => {
+                    const sender = whatsappConnection!
+                    const token = await decryptToken(sender)
+                    await verifyClubReply(context, sender, reply)
+                    const attachment = reply.attachment
+                    const id = attachment ? await uploadReplyAttachment(sender.phone_number_id, token, attachment) : null
+                    if (attachment) await verifyClubReply(context, sender, reply)
+                    const content = attachment ? {
+                        type: attachment.kind,
+                        [attachment.kind]: { id, ...(reply.text ? { caption: reply.text } : {}),
+                            ...(attachment.kind === 'document' ? { filename: attachment.filename } : {}) },
+                    } : { type: 'text', text: { body: reply.text, preview_url: false } }
+                    return sendMetaWhatsApp(sender.phone_number_id, token, {
+                        messaging_product: 'whatsapp', to: reply.phone.slice(1), context: { message_id: reply.messageId },
+                        ...content, biz_opaque_callback_data: deliveryId,
+                    })
+                }
                 const providerResult = provider === 'meta'
                     ? clubReply
-                        ? await sendMetaWhatsApp(whatsappConnection!.phone_number_id, await decryptToken(whatsappConnection!), {
-                            messaging_product: 'whatsapp', to: clubReply.phone.slice(1), type: 'text',
-                            text: { body: baseBody, preview_url: false }, biz_opaque_callback_data: deliveryId,
-                        })
+                        ? await submitReply(clubReply)
                         : await sendClubWhatsApp(whatsappConnection!, whatsappPhone!, whatsappTemplate!, whatsappSelection!.parameters, deliveryId)
                     : await sendWithProvider({
                         channel,
