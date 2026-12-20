@@ -9,9 +9,6 @@ import {
     useState,
 } from 'react'
 import {
-    CheckCircle2,
-    CircleAlert,
-    Clock3,
     Mail,
     MessageCircle,
     MessagesSquare,
@@ -210,6 +207,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
     const [emailFailures, setEmailFailures] = useState(false)
+    const [emailComposeOpen, setEmailComposeOpen] = useState(false)
+    const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
     function openWhatsAppTemplates(id?: string) {
         setLocalTemplateTarget(id)
         setTemplateChannel('WhatsApp')
@@ -226,6 +225,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
         setLocalTemplateTarget(undefined)
         setEmailSearch('')
         setEmailFailures(false)
+        setEmailComposeOpen(false)
+        setEmailDeliveryId(undefined)
     }, [organisationId, sourceKey, templateTarget])
     useEffect(() => {
         let active = true
@@ -262,7 +263,6 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
     const [recipientName, setRecipientName] = useState('')
     const [email, setEmail] = useState('')
     const [phone, setPhone] = useState('')
-    const [messageBody, setMessageBody] = useState('')
 
     useEffect(() => {
         setRecipientMode(isClub ? 'player' : 'manual')
@@ -270,7 +270,6 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
         setRecipientName('')
         setEmail('')
         setPhone('')
-        setMessageBody('')
         setComposerOpen(false)
         setError(null)
     }, [organisationId, isClub])
@@ -467,6 +466,11 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
         [registeredPlayers],
     )
 
+    const emailRows = history.filter(item => item.channel === 'email' &&
+        (!emailFailures || ['failed', 'bounced', 'complained'].includes(item.status)) &&
+        item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase()))
+    const emailDetail = emailRows.find(item => item.deliveryId === emailDeliveryId)
+
     function openComposer(): void {
         if (recipientMode === 'player') {
             if (!selectedDirectoryRecipient) {
@@ -479,9 +483,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 return
             }
         } else {
-            if (!email.trim() && !phone.trim()) {
+            if (!email.trim()) {
                 setError(
-                    'Enter an email address or mobile number.',
+                    'Enter an email address.',
                 )
                 return
             }
@@ -495,11 +499,6 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 setError('Enter a valid mobile number.')
                 return
             }
-        }
-
-        if (!messageBody.trim()) {
-            setError('Enter the message you want to send.')
-            return
         }
 
         setError(null)
@@ -661,68 +660,54 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 <h3 className="text-lg font-bold text-white">SMS</h3>
                 <p className="mt-2 text-slate-300">Not configured</p>
             </section>}
-            {tab === 'Email' && <>
-                <div className="flex flex-wrap items-center gap-3">
-                    <h3 className="text-lg font-bold text-white">Email deliveries</h3>
-                    <input value={emailSearch} onChange={event => setEmailSearch(event.target.value)} aria-label="Search email deliveries"
-                        placeholder="Search recipients" className="rounded-lg border border-white/20 bg-[#142019] p-2" />
-                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={emailFailures}
-                        onChange={event => setEmailFailures(event.target.checked)} /> Failed deliveries only</label>
-                </div>
-            {providers.length > 0 && (
-                <section className="grid gap-4 md:grid-cols-3">
-                    {providers.filter(provider => provider.channel === 'email').map((provider) => {
-                        const Icon = channelIcon(provider.channel)
-                        const ready =
-                            provider.channel !== 'sms' && provider.configured &&
-                            !provider.dryRun &&
-                            provider.provider !== 'mock' &&
-                            provider.provider !== 'unconfigured'
-
-                        return (
-                            <article
-                                key={provider.channel}
-                                className="rounded-2xl border border-white/10 bg-[#08120c] p-5"
-                            >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="rounded-xl bg-white/5 p-2.5 text-[#8cf566]">
-                                        <Icon className="h-5 w-5" />
-                                    </div>
-                                    <span
-                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${
-                                            ready
-                                                ? 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200'
-                                                : 'border-amber-300/25 bg-amber-300/10 text-amber-200'
-                                        }`}
-                                    >
-                                        {ready ? (
-                                            <CheckCircle2 className="h-3.5 w-3.5" />
-                                        ) : (
-                                            <CircleAlert className="h-3.5 w-3.5" />
-                                        )}
-                                        {provider.channel === 'sms' || !provider.configured || provider.provider === 'unconfigured' ? 'Not available' : provider.dryRun
-                                            ? 'Delivery paused'
-                                            : ready
-                                                ? 'Ready'
-                                                : 'Not available'}
+            {tab === 'Email' && <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1911]">
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
+                    <h3 className="text-xl font-bold text-white">Club Email</h3>
+                    <button type="button" onClick={() => setEmailComposeOpen(value => !value)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#8cf566] px-4 py-2 text-sm font-bold text-[#061008]">
+                        <Mail className="h-4 w-4" /> {emailComposeOpen ? 'Back to Sent' : 'Compose email'}
+                    </button>
+                </header>
+                {!emailComposeOpen && <div className="grid min-w-0 lg:grid-cols-[9rem_minmax(0,1.1fr)_minmax(0,1fr)]">
+                    <nav aria-label="Email folders" className="flex flex-wrap gap-2 border-b border-white/10 p-3 lg:flex-col lg:border-b-0 lg:border-r">
+                        <span aria-current="page" className="rounded-lg bg-[#203d24] px-3 py-2 text-sm font-bold text-lime-200">Sent</span>
+                        <span className="px-3 py-2 text-xs text-slate-400">Inbox receiving is unavailable.</span>
+                    </nav>
+                    <div className="min-w-0 border-b border-white/10 lg:border-b-0 lg:border-r">
+                        <div className="space-y-2 border-b border-white/10 p-3">
+                            <input value={emailSearch} onChange={event => setEmailSearch(event.target.value)} aria-label="Search sent email"
+                                placeholder="Search sent email" className="w-full rounded-lg border border-white/15 bg-[#142019] p-2 text-sm" />
+                            <label className="flex gap-2 text-xs text-slate-300"><input type="checkbox" checked={emailFailures}
+                                onChange={event => setEmailFailures(event.target.checked)} /> Failed deliveries only</label>
+                        </div>
+                        {loading ? <p role="status" className="p-4 text-sm text-slate-300">Loading sent email…</p> : emailRows.length ? <ul className="max-h-[26rem] divide-y divide-white/10 overflow-y-auto">
+                            {emailRows.map(item => <li key={item.deliveryId}>
+                                <button type="button" aria-pressed={emailDetail?.deliveryId === item.deliveryId}
+                                    onClick={() => setEmailDeliveryId(item.deliveryId)}
+                                    className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[#203d24]">
+                                    <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                                        <strong className="break-all text-sm text-white">{item.recipientName}</strong>
+                                        <time dateTime={statusTime(item)} className="text-xs text-slate-300">{shortDateTime(statusTime(item))}</time>
                                     </span>
-                                </div>
-                                <h3 className="mt-4 text-lg font-black capitalize text-white">
-                                    {provider.channel === 'whatsapp' ? 'Direct WhatsApp' : provider.channel}
-                                </h3>
-                                <p className="mt-2 text-sm text-slate-300">{provider.channel === 'sms' ? 'SMS is currently disabled.' : provider.detail}</p>
-                            </article>
-                        )
-                    })}
-                </section>
-            )}
-
-            <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+                                    <span className="mt-1 block text-xs text-slate-300">{statusLabel(item)}</span>
+                                </button>
+                            </li>)}
+                        </ul> : <p className="p-4 text-sm text-slate-300">No sent emails match this view.</p>}
+                    </div>
+                    <section aria-label="Email delivery details" className="min-w-0 p-4">
+                        {emailDetail ? <>
+                            <h4 className="break-all text-lg font-bold text-white">{emailDetail.recipientName}</h4>
+                            <p className="mt-1 text-xs text-slate-300">{shortDateTime(statusTime(emailDetail))}</p>
+                            <p className="mt-4"><span className={`rounded-full border px-2 py-1 text-xs ${statusClasses(emailDetail)}`}>{statusLabel(emailDetail)}</span></p>
+                        </> : <p className="text-sm text-slate-300">Select a sent email to see its delivery status.</p>}
+                    </section>
+                </div>}
+            </section>}
+            {tab === 'Email' && emailComposeOpen && (
+            <section className="min-w-0">
                 <div className="rounded-2xl border border-white/10 bg-[#08120c] p-5 sm:p-6">
                     <h3 className="text-xl font-black text-white">
-                        {isClub
-                            ? 'Who do you want to message?'
-                            : 'Who do you want to contact?'}
+                        New email
                     </h3>
                     <p className="mt-2 text-sm leading-6 text-slate-400">
                         {isClub
@@ -923,145 +908,25 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                             </>
                         )}
 
-                        <label className="block">
-                            <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                Message
-                            </span>
-                            <textarea
-                                value={messageBody}
-                                onChange={(event) =>
-                                    setMessageBody(event.target.value)
-                                }
-                                rows={5}
-                                maxLength={1600}
-                                className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm leading-6 text-white outline-none focus:border-[#8cf566]/60"
-                                placeholder="Write your message…"
-                            />
-                        </label>
+
 
                         <button
                             type="button"
                             onClick={openComposer}
                             disabled={
                                 loading ||
-                                activeRecipients.length === 0 ||
-                                !messageBody.trim()
+                                !activeRecipients.some(recipient => Boolean(recipient.email))
                             }
                             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#8cf566] px-4 py-3 text-sm font-black text-[#061008] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <MessagesSquare className="h-4 w-4" />
-                            Review direct message
+                            Continue to email
                         </button>
-                        {isClub && <>
-                            <a href={messageBody.trim() ? `https://wa.me/?text=${encodeURIComponent(messageBody.trim())}` : undefined}
-                                target="_blank" rel="noopener noreferrer" aria-disabled={!messageBody.trim()}
-                                onClick={(event) => { if (!messageBody.trim()) event.preventDefault() }}
-                                className={`inline-flex w-full justify-center rounded-xl border border-[#8cf566]/30 px-4 py-3 text-sm font-black text-[#8cf566] ${!messageBody.trim() ? 'pointer-events-none opacity-50' : ''}`}>
-                                Share to WhatsApp
-                            </a>
-                            <p className="text-xs leading-5 text-slate-400">Choose your existing group or contact in WhatsApp and press send. This manual share is not recorded as a delivered message in TournamentHQ.</p>
-                        </>}
+
                     </div>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-[#08120c] p-5 sm:p-6">
-                    <div className="flex items-start justify-between gap-3">
-                        <div>
-                            <p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">
-                                Message history
-                            </p>
-                            <h3 className="mt-1 text-xl font-black text-white">
-                                Recent messages
-                            </h3>
-                        </div>
-                        <Clock3 className="h-5 w-5 text-slate-600" />
-                    </div>
-
-                    <div className="mt-5 min-w-0">
-                        <table className="w-full table-fixed break-words text-left text-sm">
-                            <thead className="text-xs uppercase tracking-wide text-slate-500">
-                                <tr>
-                                    <th className="pb-3 pr-4">Recipient</th>
-                                    <th className="hidden pb-3 pr-4 sm:table-cell">Channel</th>
-                                    <th className="pb-3 pr-4">Status</th>
-                                    <th className="pb-3">When</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5">
-                                {history.filter(item => item.channel === 'email' && (!emailFailures || ['failed', 'bounced'].includes(item.status)) && item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase())).map((item) => {
-                                    const Icon = channelIcon(item.channel)
-
-                                    return (
-                                        <tr key={item.deliveryId}>
-                                            <td className="py-3 pr-4 font-bold text-white">
-                                                {item.recipientName}
-                                                {item.errorMessage && (
-                                                    <span className="mt-1 block max-w-xs text-[11px] font-medium leading-4 text-red-300/80">
-                                                        {item.errorMessage}
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="hidden py-3 pr-4 text-slate-300 sm:table-cell">
-                                                <span className="inline-flex items-center gap-2 capitalize">
-                                                    <Icon className="h-4 w-4 text-[#8cf566]" />
-                                                    {item.channel}
-                                                </span>
-                                            </td>
-                                            <td className="py-3 pr-4">
-                                                <span
-                                                    className={`rounded-full border px-2 py-1 text-[10px] font-black uppercase tracking-wide ${statusClasses(item)}`}
-                                                >
-                                                    {statusLabel(item)}
-                                                </span>
-                                                {item.statusDetail && (
-                                                    <span
-                                                        className={`mt-1 block max-w-xs text-[11px] font-medium leading-4 ${
-                                                            item.status === 'failed' ||
-                                                            item.status === 'bounced' ||
-                                                            item.status === 'complained'
-                                                                ? 'text-red-300/80'
-                                                                : 'text-amber-200/70'
-                                                        }`}
-                                                    >
-                                                        {item.statusDetail}
-                                                    </span>
-                                                )}
-                                            </td>
-                                            <td className="py-3 text-slate-500">
-                                                {shortDateTime(statusTime(item))}
-                                            </td>
-                                        </tr>
-                                    )
-                                })}
-
-                                {!loading && history.filter(item => item.channel === 'email' && (!emailFailures || ['failed', 'bounced'].includes(item.status)) && item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase())).length === 0 && (
-                                    <tr>
-                                        <td
-                                            colSpan={4}
-                                            className="py-12 text-center text-slate-500"
-                                        >
-                                            No messages have been sent yet.
-                                        </td>
-                                    </tr>
-                                )}
-
-                                {loading && (
-                                    <tr>
-                                        <td
-                                            colSpan={4}
-                                            className="py-12 text-center text-slate-500"
-                                        >
-                                            Loading messages…
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            </>}
+            </section>)}
             <CommunicationComposerModal
                 open={composerOpen}
                 organisationId={currentOrganisation.id}
@@ -1069,13 +934,13 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 recipients={replyRecipient ? [replyRecipient] : activeRecipients}
                 defaultTemplateCode="general_operational_message"
                 sourceType="manual_message"
-                title="Review message"
-                initialMessageBody={replyRecipient ? '' : messageBody}
+                title={replyRecipient ? "Review message" : "New email"}
+                fixedChannel={replyRecipient ? undefined : "email"}
                 onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}
                 onSent={() => {
                     setComposerOpen(false)
                     setReplyRecipient(null)
-                    setMessageBody('')
+                                setEmailComposeOpen(false)
                     void load(true)
                 }}
             />

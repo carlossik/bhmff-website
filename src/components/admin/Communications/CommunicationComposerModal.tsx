@@ -34,6 +34,7 @@ export type CommunicationComposerModalProps = {
     sourceId?: string | null
     title?: string
     initialMessageBody?: string
+    fixedChannel?: CommunicationChannel
     onClose: () => void
     onSent?: (result: SendCommunicationResult) => void
 }
@@ -170,6 +171,7 @@ export function CommunicationComposerModal({
     sourceId = null,
     title = 'Send message',
     initialMessageBody = '',
+    fixedChannel,
     onClose,
     onSent,
 }: CommunicationComposerModalProps) {
@@ -181,6 +183,7 @@ export function CommunicationComposerModal({
         useState(defaultTemplateCode ?? '')
     const [messageBody, setMessageBody] =
         useState(initialMessageBody)
+    const [emailSubject, setEmailSubject] = useState('')
     const [selectedChannel, setSelectedChannel] =
         useState<CommunicationChannel | null>(null)
     const [loading, setLoading] = useState(false)
@@ -226,7 +229,8 @@ export function CommunicationComposerModal({
 
         setTemplateCode(defaultTemplateCode ?? '')
         setMessageBody(initialMessageBody)
-        setSelectedChannel(null)
+        setSelectedChannel(fixedChannel ?? null)
+        setEmailSubject('')
         setError(null)
         setSuccess(null)
         setLoading(true)
@@ -260,6 +264,7 @@ export function CommunicationComposerModal({
     }, [
         defaultTemplateCode,
         initialMessageBody,
+        fixedChannel,
         open,
         organisationId,
         competitionId,
@@ -293,7 +298,7 @@ export function CommunicationComposerModal({
         [messageBody, organisationName, recipients],
     )
 
-    const previewSubject = usesClubWhatsApp ? null : renderTemplate(
+    const previewSubject = fixedChannel === 'email' && emailSubject.trim() ? emailSubject.trim() : usesClubWhatsApp ? null : renderTemplate(
         selectedTemplate?.subjectTemplate ?? null,
         previewVariables,
     )
@@ -449,6 +454,7 @@ export function CommunicationComposerModal({
                             : {}),
                     },
                 })),
+                ...(fixedChannel === 'email' && emailSubject.trim() ? { subject: emailSubject.trim() } : {}),
                 body:
                     (competitionId || !selectedTemplate) && isGeneralMessage
                         ? messageBody.trim()
@@ -564,6 +570,11 @@ export function CommunicationComposerModal({
                                 </section>
                             )}
 
+                            {fixedChannel === 'email' && <label className="block text-sm font-bold text-slate-300">
+                                Subject
+                                <input value={emailSubject} onChange={event => setEmailSubject(event.target.value)} maxLength={200}
+                                    placeholder={previewSubject ?? 'Email subject'} className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1710] p-3 text-white" />
+                            </label>}
                             {!usesClubWhatsApp && isGeneralMessage && (
                                 <section>
                                     <label className="text-xs font-black uppercase tracking-[0.14em] text-slate-400">
@@ -611,7 +622,7 @@ export function CommunicationComposerModal({
                                 </label>
                                 <p className="text-xs text-slate-400">The fixture update shown below is sent to every selected recipient.</p>
                             </section>}
-                            <section>
+                            {!fixedChannel && <section>
                                 <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-400">
                                     Send by
                                 </p>
@@ -665,7 +676,7 @@ export function CommunicationComposerModal({
                                         {selectedCoverage} of {recipients.length} selected players can receive this message by {channelMeta[selectedChannel].label}.
                                     </p>
                                 )}
-                            </section>
+                            </section>}
 
                             {(usesClubWhatsApp || selectedTemplate || isGeneralMessage) && (
                                 <section className="rounded-2xl border border-white/10 bg-black/20 p-4">
@@ -714,7 +725,7 @@ export function CommunicationComposerModal({
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#8cf566] px-5 py-2.5 text-sm font-black text-[#061008] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Send className="h-4 w-4" />
-                        {sending ? 'Sending…' : 'Send message'}
+                        {sending ? 'Sending…' : fixedChannel === 'email' ? 'Send email' : 'Send message'}
                     </button>
                 </footer>
             </div>
