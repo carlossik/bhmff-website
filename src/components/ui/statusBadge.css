@@ -1,0 +1,59 @@
+.thq-status[data-status-tone="blue"] {
+    --status-light-bg: #dbeafe; --status-light-fg: #1e3a8a;
+    --status-dark-bg: #172e49; --status-dark-fg: #93c5fd;
+}
+
+.thq-status[data-status-tone="amber"] {
+    --status-light-bg: #fef3c7; --status-light-fg: #78350f;
+    --status-dark-bg: #3b2e17; --status-dark-fg: #fde68a;
+}
+
+.thq-status[data-status-tone="purple"] {
+    --status-light-bg: #ede9fe; --status-light-fg: #4c1d95;
+    --status-dark-bg: #30234b; --status-dark-fg: #ddd6fe;
+}
+
+.thq-status[data-status-tone="green"] {
+    --status-light-bg: #dcfce7; --status-light-fg: #14532d;
+    --status-dark-bg: #173923; --status-dark-fg: #86efac;
+}
+
+.thq-status[data-status-tone="red"] {
+    --status-light-bg: #fee2e2; --status-light-fg: #7f1d1d;
+    --status-dark-bg: #422329; --status-dark-fg: #fecaca;
+}
+
+.thq-status[data-status-tone="lime"] {
+    --status-light-bg: #ecfccb; --status-light-fg: #365314;
+    --status-dark-bg: #2a3b19; --status-dark-fg: #bef264;
+}
+
+.thq-status[data-status-tone="cyan"] {
+    --status-light-bg: #cffafe; --status-light-fg: #164e63;
+    --status-dark-bg: #15363e; --status-dark-fg: #a5f3fc;
+}
+
+.thq-status[data-status-tone="orange"] {
+    --status-light-bg: #ffedd5; --status-light-fg: #7c2d12;
+    --status-dark-bg: #422c1e; --status-dark-fg: #fdba74;
+}
+
+.thq-status[data-status-tone="grey"] {
+    --status-light-bg: #f1f5f9; --status-light-fg: #334155;
+    --status-dark-bg: #293440; --status-dark-fg: #e2e8f0;
+}
+
+.thq-status {
+    background-color: var(--status-light-bg);
+    color: var(--status-light-fg);
+}
+@media (prefers-color-scheme: dark) {
+    .thq-status:not([data-status-theme]) {
+        background-color: var(--status-dark-bg);
+        color: var(--status-dark-fg);
+    }
+}
+.thq-status[data-status-theme="dark"] {
+    background-color: var(--status-dark-bg);
+    color: var(--status-dark-fg);
+}
