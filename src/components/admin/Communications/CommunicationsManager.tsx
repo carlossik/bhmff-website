@@ -204,11 +204,17 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
 
     const [whatsAppWorkspace, setWhatsAppWorkspace] = useState<'inbox' | 'setup'>('inbox')
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const [localTemplateTarget, setLocalTemplateTarget] = useState<string>()
     const [templateChannel, setTemplateChannel] = useState<'WhatsApp' | 'Email' | 'SMS'>('WhatsApp')
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
     const [emailFailures, setEmailFailures] = useState(false)
+    function openWhatsAppTemplates(id?: string) {
+        setLocalTemplateTarget(id)
+        setTemplateChannel('WhatsApp')
+        selectTab('Templates')
+    }
     function selectTab(next: CentreTab) {
         setTab(next)
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
@@ -217,6 +223,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
         setTab(templateTarget ? 'Templates' : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         if (sourceKey) setWhatsAppWorkspace('inbox')
         setTemplateChannel('WhatsApp')
+        setLocalTemplateTarget(undefined)
         setEmailSearch('')
         setEmailFailures(false)
     }, [organisationId, sourceKey, templateTarget])
@@ -590,7 +597,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                     <button type="button" className="rounded-xl px-3 py-2 text-sm font-bold text-lime-300" onClick={() => selectTab('Settings')}>Manage connection</button>
                 </div>
                 {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    onViewTemplates={() => selectTab('Templates')} /> :
+                    onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} /> :
                     <div className="thq-comms-inbox-layout grid min-w-0 gap-4">
                         <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey}
                             prepareReply={canPrepareWhatsApp ? (replyPhone, name) => {
@@ -646,10 +653,10 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                     })}
                 </div>
                 {templateChannel === 'WhatsApp' && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    templateOrganisationName={currentOrganisation.name} templateTarget={templateTarget} />}
+                    templateOrganisationName={currentOrganisation.name} templateTarget={localTemplateTarget ?? templateTarget} />}
             </section>}
             {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                onViewTemplates={() => selectTab('Templates')} />}
+                onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} />}
             {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">
                 <h3 className="text-lg font-bold text-white">SMS</h3>
                 <p className="mt-2 text-slate-300">Not configured</p>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { whatsAppConnectionService, type WhatsAppConnectionStatus, type WhatsAppCustomerReadiness } from '../../../services/whatsAppConnectionService'
 
+import { setupStepStates } from '../../../features/whatsapp/setupStepStates'
 import { WhatsAppConnectionReadiness } from '../../../features/whatsapp/WhatsAppConnectionReadiness'
 import { WhatsAppTemplateManagement } from '../../../features/whatsapp/WhatsAppTemplateManagement'
 import { tournamentWhatsAppPack } from '../../../features/whatsapp/tournamentTemplates'
@@ -8,14 +9,15 @@ type WhatsAppConnectionPanelProps = {
     organisationId: string
     competitionId?: string
     onChanged?: () => void
-    onViewTemplates?: () => void
+    onViewTemplates?: (id?: string) => void
     initialMode?: 'business_app' | 'platform'
     templateOrganisationName?: string
     templateTarget?: string
+    notificationRevision?: number
 }
 
 export function WhatsAppConnectionPanel({
-    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName, templateTarget,
+    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName, templateTarget, notificationRevision = 0,
 }: WhatsAppConnectionPanelProps) {
     const templatesOnly = templateOrganisationName !== undefined
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -29,7 +31,8 @@ export function WhatsAppConnectionPanel({
     const [error, setError] = useState('')
     const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
-    const [templateProgress, setTemplateProgress] = useState<{ total: number; drafts: number; pending: number } | null>(null)
+    const [templateProgress, setTemplateProgress] = useState<{ total: number; drafts: number; pending: number; rejectedId?: string } | null>(null)
+    const [reviewTarget, setReviewTarget] = useState<string>()
     const [approvedTemplates, setApprovedTemplates] = useState(0)
     const [testCompleted, setTestCompleted] = useState(false)
     const [billingAcknowledged, setBillingAcknowledged] = useState(false)
@@ -63,13 +66,6 @@ export function WhatsAppConnectionPanel({
                 void controlledTest.getStatus().then(test => {
                     if (active && test.configured) setTestCompleted(Boolean(test.activated || (test.reply && ['delivered', 'read'].includes(test.delivery ?? ''))))
                 }).catch(() => {})
-                void templates.list().then(items => {
-                    if (!active) return
-                    setTemplateProgress({ total: items.length, drafts: items.filter(item => item.localState === 'draft').length,
-                        pending: items.filter(item => item.providerState === 'PENDING').length })
-                    setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
-                        item.providerCategory === 'UTILITY' && !item.needsSync).length)
-                }).catch(() => {})
             }
             if (result.setupAvailable && result.canManage) {
                 const connection = await whatsAppConnectionService.prepare(organisationId, mode, competitionId)
@@ -78,6 +74,21 @@ export function WhatsAppConnectionPanel({
         }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to load WhatsApp settings.') })
         return () => { active = false; cancelRef.current?.(); cancelRef.current = null; cancelConnectionRef.current = null }
     }, [organisationId, competitionId, mode, revision, templatesOnly, templates, controlledTest])
+
+    useEffect(() => {
+        if (templatesOnly || !status?.connected || !status.canManage || status.sender?.onboardingMode !== 'business_app') return
+        let active = true
+        void templates.list().then(items => {
+            if (!active) return
+            setTemplateProgress({ total: items.length, drafts: items.filter(item => item.localState === 'draft').length,
+                pending: items.filter(item => item.providerState === 'PENDING').length,
+                rejectedId: items.find(item => item.providerState === 'REJECTED' && !item.needsSync)?.id })
+            setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
+                item.providerCategory === 'UTILITY' && !item.needsSync).length)
+        }).catch(() => {})
+        return () => { active = false }
+    }, [status, templates, templatesOnly, notificationRevision, view])
+
 
     function connect() {
         if (busy || cancelRef.current || !prepared || !ownsNumber) return
@@ -179,14 +190,23 @@ export function WhatsAppConnectionPanel({
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
         { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified || readiness?.onboarding?.lastSuccessfulCheck) },
         { title: 'Configure billing', detail: billingDetail, done: billingComplete },
-        { title: 'Prepare message templates', detail: templateProgress
+        { title: 'WhatsApp template approval', detail: templateProgress
             ? templateProgress.total === 0 ? 'No templates created. Open the library to get started.'
                 : `${approvedTemplates} approved · ${templateProgress.pending} submitted and awaiting Meta approval · ${templateProgress.drafts} drafts`
             : 'Open Message Templates to check your review status.', done: approvedTemplates > 0 },
         { title: 'Test your connection', detail: 'Verify delivery and an incoming reply with an authorised test recipient.', done: testCompleted },
         { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: Boolean(readiness?.onboarding?.activatedAt) },
     ]
-    const nextStep = steps.findIndex(step => !step.done)
+    const templateState = templateProgress?.rejectedId ? 'Action required'
+        : templateProgress?.pending ? 'In progress' : undefined
+    const states = setupStepStates(steps.map(step => step.done), templateState)
+    function viewTemplates(id?: string) {
+        if (onViewTemplates) onViewTemplates(id)
+        else {
+            setReviewTarget(id)
+            setView('templates')
+        }
+    }
     const completeCount = steps.filter(step => step.done).length
     return <section className="min-w-0 space-y-4 rounded-xl border border-[#30442e] bg-[#101b11] p-3 font-sans sm:p-5">
         {!templatesOnly && <nav className="flex flex-wrap gap-4 border-b border-[#30442e] pb-2" aria-label="WhatsApp management">
@@ -204,11 +224,13 @@ export function WhatsAppConnectionPanel({
                     <div className="h-full bg-lime-400" style={{ width: `${completeCount / 6 * 100}%` }} />
                 </div>
                 <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">{steps.map((step, index) => <li key={step.title}
-                    className={`flex min-w-0 flex-col items-start gap-2 rounded-xl border border-[#30442e] bg-[#102017] p-2 sm:p-3 ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
+                    className={`flex min-w-0 flex-col items-start gap-2 rounded-xl border border-[#30442e] bg-[#102017] p-2 sm:p-3 ${states[index] === 'Next step' ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
                     <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#263c24] text-lime-200">{step.done ? '✓' : index + 1}</span>
                     <div><strong className="text-sm">{step.title}</strong><p className="text-xs text-[#a0b39b]">{step.detail}</p></div>
-                    <span className={`rounded-full px-2 py-1 text-xs ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
-                        {step.done ? 'Complete' : index === nextStep ? 'Next step' : 'Pending'}</span>
+                    <span className={`rounded-full px-2 py-1 text-xs ${step.done ? 'bg-[#1b3c29] text-emerald-300' : states[index] === 'Action required' ? 'bg-red-950 text-red-200' : states[index] === 'Pending' ? 'bg-[#253328]' : 'bg-[#403821] text-amber-200'}`}>
+                        {states[index]}</span>
+                    {index === 3 && states[index] === 'Action required' && <button type="button" className="text-xs font-bold text-lime-300 underline"
+                        onClick={() => viewTemplates(templateProgress?.rejectedId)}>Review rejected template</button>}
                 </li>)}</ol>
                 {status?.connected && <div className="mt-4 space-y-2 text-sm text-slate-300">
                     <p>In Meta Business Settings, select your club’s portfolio. Open <strong>Billing &amp; payments</strong> for its WhatsApp account and check its payment method. If Meta requests business verification, open <strong>Security Centre</strong> for that portfolio.</p>
@@ -222,7 +244,7 @@ export function WhatsAppConnectionPanel({
                             Record customer-confirmed billing
                         </button>
                     </div>}
-                    {billingComplete && <button type="button" className={button} onClick={() => onViewTemplates ? onViewTemplates() : setView('templates')}>View template progress</button>}
+                    {status.canManage && <button type="button" className={button} onClick={() => viewTemplates()}>View template progress</button>}
                     {readiness && !messagingReady && <p>API messaging remains unavailable. Resolve Meta’s reported restrictions, then run the account check again. You can prepare Utility templates in the meantime.</p>}
                 </div>}
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -293,7 +315,7 @@ export function WhatsAppConnectionPanel({
                 connected={Boolean(status?.connected)} ready={eligible} service={templates} {...controlledTest} /> :
             eligible ? <WhatsAppTemplateManagement service={templates} catalog={tournamentWhatsAppPack}
                 accountLabel={templateOrganisationName ?? (status?.sender?.verifiedName || 'Connected WhatsApp account')}
-                initialScreen={templatesOnly ? 'reviews' : 'library'} templateTarget={templateTarget} onApprovedChange={setApprovedTemplates} /> :
+                initialScreen={templatesOnly ? 'reviews' : 'library'} templateTarget={templateTarget ?? reviewTarget} onApprovedChange={setApprovedTemplates} /> :
             <p className="text-sm text-[#a0b39b]">{!status && !error ? 'Checking the organisation’s WhatsApp connection…' :
                 'Connect the customer’s WhatsApp account from the workspace to manage templates.'}</p>}
         {!templatesOnly && status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">

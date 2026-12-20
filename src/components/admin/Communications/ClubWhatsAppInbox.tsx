@@ -4,13 +4,13 @@ import { communicationsService } from '../../../services/communicationsService'
 
 type Inbox = {
     connected: boolean
-    inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string }[]
+    inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string; media_type?: string | null }[]
     outbound: { id: string; status: string; queued_at: string;
         communication_recipients: { recipient_name: string; phone_e164: string | null; whatsapp_e164: string | null }
         communication_messages: { body_template: string }
     }[]
 }
-type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string }
+type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string; mediaType?: string | null }
 const kind = 'communications.club.whatsapp.received'
 
 export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply }: {
@@ -23,6 +23,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     const [unread, setUnread] = useState<Set<string>>(new Set())
     const [error, setError] = useState('')
     const [refresh, setRefresh] = useState(0)
+    const [downloading, setDownloading] = useState<string>()
 
     useEffect(() => {
         let active = true
@@ -42,8 +43,30 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
         return () => { active = false }
     }, [organisationId, revision, refresh, sourceKey])
 
+    async function downloadAttachment(messageId: string) {
+        setDownloading(messageId)
+        setError('')
+        try {
+            const { data, error: downloadError, response } = await supabase.functions.invoke<Blob>('communications', {
+                body: { action: 'whatsapp_club_media', organisationId, messageId },
+            })
+            if (downloadError || !(data instanceof Blob)) throw new Error('Download failed')
+            const url = URL.createObjectURL(data)
+            const link = document.createElement('a')
+            const filename = response?.headers.get('Content-Disposition')?.match(/filename="([a-z.-]+)"/)?.[1]
+            link.href = url
+            link.download = filename ?? 'whatsapp-attachment'
+            link.click()
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        } catch {
+            setError('Could not download this WhatsApp attachment. It may have expired or exceeded the download limit.')
+        } finally {
+            setDownloading(undefined)
+        }
+    }
+
     const messages: Message[] = (inbox?.inbound ?? []).map(row => ({
-        id: row.provider_message_id, phone: row.sender_phone, body: row.body, at: row.created_at, incoming: true,
+        id: row.provider_message_id, phone: row.sender_phone, body: row.body, at: row.created_at, incoming: true, mediaType: row.media_type,
     }))
     for (const row of inbox?.outbound ?? []) {
         const recipient = row.communication_recipients
@@ -111,7 +134,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                         <time dateTime={latest.at} className="text-xs text-slate-300">{new Date(latest.at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</time>
                     </span>
                     <span className="mt-1 flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-sm text-slate-300">{latest.body}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm text-slate-300">{latest.body || (latest.mediaType ? 'WhatsApp attachment' : '')}</span>
                         {count > 0 && <span className="shrink-0 rounded-full bg-lime-400 px-2 py-0.5 text-xs font-bold text-[#142008]">{count} unread</span>}
                     </span>
                 </button></li>
@@ -128,7 +151,11 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                 <ol className="max-h-[30rem] space-y-3 overflow-y-auto pr-2">{[...conversation].reverse().map(message => <li key={message.id} className={`max-w-[88%] rounded-2xl p-3 ${message.incoming ? 'bg-white/10' : 'ml-auto bg-[#23402a]'}`}>
                     <p className="text-xs text-slate-300">{message.incoming ? 'Incoming' : 'Outgoing'} · {new Date(message.at).toLocaleString('en-GB')}
                         {message.status ? ` · ${message.status}` : ''}</p>
-                    <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                    {message.body && <p className="whitespace-pre-wrap break-words">{message.body}</p>}
+                    {message.mediaType && <button type="button" disabled={Boolean(downloading)}
+                        onClick={() => void downloadAttachment(message.id)} className="mt-2 text-sm font-bold text-lime-300 underline">
+                        {downloading === message.id ? 'Downloading…' : `Download ${message.mediaType === 'audio' ? 'audio or voice message' : message.mediaType}`}
+                    </button>}
                 </li>)}</ol>
                 {prepareReply ? <button type="button" onClick={() => prepareReply(selected, contact)}
                     className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]">Reply with approved template</button>
