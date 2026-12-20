@@ -162,11 +162,18 @@ export const clubCalendarService = {
         ),
     );
   },
+  async queueOutstandingReminders(eventId: string) {
+    return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
+  },
   async responses(eventId: string) {
     return checked(
       await supabase.rpc("get_calendar_responses", { p_event: eventId }),
     ) as {
       contactName: string;
+      contactId: string;
+      playerId: string | null;
+      respondedAt: string | null;
+      playerName?: string | null;
       channel: string;
       status: string;
       response: string | null;
