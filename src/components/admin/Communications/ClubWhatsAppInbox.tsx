@@ -4,13 +4,13 @@ import { communicationsService } from '../../../services/communicationsService'
 
 type Inbox = {
     connected: boolean
-    inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string; media_type?: string | null }[]
+    inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string; media_type?: string | null; provider_received_at?: string | null }[]
     outbound: { id: string; status: string; queued_at: string;
         communication_recipients: { recipient_name: string; phone_e164: string | null; whatsapp_e164: string | null }
         communication_messages: { body_template: string }
     }[]
 }
-type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string; mediaType?: string | null }
+type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string; mediaType?: string | null; providerAt?: string | null }
 const kind = 'communications.club.whatsapp.received'
 
 export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply }: {
@@ -24,6 +24,9 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     const [error, setError] = useState('')
     const [refresh, setRefresh] = useState(0)
     const [downloading, setDownloading] = useState<string>()
+    const [draft, setDraft] = useState('')
+    const [sending, setSending] = useState(false)
+    const [clock, setClock] = useState(Date.now)
 
     useEffect(() => {
         let active = true
@@ -66,7 +69,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     }
 
     const messages: Message[] = (inbox?.inbound ?? []).map(row => ({
-        id: row.provider_message_id, phone: row.sender_phone, body: row.body, at: row.created_at, incoming: true, mediaType: row.media_type,
+        id: row.provider_message_id, phone: row.sender_phone, body: row.body, at: row.created_at, incoming: true, mediaType: row.media_type, providerAt: row.provider_received_at,
     }))
     for (const row of inbox?.outbound ?? []) {
         const recipient = row.communication_recipients
@@ -88,6 +91,39 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     })
     const conversation = threads.get(selected)
     const contact = conversation?.find(item => item.name)?.name
+
+    const lastInbound = conversation?.filter(item => item.incoming && item.providerAt)
+        .sort((a, b) => Date.parse(b.providerAt!) - Date.parse(a.providerAt!))[0]
+    const deadline = lastInbound?.providerAt ? Date.parse(lastInbound.providerAt) + 86400000 : 0
+    const remainingMinutes = Math.ceil(Math.max(0, deadline - clock) / 60000)
+    useEffect(() => {
+        setClock(Date.now())
+        if (!deadline || deadline <= Date.now()) return
+        const timer = window.setInterval(() => {
+            setClock(Date.now())
+            if (Date.now() >= deadline) window.clearInterval(timer)
+        }, 1000)
+        return () => window.clearInterval(timer)
+    }, [deadline])
+    useEffect(() => { setDraft('') }, [organisationId, selected])
+
+    async function reply() {
+        if (!lastInbound || !prepareReply || sending || Date.now() >= deadline || !draft.trim()) return
+        setSending(true)
+        setError('')
+        try {
+            const result = await communicationsService.whatsAppAction<{ accepted: number }>(organisationId, 'whatsapp_club_reply', {
+                messageId: lastInbound.id, text: draft.trim(),
+            })
+            setRefresh(value => value + 1)
+            if (!result.accepted) throw new Error('The reply was not accepted. Check message history before retrying.')
+            setDraft('')
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to send the WhatsApp reply.')
+        } finally {
+            setSending(false)
+        }
+    }
 
     async function mark(items: Message[], read: boolean) {
         const keys = items.filter(item => item.incoming && unread.has(item.id) === read).map(item => item.id)
@@ -157,6 +193,18 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                         {downloading === message.id ? 'Downloading…' : `Download ${message.mediaType === 'audio' ? 'audio or voice message' : message.mediaType}`}
                     </button>}
                 </li>)}</ol>
+                <p className="text-xs text-slate-300">{remainingMinutes
+                    ? `Customer service window: ${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining`
+                    : 'The customer service window is closed or unverified. Use an approved template.'}</p>
+                {remainingMinutes > 0 && prepareReply && <form className="space-y-2" onSubmit={event => { event.preventDefault(); void reply() }}>
+                    <label className="block text-sm font-medium">Reply to this conversation
+                        <textarea value={draft} onChange={event => setDraft(event.target.value)} maxLength={4096} rows={2}
+                            className="mt-1 w-full rounded-lg border border-white/15 bg-[#102017] p-2 text-sm" disabled={sending} />
+                    </label>
+                    <button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">
+                        {sending ? 'Sending…' : 'Send reply'}
+                    </button>
+                </form>}
                 {prepareReply ? <button type="button" onClick={() => prepareReply(selected, contact)}
                     className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]">Reply with approved template</button>
                     : <p className="text-xs text-slate-300">WhatsApp sending is paused or still requires activation.</p>}
