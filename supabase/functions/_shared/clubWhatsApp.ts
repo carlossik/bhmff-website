@@ -271,11 +271,19 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection,
             .flatMap((item: { target_ids?: string[] }) => item.target_ids ?? [])
         return !targets.length ? 'not_returned' : targets.includes(connection.waba_id) ? 'matched' : 'not_matched'
     }
+    const healthText = (value: unknown) => typeof value === 'string' ? value
+        .replace(/https?:\/\/\S+/gi, '[link removed]')
+        .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[email removed]')
+        .replace(/\b(?:bearer|access[_ -]?token|app[_ -]?secret)\s*[:=]?\s+\S+/gi, '[credential removed]')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[identifier removed]')
+        .replace(/\+?\d[\d ()-]{6,}\d/g, '[number removed]')
+        .replace(/\s+/g, ' ').trim().slice(0, 400) || undefined : undefined
     const healthErrors = (record: any) => (Array.isArray(record?.health_status?.entities) ? record.health_status.entities : [])
         .flatMap((entity: any) => (Array.isArray(entity?.errors) ? entity.errors : [])
             .filter((error: any) => Number.isSafeInteger(error?.error_code) && error.error_code > 0)
             .map((error: any) => ({ entity: typeof entity.entity_type === 'string' && /^[A-Z_]{1,30}$/.test(entity.entity_type)
-                ? entity.entity_type : 'UNKNOWN', code: error.error_code }))).slice(0, 20)
+                ? entity.entity_type : 'UNKNOWN', code: error.error_code,
+                description: healthText(error.error_description), possibleSolution: healthText(error.possible_solution) }))).slice(0, 20)
     let tasks: string[] = []
     let assignment: 'found' | 'missing' | 'unverified' = 'unverified'
     if (/^\d+$/.test(String(subject?.id ?? ''))) {
@@ -300,6 +308,8 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection,
         assignment, tasks,
         accountHealth: availability(health?.health_status?.can_send_message),
         senderHealth: availability(senderHealth?.health_status?.can_send_message),
+        accountSipCalling: availability(health?.health_status?.can_receive_call_sip),
+        senderSipCalling: availability(senderHealth?.health_status?.can_receive_call_sip),
         diagnostics, accountHealthErrors: healthErrors(health), senderHealthErrors: healthErrors(senderHealth),
         coexistence: { isOnBusinessApp: typeof phone?.is_on_biz_app === 'boolean' ? phone.is_on_biz_app : null, platformType: availability(phone?.platform_type) },
         credential: { source: 'customer_connection', valid: debug?.data?.is_valid ?? null, appMatches: debug?.data?.app_id == null ? null : String(debug.data.app_id) === appId,
