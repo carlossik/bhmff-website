@@ -1,3 +1,4 @@
+import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
 import {
     useCallback,
@@ -186,12 +187,42 @@ function toDraft(
     }
 }
 
+const centreTabs = ['Overview', 'Email', 'WhatsApp', 'SMS', 'Templates', 'Settings'] as const
+type CentreTab = typeof centreTabs[number]
+function savedCentreTab(organisationId: string | null): CentreTab {
+    const saved = localStorage.getItem('thq-communications-tab:' + organisationId)
+    return centreTabs.find(tab => tab === saved) ?? 'Overview'
+}
+
 export function CommunicationsManager({ notificationRevision = 0, sourceKey }: { notificationRevision?: number; sourceKey?: string }) {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
+    const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
+    const [emailSearch, setEmailSearch] = useState('')
+    const [emailFailures, setEmailFailures] = useState(false)
+    function selectTab(next: CentreTab) {
+        setTab(next)
+        localStorage.setItem('thq-communications-tab:' + organisationId, next)
+    }
+    useEffect(() => {
+        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
+        setEmailSearch('')
+        setEmailFailures(false)
+    }, [organisationId, sourceKey])
+    useEffect(() => {
+        let active = true
+        setPendingTemplates(null)
+        if (organisationId && tab === 'Overview') {
+            void whatsAppConnectionService.workspaceTemplates(organisationId).list().then(records => {
+                if (active) setPendingTemplates(records.filter(record => record.providerState === 'PENDING').length)
+            }).catch(() => {})
+        }
+        return () => { active = false }
+    }, [organisationId, tab])
     const [providers, setProviders] =
         useState<CommunicationProviderStatus[]>([])
     const [history, setHistory] =
@@ -475,7 +506,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                                 TournamentHQ · Communications
                             </p>
                             <h2 className="mt-2 font-['Space_Grotesk'] text-3xl font-black text-white">
-                                Send a message
+                                Communications Centre
                             </h2>
                             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
                                 Send updates, reminders and announcements to players, staff and other contacts.
@@ -505,22 +536,57 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 </div>
             )}
 
-            <nav aria-label="Club communications" className="flex flex-wrap gap-3">
-                <a href="#club-email" className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 font-bold text-[#08120c]">
-                    <Mail aria-hidden="true" className="h-4 w-4" /> Email and message history
-                </a>
-                {isClub && organisationId && <a href="#club-whatsapp" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2 font-bold text-white">
-                    <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp setup
-                </a>}
+            <nav aria-label="Communications Centre" className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#0b1911] p-2 sm:grid-cols-3 xl:grid-cols-6">
+                {centreTabs.map(name => <button key={name} type="button" aria-pressed={tab === name}
+                    className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/5 aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]"
+                    onClick={() => selectTab(name)}>{name}</button>)}
             </nav>
-            {isClub && organisationId && <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey} />}
-            <div id="club-email" className="scroll-mt-28">
-                <h2 className="text-xl font-bold text-white">Club email and messages</h2>
-            </div>
-
+            {tab === 'Overview' && <section className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {([
+                        ['Recent email deliveries', history.filter(row => row.channel === 'email').length, 'Email'],
+                        ['WhatsApp inbox', 'Open conversations', 'WhatsApp'],
+                        ['Recent email failures', history.filter(row => row.channel === 'email' && ['failed', 'bounced'].includes(row.status)).length, 'Email'],
+                        ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'Templates'],
+                    ] as const).map(([label, value, destination]) => <button key={label} type="button" onClick={() => {
+                        if (destination === 'Email') setEmailFailures(label === 'Recent email failures')
+                        selectTab(destination)
+                    }} className="rounded-2xl border border-white/10 bg-[#102017] p-4 text-left hover:border-lime-400">
+                        <span className="block text-sm text-slate-300">{label}</span>
+                        <strong className="mt-2 block text-2xl text-white">{value}</strong>
+                    </button>)}
+                </div>
+                <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-4">
+                    <h3 className="text-lg font-bold text-white">Recent delivery activity</h3>
+                    <ul className="mt-2 divide-y divide-white/10">
+                        {history.slice(0, 6).map(row => <li key={row.deliveryId} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                            <span>{row.recipientName} · {row.channel}</span><span>{row.status.replace(/_/g, ' ')}</span>
+                        </li>)}
+                    </ul>
+                    {!history.length && <p className="text-sm text-slate-300">No recent deliveries.</p>}
+                </section>
+            </section>}
+            {tab === 'WhatsApp' && organisationId && <ClubWhatsAppInbox key={organisationId} organisationId={organisationId}
+                revision={notificationRevision} sourceKey={sourceKey} />}
+            {tab === 'Templates' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
+                templateOrganisationName={currentOrganisation.name} />}
+            {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
+                onViewTemplates={() => selectTab('Templates')} />}
+            {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">
+                <h3 className="text-lg font-bold text-white">SMS</h3>
+                <p className="mt-2 text-slate-300">Not configured</p>
+            </section>}
+            {tab === 'Email' && <>
+                <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="text-lg font-bold text-white">Email deliveries</h3>
+                    <input value={emailSearch} onChange={event => setEmailSearch(event.target.value)} aria-label="Search email deliveries"
+                        placeholder="Search recipients" className="rounded-lg border border-white/20 bg-[#142019] p-2" />
+                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={emailFailures}
+                        onChange={event => setEmailFailures(event.target.checked)} /> Failed deliveries only</label>
+                </div>
             {providers.length > 0 && (
                 <section className="grid gap-4 md:grid-cols-3">
-                    {providers.map((provider) => {
+                    {providers.filter(provider => provider.channel === 'email').map((provider) => {
                         const Icon = channelIcon(provider.channel)
                         const ready =
                             provider.channel !== 'sms' && provider.configured &&
@@ -837,7 +903,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-white/5">
-                                {history.map((item) => {
+                                {history.filter(item => item.channel === 'email' && (!emailFailures || ['failed', 'bounced'].includes(item.status)) && item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase())).map((item) => {
                                     const Icon = channelIcon(item.channel)
 
                                     return (
@@ -883,7 +949,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                                     )
                                 })}
 
-                                {!loading && history.length === 0 && (
+                                {!loading && history.filter(item => item.channel === 'email' && (!emailFailures || ['failed', 'bounced'].includes(item.status)) && item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase())).length === 0 && (
                                     <tr>
                                         <td
                                             colSpan={4}
@@ -910,10 +976,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 </div>
             </section>
 
-            {isClub && organisationId && <section id="club-whatsapp" className="scroll-mt-28" aria-label="Club WhatsApp">
-                <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId} onChanged={() => void load(true)} />
-            </section>}
-
+            </>}
             <CommunicationComposerModal
                 open={composerOpen}
                 organisationId={currentOrganisation.id}

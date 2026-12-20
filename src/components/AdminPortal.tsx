@@ -2769,7 +2769,7 @@ function OperationalAdminPortal({
 
                                                                     <span className="min-w-0 flex-1">
                                                                         {item.module === 'Communications'
-                                                                            ? isClub ? 'Club Communications' : 'Tournament Communications'
+                                                                            ? isClub ? 'Communications Centre' : 'Tournament Communications'
                                                                             : item.module === 'Customer Communications'
                                                                                 ? 'Platform Communications'
                                                                                 : item.module}

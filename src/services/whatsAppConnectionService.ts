@@ -33,6 +33,7 @@ export type WhatsAppCustomerReadiness = {
     accountSipCalling?: string
     senderSipCalling?: string
     senderStatus: string
+    onboarding?: { lastSuccessfulCheck: string | null; activatedAt: string | null }
     billingConfirmation?: { confirmedAt: string | null; paymentRestriction: boolean; canConfirm: boolean }
     funding: 'linked' | 'not_returned' | 'unverified'
 }

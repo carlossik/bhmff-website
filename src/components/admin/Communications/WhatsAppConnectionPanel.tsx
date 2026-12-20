@@ -8,12 +8,13 @@ type WhatsAppConnectionPanelProps = {
     organisationId: string
     competitionId?: string
     onChanged?: () => void
+    onViewTemplates?: () => void
     initialMode?: 'business_app' | 'platform'
     templateOrganisationName?: string
 }
 
 export function WhatsAppConnectionPanel({
-    organisationId, competitionId, onChanged, initialMode = 'business_app', templateOrganisationName,
+    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName,
 }: WhatsAppConnectionPanelProps) {
     const templatesOnly = templateOrganisationName !== undefined
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -38,7 +39,6 @@ export function WhatsAppConnectionPanel({
 
     useEffect(() => {
         let active = true
-        setReadiness(null)
         setBillingAcknowledged(false)
         setOwnsNumber(false)
         setApprovedTemplates(0)
@@ -52,13 +52,22 @@ export function WhatsAppConnectionPanel({
             if (!active) return
             setStatus(result)
             if (templatesOnly) return
+            if (result.connected && result.canManage && result.sender?.onboardingMode === 'business_app') {
+                void whatsAppConnectionService.customerReadiness(organisationId, competitionId)
+                    .then(value => { if (active) setReadiness(value) })
+                    .catch(() => { if (active) setError('Meta account check unavailable. Saved progress is retained.') })
+                void templates.list().then(items => {
+                    if (active) setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
+                        item.providerCategory === 'UTILITY' && !item.needsSync).length)
+                }).catch(() => {})
+            }
             if (result.setupAvailable && result.canManage) {
                 const connection = await whatsAppConnectionService.prepare(organisationId, mode, competitionId)
                 if (active) setPrepared(connection)
             }
         }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to load WhatsApp settings.') })
         return () => { active = false; cancelRef.current?.(); cancelRef.current = null; cancelConnectionRef.current = null }
-    }, [organisationId, competitionId, mode, revision, templatesOnly])
+    }, [organisationId, competitionId, mode, revision, templatesOnly, templates])
 
     function connect() {
         if (busy || cancelRef.current || !prepared || !ownsNumber) return
@@ -158,11 +167,11 @@ export function WhatsAppConnectionPanel({
         : 'Billing is unverified. Check the club’s WhatsApp account in Billing & payments.'
     const steps = [
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
-        { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified) },
+        { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified || readiness?.onboarding?.lastSuccessfulCheck) },
         { title: 'Configure billing', detail: billingDetail, done: billingComplete },
         { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
         { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
-        { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: false },
+        { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: Boolean(readiness?.onboarding?.activatedAt) },
     ]
     const nextStep = steps.findIndex(step => !step.done)
     const completeCount = steps.filter(step => step.done).length
@@ -200,7 +209,7 @@ export function WhatsAppConnectionPanel({
                             Record customer-confirmed billing
                         </button>
                     </div>}
-                    {billingComplete && <button type="button" className={button} onClick={() => setView('templates')}>Prepare Utility templates</button>}
+                    {billingComplete && <button type="button" className={button} onClick={() => onViewTemplates ? onViewTemplates() : setView('templates')}>View template progress</button>}
                     {readiness && !messagingReady && <p>API messaging remains unavailable. Resolve Meta’s reported restrictions, then run the account check again. You can prepare Utility templates in the meantime.</p>}
                 </div>}
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -222,7 +231,10 @@ export function WhatsAppConnectionPanel({
               </section>
               <aside className="space-y-3">
                 <section className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
-                  <h4 className="font-bold">Your connection</h4>
+                                    <h4 className="font-bold">Your connection</h4>
+                  {readiness?.onboarding?.lastSuccessfulCheck && <p className="mt-1 text-xs text-slate-300">
+                      Last successful account check {new Date(readiness.onboarding.lastSuccessfulCheck).toLocaleString('en-GB')}
+                  </p>}
                   <dl className="mt-3 space-y-3 text-sm">
                     <div><dt>Business account</dt><dd className="text-lime-200">{status?.connected ? status.sender?.verifiedName || 'Connected' : 'Connect an account'}</dd></div>
                     <div><dt>Messaging access</dt><dd className="text-lime-200">{permissionsVerified ? 'Verified' : readiness ? 'Unverified · review account diagnostics' : 'Run account check'}</dd></div>

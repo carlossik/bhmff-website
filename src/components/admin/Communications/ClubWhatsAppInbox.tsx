@@ -18,6 +18,8 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
 }) {
     const [inbox, setInbox] = useState<Inbox | null>(null)
     const [selected, setSelected] = useState('')
+    const [search, setSearch] = useState('')
+    const [onlyUnread, setOnlyUnread] = useState(false)
     const [unread, setUnread] = useState<Set<string>>(new Set())
     const [error, setError] = useState('')
     const [refresh, setRefresh] = useState(0)
@@ -56,6 +58,11 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
         if (existing) existing.push(item)
         else threads.set(item.phone, [item])
     }
+    const visibleThreads = [...threads].filter(([phone, items]) => {
+        const query = search.trim().toLowerCase()
+        return (!onlyUnread || items.some(item => item.incoming && unread.has(item.id))) &&
+            (!query || phone.includes(query) || items.some(item => item.name?.toLowerCase().includes(query) || item.body.toLowerCase().includes(query)))
+    })
     const conversation = threads.get(selected)
     const contact = conversation?.find(item => item.name)?.name
 
@@ -85,7 +92,15 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
         {inbox && !inbox.connected && <p className="mt-2">Connect the club WhatsApp account to view its conversations.</p>}
         {inbox?.connected && !threads.size && <p className="mt-2">No WhatsApp conversations yet.</p>}
         {!!threads.size && <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <ul className="space-y-1">{[...threads].map(([phone, items]) => {
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-[#102017] p-3">
+                <div className="mb-3 grid gap-2">
+                    <input type="search" aria-label="Search WhatsApp conversations" placeholder="Search conversations…"
+                        value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-lg border border-white/20 bg-[#142019] p-2 text-sm" />
+                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={onlyUnread}
+                        onChange={event => setOnlyUnread(event.target.checked)} /> Unread only</label>
+                </div>
+                {!visibleThreads.length && <p className="text-sm text-slate-300">No matching conversations.</p>}
+                <ul className="max-h-[28rem] space-y-1 overflow-y-auto">{visibleThreads.map(([phone, items]) => {
                 const count = items.filter(item => item.incoming && unread.has(item.id)).length
                 return <li key={phone}><button type="button" aria-pressed={selected === phone}
                     className="w-full break-words rounded-lg border border-white/10 p-2 text-left aria-pressed:border-lime-500"
@@ -93,7 +108,8 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
                     {items.find(item => item.name)?.name || phone}{count ? ` · ${count} unread` : ''}
                 </button></li>
             })}</ul>
-            {conversation ? <div className="min-w-0 space-y-2 rounded-lg bg-white/5 p-3">
+            </div>
+            {conversation ? <div className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-[#0d1b13] p-4">
                 <header className="flex flex-wrap items-start justify-between gap-2">
                     <h3 className="font-bold">{contact ? `${contact} · ` : ''}{selected}</h3>
                     <div className="flex gap-3 text-xs text-lime-300">
@@ -101,8 +117,8 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
                         <button type="button" onClick={() => void mark(conversation, false)}>Mark unread</button>
                     </div>
                 </header>
-                <ol className="space-y-2">{[...conversation].reverse().map(message => <li key={message.id} className="rounded bg-black/20 p-2">
-                    <p className="text-xs text-slate-300">{message.incoming ? 'Incoming' : 'Outgoing'} · {new Date(message.at).toLocaleString()}
+                <ol className="max-h-[30rem] space-y-3 overflow-y-auto pr-2">{[...conversation].reverse().map(message => <li key={message.id} className={`max-w-[88%] rounded-2xl p-3 ${message.incoming ? 'bg-white/10' : 'ml-auto bg-[#23402a]'}`}>
+                    <p className="text-xs text-slate-300">{message.incoming ? 'Incoming' : 'Outgoing'} · {new Date(message.at).toLocaleString('en-GB')}
                         {message.status ? ` · ${message.status}` : ''}</p>
                     <p className="whitespace-pre-wrap break-words">{message.body}</p>
                 </li>)}</ol>
