@@ -37,16 +37,16 @@ const present = (row: Row): TemplateRecord => ({
     quality: row.quality, needsSync: row.needs_sync, syncedAt: row.synced_at,
 })
 
-export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organisationId: string, userId: string, connection: WhatsAppConnection | null) {
+export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organisationId: string, userId: string | null, connection: WhatsAppConnection | null) {
     const [profile, membership, organisation] = await Promise.all([
-        admin.from('profiles').select('id').eq('id', userId).eq('active', true).maybeSingle(),
-        admin.from('organisation_memberships').select('role').eq('organisation_id', organisationId)
-            .eq('user_id', userId).eq('active', true).maybeSingle(),
+        userId ? admin.from('profiles').select('id').eq('id', userId).eq('active', true).maybeSingle() : { data: null, error: null },
+        userId ? admin.from('organisation_memberships').select('role').eq('organisation_id', organisationId)
+            .eq('user_id', userId).eq('active', true).maybeSingle() : { data: null, error: null },
         admin.from('organisations').select('status,enabled_modules').eq('id', organisationId).maybeSingle(),
     ])
     if (profile.error || membership.error || organisation.error) throw new WorkspaceTemplateError(503, 'Unable to verify workspace permissions.')
     const modules = organisation.data?.enabled_modules
-    if (!profile.data || membership.data?.role !== 'super_admin' || organisation.data?.status !== 'active' ||
+    if ((userId && (!profile.data || membership.data?.role !== 'super_admin')) || organisation.data?.status !== 'active' ||
         (Array.isArray(modules) && modules.length > 0 && !modules.includes('Communications') && !modules.includes('Competition Communications'))) {
         throw new WorkspaceTemplateError(403, 'A workspace administrator with Communications access is required.')
     }
@@ -66,8 +66,11 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
     return connection
 }
 
-export async function manageWorkspaceTemplates(admin: SupabaseClient, organisationId: string, userId: string,
+export async function manageWorkspaceTemplates(admin: SupabaseClient, organisationId: string, userId: string | null,
     connection: WhatsAppConnection | null, action: WorkspaceTemplateAction, input: Record<string, unknown>) {
+    if (userId === null && (action !== 'whatsapp_workspace_template_sync' || typeof input.id !== 'string')) {
+        throw new WorkspaceTemplateError(403, 'Background access is limited to reconciling an existing template.')
+    }
     const connected = await verifyWorkspaceTemplateAccess(admin, organisationId, userId, connection)
     const account = connected.waba_id
     const table = () => admin.from('whatsapp_workspace_templates')
@@ -108,14 +111,20 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
         if (confirmed && ['APPROVED', 'REJECTED'].includes(snapshot.status)) {
             const { data: owners, error: ownerError } = await admin.from('organisation_memberships').select('user_id')
                 .eq('organisation_id', organisationId).eq('active', true).eq('role', 'super_admin')
-            if (ownerError) throw new WorkspaceTemplateError(503, 'Template status saved. Notification check could not finish.')
+            if (ownerError) {
+                await update({ needs_sync: true }).eq('id', row.id).eq('revision', row.revision).eq('synced_at', started)
+                throw new WorkspaceTemplateError(503, 'Template status saved. Notification check could not finish.')
+            }
             if (owners?.length) {
                 const { error: noticeError } = await admin.from('admin_notifications').upsert(owners.map(owner => ({
                     recipient_id: owner.user_id, organisation_id: organisationId, scope: 'club',
                     kind: snapshot.status === 'APPROVED' ? 'communications.club.template.approved' : 'communications.club.template.rejected',
                     target_id: row.id, source_key: row.id + ':' + row.revision + ':' + snapshot.status,
                 })), { onConflict: 'recipient_id,scope,kind,source_key', ignoreDuplicates: true })
-                if (noticeError) throw new WorkspaceTemplateError(503, 'Template status saved. Notification delivery could not finish.')
+                if (noticeError) {
+                    await update({ needs_sync: true }).eq('id', row.id).eq('revision', row.revision).eq('synced_at', started)
+                    throw new WorkspaceTemplateError(503, 'Template status saved. Notification delivery could not finish.')
+                }
             }
         }
         return result.data as Row
