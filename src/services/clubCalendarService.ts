@@ -169,6 +169,16 @@ export const clubCalendarService = {
   async queueOutstandingReminders(eventId: string) {
     return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
   },
+  async responseHistory(eventId: string) {
+    return checked(await supabase.rpc("get_calendar_rsvp_history", { p_event: eventId })) as {
+      id: number;
+      recordedAt: string;
+      response: string;
+      previousResponse: string | null;
+      playerName: string | null;
+      contactName: string | null;
+    }[];
+  },
   async responses(eventId: string) {
     return checked(
       await supabase.rpc("get_calendar_responses", { p_event: eventId }),

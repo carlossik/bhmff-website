@@ -90,7 +90,8 @@ export function ClubCalendarManager() {
   const [responseFilter, setResponseFilter] = useState<ResponseFilter>("all");
   const [responseSearch, setResponseSearch] = useState("");
   const [responseOrder, setResponseOrder] = useState<"name" | "recent">("name");
-  const [eventTab, setEventTab] = useState<"participants" | "attendance">("participants");
+  const [responseHistory, setResponseHistory] = useState<Awaited<ReturnType<typeof clubCalendarService.responseHistory>>>([]);
+  const [eventTab, setEventTab] = useState<"participants" | "attendance" | "history">("participants");
   const [detailsLoading, setDetailsLoading] = useState(false);
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
@@ -308,13 +309,15 @@ export function ClubCalendarManager() {
       setEventTab("participants");
       setRoster([]);
       setResponses([]);
+      setResponseHistory([]);
     }
     setDetailsLoading(true);
     setError("");
     try {
-      const [a, r] = await Promise.all([
+      const [a, r, h] = await Promise.all([
         clubCalendarService.attendance(e),
         clubCalendarService.responses(e.id),
+        clubCalendarService.responseHistory(e.id),
       ]);
       if (request !== detailRequest.current) return;
       setRoster(
@@ -333,6 +336,7 @@ export function ClubCalendarManager() {
         }),
       );
       setResponses(r ?? []);
+      setResponseHistory(h ?? []);
     } catch (e) {
       if (request === detailRequest.current) {
         setError(e instanceof Error ? e.message : "Unable to load event responses and attendance.");
@@ -973,6 +977,7 @@ export function ClubCalendarManager() {
           <nav aria-label="Event records" className="mb-4 flex flex-wrap gap-2 border-b border-[#30462c] pb-3">
             <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants ({invited.length})</button>
             <button type="button" className={button} aria-pressed={eventTab === "attendance"} onClick={() => setEventTab("attendance")}>Attendance ({recorded})</button>
+            <button type="button" className={button} aria-pressed={eventTab === "history"} onClick={() => setEventTab("history")}>History</button>
           </nav>
           {eventTab === "participants" && <>
           <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
@@ -1017,6 +1022,22 @@ export function ClubCalendarManager() {
             ))}
           </details>}
           </>}
+          {eventTab === "history" && <section className="space-y-3" aria-label="RSVP history">
+            <h4 className="font-bold text-lime-200">RSVP history</h4>
+            {detailsLoading ? <p role="status" className="text-sm text-slate-300">Loading history…</p>
+            : !responseHistory.length ? <p className="text-sm text-slate-300">No response changes have been recorded yet.</p>
+            : <ol className="divide-y divide-white/10">{responseHistory.map(entry => {
+              const label = (value: string | null) => responseFilters.find(([key]) => key === value)?.[1] ?? "No response";
+              return <li key={entry.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm">
+                <div className="min-w-0 break-words">
+                  <strong>{entry.playerName ?? entry.contactName ?? "Participant"}</strong>
+                  <p className="text-slate-300">{label(entry.previousResponse)} → {label(entry.response)}
+                    {entry.playerName && entry.contactName ? ` · ${entry.contactName}` : ""}</p>
+                </div>
+                <time className="text-xs text-slate-300" dateTime={entry.recordedAt}>{calendarDate(entry.recordedAt)}</time>
+              </li>;
+            })}</ol>}
+          </section>}
           {eventTab === "attendance" && <section className="mt-5" aria-label="Actual attendance">
             <h4 className="mb-3 font-bold text-lime-200">Record actual attendance</h4>
           {detailsLoading && <p role="status" className="text-sm text-slate-300">Loading attendance…</p>}

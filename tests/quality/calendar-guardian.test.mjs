@@ -48,9 +48,11 @@ test('calendar reminders require a verified guardian for youth and unclassified 
                 ('${direct}','${org}','${team}',true,'player','player@example.invalid','+447700900124',null,true,true),
                 ('${otherOrg}','${otherOrg}','${team}',true,'guardian','other@example.invalid','+447700900125',null,true,true);
         `)
+        await db.exec('alter table public.communication_contacts add column display_name text')
         await db.exec(migration)
         await db.exec(followups)
         await db.exec(await readFile(new URL('../../supabase/migrations/20261220000700_calendar_rsvp_deadlines.sql', import.meta.url), 'utf8'))
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220000800_calendar_rsvp_history.sql', import.meta.url), 'utf8'))
         const allowed = async (contact, channel = 'email') =>
             (await db.query('select public.calendar_contact_is_eligible($1,$2,$3) as yes', [event, contact, channel])).rows[0].yes
         const verify = (contact, revoke = false) =>
@@ -78,6 +80,14 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         const respond = async (token, response = null) =>
             (await db.query('select public.calendar_rsvp($1,$2) as result', [token, response])).rows[0].result
         assert.equal((await respond(firstToken,'no')).playerName, 'First')
+        assert.equal((await respond(firstToken,'no')).response, 'no')
+        const history = (await db.query('select * from public.get_calendar_rsvp_history($1) as history', [event])).rows[0].history
+        assert.equal(history.length, 1)
+        assert.equal(history[0].previousResponse, null)
+        assert.equal(history[0].response, 'no')
+        assert.equal(history[0].playerName, 'First')
+        await assert.rejects(db.query('select public.get_calendar_rsvp_history($1)', [otherOrg]), {code: '42501'})
+
         assert.equal((await respond(secondToken)).response, null)
         await db.query('update public.club_calendar_events set rsvp_cutoff_minutes=2880 where id=$1',[event])
         assert.ok(Date.parse((await respond(secondToken)).responseDeadline) < Date.now())
