@@ -9,7 +9,12 @@ export function sessionReminderText(
     timeStyle: "short",
   }).format(new Date(event.starts_at));
   const responseInstructions = url
-    ? `Please confirm availability: ${url}`
+    ? [
+        "Choose a response, then confirm it on the invitation page:",
+        `I'm In: ${url}&response=yes`,
+        `I'm Out: ${url}&response=no`,
+        `Maybe: ${url}&response=maybe`,
+      ].join("\n")
     : "Please use your original private invitation to confirm availability.";
   return `${organisation}\nSession reminder: ${event.title}\n${date}\nVenue: ${event.venue || "To be confirmed"}\n${responseInstructions}`;
 }

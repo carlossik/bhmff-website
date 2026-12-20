@@ -26,6 +26,8 @@ export function CalendarResponsePage() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const token = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+  const requestedAnswer = new URLSearchParams(window.location.hash.slice(1)).get("response");
+  const preselected = choices.find(choice => choice.value === requestedAnswer)?.value;
   useEffect(() => {
     let active = true;
     setBusy(true);
@@ -37,12 +39,12 @@ export function CalendarResponsePage() {
       if (loadError || !data) setError("This session link is invalid, cancelled or expired.");
       else {
         setDetails(data as Details);
-        setAnswer((data as Details).response);
+        setAnswer(preselected ?? (data as Details).response);
       }
       setBusy(false);
     });
     return () => { active = false; };
-  }, [token]);
+  }, [token, preselected]);
 
   const closed = !details || Date.parse(details.responseDeadline ?? details.startsAt) <= Date.now();
   const saved = choices.find(choice => choice.value === details?.response);

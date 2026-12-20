@@ -1,3 +1,5 @@
+import { StatusBadge } from "../../ui/StatusBadge";
+import { selectDeliveryChannels, type DeliveryMode } from "../../../../supabase/functions/_shared/communicationRouting";
 import { CalendarContacts } from "./CalendarContacts";
 import {
   useCallback,
@@ -97,6 +99,9 @@ export function ClubCalendarManager() {
   const [selectedReminderKeys, setSelectedReminderKeys] = useState<string[]>([]);
   const [broadcastPreview, setBroadcastPreview] = useState<Awaited<ReturnType<typeof clubCalendarService.previewEmailBroadcast>> | null>(null);
   const [broadcastLoading, setBroadcastLoading] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("automatic");
+  const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
+
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -126,6 +131,11 @@ export function ClubCalendarManager() {
   const responseRate = invited.length
     ? Math.round(invited.filter((row) => row.response).length / invited.length * 100)
     : 0;
+  const selectedAudience = broadcastPreview?.filter(row => selectedContacts.includes(row.contactId)) ?? [];
+  const reachable = selectedAudience.filter(row => selectDeliveryChannels(deliveryMode, {
+    email: row.eligibility === "eligible", whatsapp: false,
+  }).length > 0).length;
+  const rsvpBadges = { yes: "I'm In", no: "I'm Out", maybe: "Maybe", outstanding: "Awaiting response" } as const;
   const responseTones = { yes: "text-emerald-300", no: "text-red-300", maybe: "text-amber-200", outstanding: "text-slate-200" };
   const responseColors = { yes: "#7bdba0", no: "#e88989", maybe: "#e4c467", outstanding: "#536c55" };
   const counts = responseFilters.slice(1).map(([key, label]) => ({
@@ -386,11 +396,15 @@ export function ClubCalendarManager() {
     const request = detailRequest.current;
     setEventAction("broadcast");
     setBroadcastPreview(null);
+    setSelectedContacts([]);
     setBroadcastLoading(true);
     setError("");
     try {
       const audience = await clubCalendarService.previewEmailBroadcast(eventId);
-      if (request === detailRequest.current) setBroadcastPreview(audience);
+      if (request === detailRequest.current) {
+        setBroadcastPreview(audience);
+        setSelectedContacts(audience.map(row => row.contactId));
+      }
     } catch {
       if (request === detailRequest.current) setError("Email eligibility could not be checked.");
     } finally {
@@ -1008,14 +1022,37 @@ export function ClubCalendarManager() {
             <button type="button" className={button} disabled={busy || detailsLoading || !selectedReminderKeys.length} onClick={() => void remindOutstanding(selected, selectedReminderKeys)}>Remind selected ({selectedReminderKeys.length})</button>
           </div>}
           {eventAction === "broadcast" && <section aria-label="Email broadcast eligibility" className="mt-3 space-y-2 text-sm">
-            <h4 className="font-semibold">Team email eligibility</h4>
-            <p>Checks active team contacts and verified guardian links. No messages are sent from this preview.</p>
+            <h4 className="font-semibold">Delivery method and recipients</h4>
+            <p>Preview only. WhatsApp RSVP dispatch is unavailable while approval and acceptance are pending.</p>
+            <fieldset className="flex flex-wrap gap-3">
+              <legend className="pb-1 font-semibold">Delivery method</legend>
+              {([["automatic", "Automatic"], ["both", "WhatsApp and email"], ["whatsapp", "WhatsApp only"], ["email", "Email only"]] as const).map(([mode, text]) =>
+                <label key={mode} className="flex items-center gap-2">
+                  <input type="radio" name="calendar-delivery-mode" checked={deliveryMode === mode} onChange={() => setDeliveryMode(mode)} />
+                  {text}
+                </label>)}
+            </fieldset>
             {broadcastLoading && <p role="status">Checking eligibility…</p>}
             {broadcastPreview && <>
-              <p>{broadcastPreview.filter(row => row.eligibility === "eligible").length} of {broadcastPreview.length} contacts eligible</p>
+              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div><dt>Selected contacts</dt><dd>{selectedAudience.length}</dd></div>
+                <div><dt>Reachable</dt><dd>{reachable}</dd></div>
+                <div><dt>Email deliveries</dt><dd>{reachable}</dd></div>
+                <div><dt>Unreachable</dt><dd>{selectedAudience.length - reachable}</dd></div>
+              </dl>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} onClick={() => setSelectedContacts(broadcastPreview.map(row => row.contactId))}>Select all contacts</button>
+                <button type="button" className={button} onClick={() => setSelectedContacts([])}>Clear selection</button>
+              </div>
               <ul className="max-h-64 overflow-y-auto">
                 {broadcastPreview.map(row => <li key={row.contactId} className="flex justify-between gap-3 border-b border-white/10 py-2">
-                  <span>{row.name || "Unnamed contact"}</span>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={selectedContacts.includes(row.contactId)} onChange={event => {
+                      const checked = event.target.checked;
+                      setSelectedContacts(ids => checked ? [...ids, row.contactId] : ids.filter(id => id !== row.contactId));
+                    }} />
+                    {row.name || "Unnamed contact"}
+                  </label>
                   <span>{{ eligible: "Eligible", missing_email: "Email missing", email_not_permitted: "Email not permitted",
                     recipient_not_verified: "No eligible participant or verified guardian link" }[row.eligibility]}</span>
                 </li>)}
@@ -1085,7 +1122,7 @@ export function ClubCalendarManager() {
                     {participantName(row)}
                   </td>
                   <td className="break-words p-2">{row.playerName ? row.contactName : "—"}</td>
-                  <td className="p-2"><span className={`rounded bg-[#243328] px-1.5 py-1 font-semibold ${responseTones[state.key]}`}>{state.label}</span>
+                  <td className="p-2"><StatusBadge status={rsvpBadges[state.key]} theme="dark" />
                     {row.responseSource && <small className="ml-1 text-slate-300">{row.responseSource === "whatsapp" ? "WhatsApp" : "Web"}</small>}
                     {row.respondedAt && <small className="mt-1 block text-[#a0b39b] sm:hidden">{calendarDate(row.respondedAt)}</small>}</td>
                   <td className="hidden break-words p-2 sm:table-cell">{row.respondedAt ? calendarDate(row.respondedAt) : "—"}</td>
