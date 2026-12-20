@@ -3,6 +3,8 @@ import { timingSafeEqual } from 'node:crypto'
 import { loadWhatsAppConnection, MetaRequestError } from '../_shared/clubWhatsApp.ts'
 import { manageWorkspaceTemplates } from '../_shared/workspaceWhatsAppTemplates.ts'
 
+import { verifyScheduledInvocation } from './githubSchedule.ts'
+
 const encoder = new TextEncoder()
 const environment = (key: string) => Deno.env.get(key)?.trim() ?? ''
 
@@ -10,7 +12,8 @@ Deno.serve(async request => {
     if (request.method !== 'POST') return new Response(null, { status: 405 })
     const secret = encoder.encode(environment('THQ_WHATSAPP_TEMPLATE_SYNC_KEY'))
     const provided = encoder.encode(request.headers.get('x-template-sync-key') ?? '')
-    if (secret.length < 32 || secret.length !== provided.length || !timingSafeEqual(secret, provided)) {
+    const manualKey = secret.length >= 32 && secret.length === provided.length && timingSafeEqual(secret, provided)
+    if (!manualKey && !await verifyScheduledInvocation(request.headers.get('Authorization'))) {
         return new Response(null, { status: 401 })
     }
 
