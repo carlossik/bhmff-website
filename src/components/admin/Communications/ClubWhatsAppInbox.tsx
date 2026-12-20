@@ -25,6 +25,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     const [refresh, setRefresh] = useState(0)
     const [downloading, setDownloading] = useState<string>()
     const [draft, setDraft] = useState('')
+    const [attachment, setAttachment] = useState<File>()
     const [sending, setSending] = useState(false)
     const [clock, setClock] = useState(Date.now)
 
@@ -105,19 +106,29 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
         }, 1000)
         return () => window.clearInterval(timer)
     }, [deadline])
-    useEffect(() => { setDraft('') }, [organisationId, selected])
+    useEffect(() => { setDraft(''); setAttachment(undefined) }, [organisationId, selected])
 
     async function reply() {
-        if (!lastInbound || !prepareReply || sending || Date.now() >= deadline || !draft.trim()) return
+        if (!lastInbound || !prepareReply || sending || Date.now() >= deadline || (!draft.trim() && !attachment)) return
         setSending(true)
         setError('')
         try {
+            let fileData
+            if (attachment) {
+                const bytes = new Uint8Array(await attachment.arrayBuffer())
+                let binary = ''
+                for (let i = 0; i < bytes.length; i += 8192) {
+                    binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+                }
+                fileData = { mime: attachment.type, data: btoa(binary) }
+            }
             const result = await communicationsService.whatsAppAction<{ accepted: number }>(organisationId, 'whatsapp_club_reply', {
-                messageId: lastInbound.id, text: draft.trim(),
+                messageId: lastInbound.id, text: draft.trim(), attachment: fileData,
             })
             setRefresh(value => value + 1)
             if (!result.accepted) throw new Error('The reply was not accepted. Check message history before retrying.')
             setDraft('')
+            setAttachment(undefined)
         } catch (caught) {
             setError(caught instanceof Error ? caught.message : 'Unable to send the WhatsApp reply.')
         } finally {
@@ -198,10 +209,29 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                     : 'The customer service window is closed or unverified. Use an approved template.'}</p>
                 {remainingMinutes > 0 && prepareReply && <form className="space-y-2" onSubmit={event => { event.preventDefault(); void reply() }}>
                     <label className="block text-sm font-medium">Reply to this conversation
-                        <textarea value={draft} onChange={event => setDraft(event.target.value)} maxLength={4096} rows={2}
+                        <textarea value={draft} onChange={event => setDraft(event.target.value)} maxLength={attachment ? 1024 : 4096} rows={2}
                             className="mt-1 w-full rounded-lg border border-white/15 bg-[#102017] p-2 text-sm" disabled={sending} />
                     </label>
-                    <button type="submit" disabled={sending || !draft.trim()} className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">
+                    <label className="block text-sm text-slate-300">Attach an image or PDF (up to 1 MB)
+                        <input type="file" accept="image/jpeg,image/png,application/pdf" disabled={sending}
+                            className="mt-1 block w-full text-sm"
+                            onChange={event => {
+                                const file = event.target.files?.[0]
+                                event.target.value = ''
+                                if (!file) return
+                                if (!['image/jpeg', 'image/png', 'application/pdf'].includes(file.type) || file.size > 1048576 || !file.size) {
+                                    setError('Choose a JPEG, PNG or PDF of at most 1 MB.')
+                                    return
+                                }
+                                setError('')
+                                setAttachment(file)
+                            }} />
+                    </label>
+                    {attachment && <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="break-all">{attachment.name}</span>
+                        <button type="button" disabled={sending} onClick={() => setAttachment(undefined)} className="text-lime-300 underline">Remove</button>
+                    </div>}
+                    <button type="submit" disabled={sending || (!draft.trim() && !attachment) || Boolean(attachment && draft.trim().length > 1024)} className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">
                         {sending ? 'Sending…' : 'Send reply'}
                     </button>
                 </form>}
