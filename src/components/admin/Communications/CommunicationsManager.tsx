@@ -2,6 +2,7 @@ import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
+import { ClubEmailSettings } from './ClubEmailSettings'
 import {
     useCallback,
     useEffect,
@@ -194,7 +195,7 @@ function savedCentreTab(organisationId: string | null): CentreTab {
 }
 
 export function CommunicationsManager({ notificationRevision = 0, sourceKey, templateTarget }: { notificationRevision?: number; sourceKey?: string; templateTarget?: string }) {
-    const { currentOrganisation } = useOrganisation()
+    const { currentOrganisation, currentRole } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
         currentOrganisation?.organisation_type === 'club'
@@ -654,6 +655,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 {templateChannel === 'WhatsApp' && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                     templateOrganisationName={currentOrganisation.name} templateTarget={localTemplateTarget ?? templateTarget} />}
             </section>}
+            {tab === 'Settings' && organisationId && currentRole === 'super_admin' && <ClubEmailSettings key={organisationId} organisationId={organisationId} />}
             {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                 onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} />}
             {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">

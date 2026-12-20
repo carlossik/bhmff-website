@@ -110,6 +110,7 @@ export type SendCommunicationResult = {
 export type CommunicationProviderStatus = {
     connected?: boolean
     activationRequired?: boolean
+    replyVerified?: boolean
     channel: CommunicationChannel
     provider: CommunicationProvider
     configured: boolean

@@ -570,7 +570,7 @@ export function CommunicationComposerModal({
                                 </section>
                             )}
 
-                            {fixedChannel === 'email' && <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-200">
+                            {fixedChannel === 'email' && providerFor('email')?.replyVerified !== true && <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-200">
                                 Email replies may bounce until your club has a verified reply address. If you need a response, include a club contact address you know can receive email.
                             </p>}
                             {fixedChannel === 'email' && <label className="block text-sm font-bold text-slate-300">
