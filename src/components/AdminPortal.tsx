@@ -335,7 +335,7 @@ const defaultExpandedSections: Record<
     finance: true,
     content: false,
     platform: true,
-    administration: false,
+    administration: true,
 }
 
 type AdminPortalProps = {
@@ -888,6 +888,7 @@ function OperationalAdminPortal({
                         title:
                             platformWorkspaceActive && section.id === 'competition' ? 'Organisation Management'
                                 : isClub && section.id === 'competition' ? 'Club Setup'
+                                : isClub && section.id === 'administration' ? 'Club Administration'
                                 : section.title,
                         icon:
                             isClub && section.id === 'competition'
@@ -2050,6 +2051,12 @@ function OperationalAdminPortal({
                 return (
                     <div>
                         {isClub && !subscriptionAccessLocked && canUseModule('Calendar') && <NextSessionCard onOpen={() => setActiveTab('Calendar')} />}
+                        {isClub && visibleTabs.includes('User Access') && (
+                            <button type="button" onClick={() => setActiveTab('User Access')}
+                                className="mb-4 inline-flex items-center gap-2 rounded-lg border border-lime-400/35 px-4 py-2 text-sm font-semibold text-lime-200 hover:bg-lime-400/10">
+                                <CircleUserRound className="h-4 w-4" /> Manage club users
+                            </button>
+                        )}
 
                         <div className="adminWorkspaceHeader">
                             <div>
