@@ -2481,7 +2481,7 @@ function OperationalAdminPortal({
                 return <ClubFinanceDashboard />
 
             case 'Communications':
-                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager /> : <TournamentCommunications />
+                return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager notificationRevision={notifications.revision} sourceKey={notificationTarget?.kind === 'communications.club.whatsapp.received' && notificationTarget.organisation_id === currentOrganisation?.id ? notificationTarget.source_key : undefined} /> : <TournamentCommunications />
 
             case 'Sponsors':
                 return <SponsorsManager />
@@ -2564,6 +2564,7 @@ function OperationalAdminPortal({
                             setNotificationTarget({ ...row })
                             setActiveTab('Customer Communications')
                         } else if (row.kind === 'communications.club.whatsapp.received' && row.organisation_id === clubNotificationId) {
+                            setNotificationTarget({ ...row })
                             setActiveTab('Communications')
                         }
                     }} />} />

@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react'
+import { supabase } from '../../../lib/supabaseClient'
+import { communicationsService } from '../../../services/communicationsService'
+
+type Inbox = {
+    connected: boolean
+    inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string }[]
+    outbound: { id: string; status: string; queued_at: string;
+        communication_recipients: { recipient_name: string; phone_e164: string | null; whatsapp_e164: string | null }
+        communication_messages: { body_template: string }
+    }[]
+}
+type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string }
+const kind = 'communications.club.whatsapp.received'
+
+export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
+    organisationId: string; revision: number; sourceKey?: string
+}) {
+    const [inbox, setInbox] = useState<Inbox | null>(null)
+    const [selected, setSelected] = useState('')
+    const [unread, setUnread] = useState<Set<string>>(new Set())
+    const [error, setError] = useState('')
+    const [refresh, setRefresh] = useState(0)
+
+    useEffect(() => {
+        let active = true
+        setError('')
+        void Promise.all([
+            communicationsService.whatsAppAction<Inbox>(organisationId, 'whatsapp_club_inbox'),
+            supabase.from('admin_notifications').select('source_key').eq('organisation_id', organisationId)
+                .eq('scope', 'club').eq('kind', kind).is('read_at', null),
+        ]).then(([result, notifications]) => {
+            if (notifications.error) throw notifications.error
+            if (!active) return
+            setInbox(result)
+            setUnread(new Set((notifications.data ?? []).map(row => row.source_key)))
+            const target = result.inbound.find(row => row.provider_message_id === sourceKey)
+            if (target) setSelected(target.sender_phone)
+        }).catch(() => { if (active) setError('Could not load WhatsApp conversations. Refresh to retry.') })
+        return () => { active = false }
+    }, [organisationId, revision, refresh, sourceKey])
+
+    const messages: Message[] = (inbox?.inbound ?? []).map(row => ({
+        id: row.provider_message_id, phone: row.sender_phone, body: row.body, at: row.created_at, incoming: true,
+    }))
+    for (const row of inbox?.outbound ?? []) {
+        const recipient = row.communication_recipients
+        const phone = recipient?.whatsapp_e164 || recipient?.phone_e164
+        if (phone) messages.push({ id: row.id, phone, name: recipient.recipient_name,
+            body: row.communication_messages?.body_template ?? '', at: row.queued_at, incoming: false, status: row.status })
+    }
+    messages.sort((a, b) => b.at.localeCompare(a.at))
+    const threads = new Map<string, Message[]>()
+    for (const item of messages) {
+        const existing = threads.get(item.phone)
+        if (existing) existing.push(item)
+        else threads.set(item.phone, [item])
+    }
+    const conversation = threads.get(selected)
+    const contact = conversation?.find(item => item.name)?.name
+
+    async function mark(items: Message[], read: boolean) {
+        const keys = items.filter(item => item.incoming && unread.has(item.id) === read).map(item => item.id)
+        if (!keys.length) return
+        const { error } = await supabase.from('admin_notifications').update({ read_at: read ? new Date().toISOString() : null })
+            .eq('organisation_id', organisationId).eq('scope', 'club').eq('kind', kind).in('source_key', keys)
+        if (error) { setError('Could not update the unread status.'); return }
+        setUnread(old => {
+            const next = new Set(old)
+            for (const key of keys) {
+                if (read) next.delete(key)
+                else next.add(key)
+            }
+            return next
+        })
+    }
+
+    return <section id="club-whatsapp-inbox" className="scroll-mt-28 rounded-2xl border border-white/10 bg-[#08120c] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-white">WhatsApp inbox{unread.size ? ` (${unread.size} unread)` : ''}</h2>
+            <button type="button" className="text-sm font-bold text-lime-300" onClick={() => setRefresh(value => value + 1)}>Refresh inbox</button>
+        </div>
+        {error && <p role="alert" className="mt-2 text-red-200">{error}</p>}
+        {!inbox && !error && <p role="status" className="mt-2">Loading conversations…</p>}
+        {inbox && !inbox.connected && <p className="mt-2">Connect the club WhatsApp account to view its conversations.</p>}
+        {inbox?.connected && !threads.size && <p className="mt-2">No WhatsApp conversations yet.</p>}
+        {!!threads.size && <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            <ul className="space-y-1">{[...threads].map(([phone, items]) => {
+                const count = items.filter(item => item.incoming && unread.has(item.id)).length
+                return <li key={phone}><button type="button" aria-pressed={selected === phone}
+                    className="w-full break-words rounded-lg border border-white/10 p-2 text-left aria-pressed:border-lime-500"
+                    onClick={() => { setSelected(phone); void mark(items, true) }}>
+                    {items.find(item => item.name)?.name || phone}{count ? ` · ${count} unread` : ''}
+                </button></li>
+            })}</ul>
+            {conversation ? <div className="min-w-0 space-y-2 rounded-lg bg-white/5 p-3">
+                <header className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="font-bold">{contact ? `${contact} · ` : ''}{selected}</h3>
+                    <div className="flex gap-3 text-xs text-lime-300">
+                        <button type="button" onClick={() => void mark(conversation, true)}>Mark read</button>
+                        <button type="button" onClick={() => void mark(conversation, false)}>Mark unread</button>
+                    </div>
+                </header>
+                <ol className="space-y-2">{[...conversation].reverse().map(message => <li key={message.id} className="rounded bg-black/20 p-2">
+                    <p className="text-xs text-slate-300">{message.incoming ? 'Incoming' : 'Outgoing'} · {new Date(message.at).toLocaleString()}
+                        {message.status ? ` · ${message.status}` : ''}</p>
+                    <p className="whitespace-pre-wrap break-words">{message.body}</p>
+                </li>)}</ol>
+                <p className="text-xs text-slate-300">Use the existing composer for approved WhatsApp templates when sending is enabled.</p>
+            </div> : <p>Select a conversation.</p>}
+        </div>}
+    </section>
+}

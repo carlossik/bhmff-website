@@ -179,7 +179,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
             <div className="wa-catalog">{library.map(item => {
                 const local = localStarter(item)
                 return <article key={item.key}>
-                    <small>{item.draft.category} Ã‚Â· {item.draft.locale}</small>
+                    <small>{item.draft.category} · {item.draft.locale}</small>
                     <h4>{item.title}</h4><p>{item.draft.purpose}</p><p>{item.eligibility}</p>
                     <p className="wa-sample">{sampleMessage(item.draft)}</p>
                     {local ? <button type="button" onClick={() => { setReviewSearch(local.draft.name); setReviewFilter(''); setScreen('reviews') }}>
@@ -246,7 +246,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
             </div>
             {confirm && <section className="wa-review" aria-label="Review template submission">
                 <h4 ref={confirmTarget} tabIndex={-1}>Confirm submission for {accountLabel}</h4>
-                <p>{confirm.draft.name} Ã‚Â· {confirm.draft.category} Ã‚Â· {confirm.draft.locale} Ã‚Â· Revision {confirm.revision}</p>
+                <p>{confirm.draft.name} · {confirm.draft.category} · {confirm.draft.locale} · Revision {confirm.revision}</p>
                 <p className="wa-sample">{sampleMessage(confirm.draft)}</p>
                 <p>This sends the template and fictional examples to Meta for review.</p>
                 <button type="button" disabled={busy} onClick={() => void submit()}>Submit to Meta</button>
@@ -267,11 +267,11 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
                     setNotice('Review status synchronised.')
                 })}>Synchronise with Meta</button>
             </div>
-            {loading ? <p role="status">Loading templatesÃ¢â‚¬Â¦</p> : !reviewRows.length ? <p>No matching templates.</p> :
+            {loading ? <p role="status">Loading templates…</p> : !reviewRows.length ? <p>No matching templates.</p> :
                 <div className="wa-review-table"><table>
                     <thead><tr><th scope="col">Template</th><th scope="col">Workspace status</th><th scope="col">Meta status</th><th scope="col">Last sync</th><th scope="col">Actions</th></tr></thead>
                     <tbody>{reviewRows.map(item => <tr key={item.id}>
-                        <td>{item.draft.name}<small>{item.draft.category} Ã‚Â· {item.draft.locale} Ã‚Â· Revision {item.revision}</small></td>
+                        <td>{item.draft.name}<small>{item.draft.category} · {item.draft.locale} · Revision {item.revision}</small></td>
                         <td><strong>{label(item.localState)}</strong></td>
                         <td><strong>{item.providerState ? label(item.providerState) : 'Awaiting Meta'}</strong>
                             {item.providerCategory && item.providerCategory !== item.draft.category && <small>Meta category: {item.providerCategory}</small>}
@@ -297,7 +297,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
             {existing && <section className="wa-review" aria-label="Existing provider templates">
                 <h4>Templates already in this Meta account</h4>
                 {existing.length ? <ul>{existing.filter(item => within(item.name, reviewSearch) && (!reviewFilter || reviewFilter === item.status)).map(item =>
-                    <li key={item.id}>{item.name} Â· {item.language} Â· {item.category ?? 'Category unknown'} Â· {label(item.status)}</li>)}</ul> :
+                    <li key={item.id}>{item.name} · {item.language} · {item.category ?? 'Category unknown'} · {label(item.status)}</li>)}</ul> :
                     <p>No existing provider templates were returned.</p>}
             </section>}
             {selected && <section className="wa-review" aria-label="Template review history">
@@ -307,8 +307,8 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
                     : label(selected.reason)}</p>}
                 {selected.quality && <p>Meta quality: {label(selected.quality)}</p>}
                 {events.length ? <ol>{events.map((event, index) => <li key={index}>
-                    {new Date(event.at).toLocaleString()} Ã‚Â· {label(event.source)} Ã‚Â· {label(event.state)}
-                    {event.reason && <> Ã‚Â· {label(event.reason)}</>}
+                    {new Date(event.at).toLocaleString()} · {label(event.source)} · {label(event.state)}
+                    {event.reason && <> · {label(event.reason)}</>}
                 </li>)}</ol> : <p>No review events recorded.</p>}
                 <button type="button" onClick={() => setSelected(null)}>Close history</button>
             </section>}

@@ -1,3 +1,4 @@
+import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
 import {
     useCallback,
     useEffect,
@@ -185,7 +186,7 @@ function toDraft(
     }
 }
 
-export function CommunicationsManager() {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey }: { notificationRevision?: number; sourceKey?: string }) {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
@@ -512,6 +513,7 @@ export function CommunicationsManager() {
                     <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp setup
                 </a>}
             </nav>
+            {isClub && organisationId && <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey} />}
             <div id="club-email" className="scroll-mt-28">
                 <h2 className="text-xl font-bold text-white">Club email and messages</h2>
             </div>
