@@ -38,6 +38,9 @@ type CommunicationAction =
     | 'tournament_external_save'
     | 'tournament_external_delete'
     | 'provider_status'
+    | 'club_email_settings'
+    | 'club_email_request_reply'
+    | 'club_email_confirm_reply'
     | 'list_templates'
     | 'recipient_directory'
     | 'history'
@@ -279,6 +282,7 @@ function actionValue(value: string): CommunicationAction {
     if (
         ['tournament_directory', 'tournament_fixtures', 'tournament_contact', 'tournament_external_save', 'tournament_external_delete'].includes(value) ||
         value === 'provider_status' ||
+        value === 'club_email_settings' || value === 'club_email_request_reply' || value === 'club_email_confirm_reply' ||
         value === 'list_templates' ||
         value === 'recipient_directory' ||
         value === 'history' ||
@@ -854,8 +858,11 @@ async function handleProviderStatus(
         connected: Boolean(connection),
         activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
+    const replyVerified = context.organisationType === 'club' && !context.competitionId
+        ? Boolean(await clubReplyEmail(context)) : undefined
     return jsonResponse({
         providers: statuses.map((item) => ({
+            ...(item.channel === 'email' ? { replyVerified } : {}),
             ...item,
             configured:
                 item.configured &&
@@ -1833,6 +1840,69 @@ async function handleControlledWhatsAppTest(context: AccessContext, connection: 
     }
 }
 
+async function clubReplyEmail(context: AccessContext) {
+    const result = await context.admin.from('club_email_reply_settings').select('verified_email')
+        .eq('organisation_id', context.organisationId).maybeSingle()
+    if (result.error) throw new CommunicationsError(503, 'Unable to check the club reply address.')
+    return (result.data?.verified_email as string | null) ?? null
+}
+
+async function replyCodeHash(code: string) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function handleClubEmailSettings(context: AccessContext, action: CommunicationAction, body: JsonRecord) {
+    if (context.organisationType !== 'club' || context.competitionId) throw new CommunicationsError(403, 'Club email settings are unavailable here.')
+    const [membership, profile] = await Promise.all([
+        context.admin.from('organisation_memberships').select('role').eq('organisation_id', context.organisationId)
+            .eq('user_id', context.user.id).eq('active', true).maybeSingle(),
+        context.admin.from('profiles').select('id').eq('id', context.user.id).eq('active', true).maybeSingle(),
+    ])
+    if (membership.error || profile.error) throw new CommunicationsError(503, 'Unable to check club administrator access.')
+    if (!profile.data || membership.data?.role !== 'super_admin') throw new CommunicationsError(403, 'Only a club administrator can change the reply address.')
+    if (action === 'club_email_settings') {
+        const result = await context.admin.from('club_email_reply_settings').select('verified_email,pending_email,requested_at')
+            .eq('organisation_id', context.organisationId).maybeSingle()
+        if (result.error) throw new CommunicationsError(503, 'Unable to load club email settings.')
+        return jsonResponse({ verifiedEmail: result.data?.verified_email ?? null,
+            pendingEmail: result.data?.requested_at && Date.now() - Date.parse(result.data.requested_at) < 1800000
+                ? result.data.pending_email : null })
+    }
+    if (action === 'club_email_confirm_reply') {
+        const code = requiredString(body, 'code').trim().toLowerCase()
+        if (!/^[a-f0-9]{32}$/.test(code)) throw new CommunicationsError(400, 'Enter the full verification code from the mailbox.')
+        const result = await context.admin.rpc('confirm_club_email_reply_verification', {
+            p_org: context.organisationId, p_hash: await replyCodeHash(code), p_actor: context.user.id,
+        })
+        if (result.error) throw new CommunicationsError(503, 'Unable to verify the reply address.')
+        if (!result.data) throw new CommunicationsError(400, 'That code was incorrect or expired.')
+        return jsonResponse({ verifiedEmail: await clubReplyEmail(context) })
+    }
+    const address = requiredString(body, 'email').trim().toLowerCase()
+    if (address.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(address) ||
+        address.endsWith('@tournamenthq.co.uk') || address.endsWith('.tournamenthq.co.uk')) {
+        throw new CommunicationsError(400, 'Enter a working club mailbox separate from TournamentHQ platform email.')
+    }
+    if (channelDryRunEnabled('email')) throw new CommunicationsError(503, 'Verification email delivery is paused.')
+    const code = crypto.randomUUID().replaceAll('-', '')
+    const result = await context.admin.rpc('request_club_email_reply_verification', {
+        p_org: context.organisationId, p_email: address, p_hash: await replyCodeHash(code),
+    })
+    if (result.error) throw new CommunicationsError(503, 'Unable to start mailbox verification.')
+    if (!result.data) throw new CommunicationsError(429, 'Please wait five minutes between verification requests.')
+    try {
+        const sent = await sendWithProvider({ channel: 'email', recipientName: 'Club administrator', email: address,
+            phone: null, subject: 'Verify your club reply address', senderName: context.organisationName,
+            replyToEmail: null, providerTemplateRef: null, variables: {},
+            body: `In Club Email Settings for ${context.organisationName}, enter this code: ${code}. It expires in 30 minutes.` })
+        if (sent.provider !== 'resend') throw new Error('Verification mail unavailable')
+    } catch {
+        throw new CommunicationsError(502, 'Verification email could not be sent. Check the address and try again in five minutes.')
+    }
+    return jsonResponse({ pendingEmail: address })
+}
+
 async function handleSend(
     context: AccessContext,
     body: JsonRecord,
@@ -1899,6 +1969,8 @@ async function handleSend(
     }
 
     const settings = await loadSettings(context)
+    const replyAddress = context.organisationType === 'club' && !context.competitionId && (routingMode === 'auto' || explicitChannels.includes('email'))
+        ? await clubReplyEmail(context) : settings.reply_to_email
     const templates = await effectiveTemplates(context)
     const template = templateCode
         ? templates.find((item) => item.code === templateCode) ?? null
@@ -2244,7 +2316,7 @@ async function handleSend(
                             settings.sender_name?.trim() ||
                             context.organisationName,
                         replyToEmail:
-                        settings.reply_to_email,
+                        replyAddress,
                         providerTemplateRef:
                             providerTemplateRef(
                                 template,
@@ -2446,6 +2518,9 @@ Deno.serve(async (request: Request) => {
             return await handleWhatsAppAction(context, action, body)
         }
 
+        if (action === 'club_email_settings' || action === 'club_email_request_reply' || action === 'club_email_confirm_reply') {
+            return await handleClubEmailSettings(context, action, body)
+        }
         if (action === 'provider_status') {
             return await handleProviderStatus(context)
         }
