@@ -10,7 +10,14 @@ import {
     useState,
 } from 'react'
 import {
+    Archive,
+    CircleAlert,
+    FileText,
+    Inbox,
     Mail,
+    MailPlus,
+    Send,
+    Trash2,
     MessageCircle,
     MessagesSquare,
     RefreshCw,
@@ -29,7 +36,6 @@ import type {
     CommunicationProviderStatus,
     CommunicationRecipientDraft,
 } from '../../../types/communicationTypes'
-import { WhatsAppConnectionPanel } from './WhatsAppConnectionPanel'
 import { CommunicationComposerModal } from './CommunicationComposerModal'
 
 type RecipientMode =
@@ -187,52 +193,61 @@ function toDraft(
     }
 }
 
-const centreTabs = ['Overview', 'Email', 'WhatsApp', 'SMS', 'Templates', 'Settings'] as const
+const emailFolders = [
+    { name: 'Inbox', icon: Inbox, unavailable: 'Inbox receiving is not yet configured for this club.' },
+    { name: 'Sent', icon: Send },
+    { name: 'Outbox', icon: MailPlus },
+    { name: 'Drafts', icon: FileText, unavailable: 'Saving email drafts is not available yet.' },
+    { name: 'Failed', icon: CircleAlert },
+    { name: 'Archive', icon: Archive, unavailable: 'Archiving club email is not available yet.' },
+    { name: 'Trash', icon: Trash2, unavailable: 'Moving club email to Trash is not available yet.' },
+] as const
+type EmailFolder = (typeof emailFolders)[number]['name']
+const outboxStatuses = new Set(['queued', 'delivery_delayed'])
+const failedStatuses = new Set(['failed', 'bounced', 'complained', 'skipped'])
+
+function emailFolderFor(item: CommunicationHistoryItem): EmailFolder {
+    if (outboxStatuses.has(item.status)) return 'Outbox'
+    if (failedStatuses.has(item.status)) return 'Failed'
+    return 'Sent'
+}
+
+const centreTabs = ['Overview', 'Email', 'WhatsApp'] as const
 type CentreTab = typeof centreTabs[number]
 function savedCentreTab(organisationId: string | null): CentreTab {
     const saved = localStorage.getItem('thq-communications-tab:' + organisationId)
     return centreTabs.find(tab => tab === saved) ?? 'Overview'
 }
 
-export function CommunicationsManager({ notificationRevision = 0, sourceKey, templateTarget }: { notificationRevision?: number; sourceKey?: string; templateTarget?: string }) {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup }: { notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
     const { currentOrganisation, currentRole } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
-    const [whatsAppWorkspace, setWhatsAppWorkspace] = useState<'inbox' | 'setup'>('inbox')
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
-    const [localTemplateTarget, setLocalTemplateTarget] = useState<string>()
-    const [templateChannel, setTemplateChannel] = useState<'WhatsApp' | 'Email' | 'SMS'>('WhatsApp')
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
-    const [emailFailures, setEmailFailures] = useState(false)
+    const [emailFolder, setEmailFolder] = useState<EmailFolder>('Inbox')
+    const [emailSettingsOpen, setEmailSettingsOpen] = useState(false)
     const [emailComposeOpen, setEmailComposeOpen] = useState(false)
     const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
-    function openWhatsAppTemplates(id?: string) {
-        setLocalTemplateTarget(id)
-        setTemplateChannel('WhatsApp')
-        selectTab('Templates')
-    }
     function selectTab(next: CentreTab) {
         setTab(next)
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
     }
     useEffect(() => {
-        setTab(templateTarget ? 'Templates' : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
-        if (sourceKey) setWhatsAppWorkspace('inbox')
-        setTemplateChannel('WhatsApp')
-        setLocalTemplateTarget(undefined)
+        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         setEmailSearch('')
-        setEmailFailures(false)
+        setEmailFolder('Inbox')
         setEmailComposeOpen(false)
         setEmailDeliveryId(undefined)
-    }, [organisationId, sourceKey, templateTarget])
+    }, [organisationId, sourceKey])
     useEffect(() => {
         let active = true
         setPendingTemplates(null)
-        if (organisationId && (tab === 'Overview' || tab === 'Templates')) {
+        if (organisationId && tab === 'Overview') {
             void supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
                 .eq('organisation_id', organisationId).eq('scope', 'club')
                 .eq('kind', 'communications.club.whatsapp.received').is('read_at', null)
@@ -467,10 +482,18 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
         [registeredPlayers],
     )
 
-    const emailRows = history.filter(item => item.channel === 'email' &&
-        (!emailFailures || ['failed', 'bounced', 'complained'].includes(item.status)) &&
-        item.recipientName.toLowerCase().includes(emailSearch.trim().toLowerCase()))
+    const selectedFolder = emailFolders.find(folder => folder.name === emailFolder) ?? emailFolders[0]
+    const FolderIcon = selectedFolder.icon
+    const unavailableFolder = 'unavailable' in selectedFolder ? selectedFolder.unavailable : undefined
+    const search = emailSearch.trim().toLowerCase()
+    const emailRows = history.filter(item => item.channel === 'email' && emailFolderFor(item) === emailFolder &&
+        [item.recipientName, statusLabel(item)].some(value => value.toLowerCase().includes(search)))
     const emailDetail = emailRows.find(item => item.deliveryId === emailDeliveryId)
+    function openEmailFolder(folder: EmailFolder) {
+        setEmailFolder(folder)
+        setEmailSearch('')
+        setEmailDeliveryId(undefined)
+    }
 
     function openComposer(): void {
         if (recipientMode === 'player') {
@@ -557,7 +580,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 </div>
             )}
 
-            <nav aria-label="Communications Centre" className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#0b1911] p-2 sm:grid-cols-3 xl:grid-cols-6">
+            <nav aria-label="Communications Centre" className="grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-[#0b1911] p-2">
                 {centreTabs.map(name => <button key={name} type="button" aria-pressed={tab === name}
                     className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/5 aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]"
                     onClick={() => selectTab(name)}>{name}</button>)}
@@ -568,9 +591,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                         ['Recent email deliveries', history.filter(row => row.channel === 'email').length, 'Email'],
                         ['Unread WhatsApp messages', whatsAppUnread ?? 'Open conversations', 'WhatsApp'],
                         ['Recent email failures', history.filter(row => row.channel === 'email' && ['failed', 'bounced'].includes(row.status)).length, 'Email'],
-                        ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'Templates'],
+                        ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'WhatsApp'],
                     ] as const).map(([label, value, destination]) => <button key={label} type="button" onClick={() => {
-                        if (destination === 'Email') setEmailFailures(label === 'Recent email failures')
+                        if (destination === 'Email') openEmailFolder(label === 'Recent email failures' ? 'Failed' : 'Sent')
                         selectTab(destination)
                     }} className="rounded-2xl border border-white/10 bg-[#102017] p-4 text-left hover:border-lime-400">
                         <span className="block text-sm text-slate-300">{label}</span>
@@ -588,121 +611,75 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 </section>
             </section>}
             {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
-                <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3" aria-label="WhatsApp workspace">
-                    {(['inbox', 'setup'] as const).map(view => <button key={view} type="button" aria-pressed={whatsAppWorkspace === view}
-                        onClick={() => setWhatsAppWorkspace(view)}
-                        className="rounded-xl px-3 py-2 text-sm font-bold aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]">
-                        {view === 'inbox' ? 'WhatsApp inbox' : 'Setup & templates'}
-                    </button>)}
-                    <button type="button" className="rounded-xl px-3 py-2 text-sm font-bold text-lime-300" onClick={() => selectTab('Settings')}>Manage connection</button>
-                </div>
-                {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} /> :
-                    <div className="thq-comms-inbox-layout grid min-w-0 gap-4">
+                {onWhatsAppSetup && <button type="button" className="mb-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-lime-300" onClick={onWhatsAppSetup}>WhatsApp Setup</button>}
+                <div className="min-w-0">
                         <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey}
                             prepareReply={canPrepareWhatsApp ? (replyPhone, name) => {
                                 setReplyRecipient({ recipientName: name || replyPhone, phone: replyPhone, whatsappPhone: replyPhone })
                                 setComposerOpen(true)
                             } : undefined} />
-                        <aside className="thq-comms-inbox-aside grid min-w-0 gap-3 sm:grid-cols-2">
-                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
-                                <h3 className="font-bold text-white">Channel status</h3>
-                                <ul className="mt-2 divide-y divide-white/10">
-                                    {(['email', 'whatsapp', 'sms'] as const).map(channel => {
-                                        const provider = providers.find(item => item.channel === channel)
-                                        const label = channel === 'whatsapp' ? 'WhatsApp' : channel === 'email' ? 'Email' : 'SMS'
-                                        const state = channel === 'sms' ? 'Not configured' : !provider ? 'Unchecked'
-                                            : provider.dryRun ? 'Delivery paused' : provider.activationRequired ? 'Sending restricted'
-                                            : !provider.configured ? provider.connected ? 'Reconnect required' : 'Awaiting setup'
-                                            : channel === 'whatsapp' ? 'Configured · subject to Meta' : 'Ready'
-                                        return <li key={channel} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                                            <span className="font-semibold">{label}</span>
-                                            <span className="rounded-full bg-white/10 px-2 py-1 text-xs text-slate-200">{state}</span>
-                                        </li>
-                                    })}
-                                </ul>
-                            </section>
-                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
-                                <h3 className="font-bold text-white">Recent deliveries</h3>
-                                {history.length ? <ul className="mt-2 divide-y divide-white/10">
-                                    {history.slice(0, 4).map(row => <li key={row.deliveryId} className="break-words py-2 text-sm">
-                                        <strong>{row.recipientName}</strong>
-                                        <p className="text-xs text-slate-300">{row.channel} · {row.status.replace(/_/g, ' ')}</p>
-                                    </li>)}
-                                </ul> : <p className="mt-2 text-sm text-slate-300">No recent deliveries.</p>}
-                            </section>
-                        </aside>
-                    </div>}
-            </section>}
-            {tab === 'Templates' && organisationId && <section className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#0b1911] p-4">
-                <h3 className="text-lg font-bold text-white">Message Templates</h3>
-                <p className="text-sm text-slate-300">Manage reusable messages by channel.</p>
-                <div className="grid gap-2 sm:grid-cols-3">
-                    {(['WhatsApp', 'Email', 'SMS'] as const).map(channel => {
-                        const Icon = channelIcon(channel === 'WhatsApp' ? 'whatsapp' : channel === 'Email' ? 'email' : 'sms')
-                        return <button key={channel} type="button" aria-pressed={templateChannel === channel}
-                            className={`min-w-0 rounded-xl border p-3 text-left ${templateChannel === channel ? 'border-lime-400 bg-lime-400/5' : 'border-white/15'}`}
-                            onClick={() => setTemplateChannel(channel)}>
-                            <Icon className="mb-2 h-5 w-5 text-lime-300" />
-                            <strong className="block text-white">{channel} Templates</strong>
-                            <span className="mt-1 block text-sm text-slate-300">{channel === 'WhatsApp' ? 'Meta-managed approval' : 'Club-managed'}</span>
-                            <span className="mt-2 block text-sm text-amber-200">{channel === 'WhatsApp'
-                                ? pendingTemplates === null ? 'Review status unavailable' : `${pendingTemplates} awaiting approval`
-                                : channel === 'Email' ? 'Template management unavailable' : 'Channel not configured'}</span>
-                        </button>
-                    })}
                 </div>
-                {templateChannel === 'WhatsApp' && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    templateOrganisationName={currentOrganisation.name} templateTarget={localTemplateTarget ?? templateTarget} />}
             </section>}
-            {tab === 'Settings' && organisationId && currentRole === 'super_admin' && <ClubEmailSettings key={organisationId} organisationId={organisationId} />}
-            {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} />}
-            {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">
-                <h3 className="text-lg font-bold text-white">SMS</h3>
-                <p className="mt-2 text-slate-300">Not configured</p>
-            </section>}
-            {tab === 'Email' && <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1911]">
-                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-4">
-                    <h3 className="text-xl font-bold text-white">Club Email</h3>
+            {tab === 'Email' && emailSettingsOpen && organisationId && currentRole === 'super_admin' && <ClubEmailSettings key={organisationId} organisationId={organisationId} />}
+            {tab === 'Email' && <section className="min-w-0 rounded-2xl border border-white/10 bg-[#0b1911] p-3 sm:p-4">
+                <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+                    <h3 className="flex items-center gap-2 text-lg font-bold text-white"><Mail className="h-5 w-5 text-lime-300" />Club Email</h3>
+                    {currentRole === 'super_admin' && <button type="button" className="rounded-lg px-3 py-2 text-sm text-lime-300" aria-expanded={emailSettingsOpen} onClick={() => setEmailSettingsOpen(value => !value)}>Email Settings</button>}
                     <button type="button" onClick={() => setEmailComposeOpen(value => !value)}
                         className="inline-flex items-center gap-2 rounded-lg bg-[#8cf566] px-4 py-2 text-sm font-bold text-[#061008]">
-                        <Mail className="h-4 w-4" /> {emailComposeOpen ? 'Back to Sent' : 'Compose email'}
+                        <MailPlus className="h-4 w-4" /> {emailComposeOpen ? 'Back to mailbox' : 'Compose email'}
                     </button>
                 </header>
-                {!emailComposeOpen && <div className="grid min-w-0 lg:grid-cols-[9rem_minmax(0,1.1fr)_minmax(0,1fr)]">
-                    <nav aria-label="Email folders" className="flex flex-wrap gap-2 border-b border-white/10 p-3 lg:flex-col lg:border-b-0 lg:border-r">
-                        <span aria-current="page" className="rounded-lg bg-[#203d24] px-3 py-2 text-sm font-bold text-lime-200">Sent</span>
-                        <span className="px-3 py-2 text-xs text-slate-400">Inbox receiving is unavailable.</span>
+                {!emailComposeOpen && <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-[10rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)]">
+                    <nav aria-label="Email folders" className="flex flex-wrap content-start gap-1 md:flex-col">
+                        {emailFolders.map(({ name, icon: Icon }) => <button key={name} type="button"
+                            aria-pressed={name === emailFolder} onClick={() => openEmailFolder(name)}
+                            className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/5 aria-pressed:bg-[#203d24] aria-pressed:font-semibold aria-pressed:text-lime-200">
+                            <Icon className="h-4 w-4 shrink-0" /> {name}
+                        </button>)}
                     </nav>
-                    <div className="min-w-0 border-b border-white/10 lg:border-b-0 lg:border-r">
-                        <div className="space-y-2 border-b border-white/10 p-3">
-                            <input value={emailSearch} onChange={event => setEmailSearch(event.target.value)} aria-label="Search sent email"
-                                placeholder="Search sent email" className="w-full rounded-lg border border-white/15 bg-[#142019] p-2 text-sm" />
-                            <label className="flex gap-2 text-xs text-slate-300"><input type="checkbox" checked={emailFailures}
-                                onChange={event => setEmailFailures(event.target.checked)} /> Failed deliveries only</label>
+                    <div className="min-w-0 space-y-3">
+                        <input type="search" value={emailSearch} onChange={event => setEmailSearch(event.target.value)}
+                            aria-label="Search emails" placeholder="Search emails…" disabled={Boolean(unavailableFolder)}
+                            className="w-full rounded-lg border border-white/15 bg-[#142019] p-3 text-sm disabled:opacity-55" />
+                        <div className="flex items-center justify-between gap-2">
+                            <h4 className="font-bold text-white">{emailFolder}</h4>
+                            {!unavailableFolder && <button type="button" aria-label="Refresh email deliveries" disabled={refreshing}
+                                onClick={() => void load(true)} className="rounded-lg p-2 hover:bg-white/5 disabled:opacity-50">
+                                <RefreshCw className="h-4 w-4" />
+                            </button>}
                         </div>
-                        {loading ? <p role="status" className="p-4 text-sm text-slate-300">Loading sent email…</p> : emailRows.length ? <ul className="max-h-[26rem] divide-y divide-white/10 overflow-y-auto">
-                            {emailRows.map(item => <li key={item.deliveryId}>
-                                <button type="button" aria-pressed={emailDetail?.deliveryId === item.deliveryId}
-                                    onClick={() => setEmailDeliveryId(item.deliveryId)}
-                                    className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[#203d24]">
-                                    <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-                                        <strong className="break-all text-sm text-white">{item.recipientName}</strong>
-                                        <time dateTime={statusTime(item)} className="text-xs text-slate-300">{shortDateTime(statusTime(item))}</time>
-                                    </span>
-                                    <span className="mt-1 block text-xs text-slate-300">{statusLabel(item)}</span>
-                                </button>
-                            </li>)}
-                        </ul> : <p className="p-4 text-sm text-slate-300">No sent emails match this view.</p>}
+                        {unavailableFolder ? <div className="space-y-2 rounded-xl border border-white/15 p-6 text-center">
+                            <FolderIcon className="mx-auto h-7 w-7 text-slate-300" />
+                            <p className="font-semibold text-white">{emailFolder === 'Inbox' ? 'Incoming email' : emailFolder}</p>
+                            <p className="text-sm text-slate-300">{unavailableFolder}</p>
+                        </div> : <div className="grid min-w-0 divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+                            <div className="min-w-0">
+                                {loading ? <p role="status" className="p-4 text-sm text-slate-300">Loading emails…</p> : emailRows.length
+                                    ? <ul className="max-h-[26rem] divide-y divide-white/10 overflow-y-auto">
+                                        {emailRows.map(item => <li key={item.deliveryId}>
+                                            <button type="button" aria-pressed={emailDetail?.deliveryId === item.deliveryId}
+                                                onClick={() => setEmailDeliveryId(item.deliveryId)}
+                                                className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[#203d24]">
+                                                <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                                                    <strong className="break-all text-sm text-white">{item.recipientName}</strong>
+                                                    <time dateTime={statusTime(item)} className="text-xs text-slate-300">{shortDateTime(statusTime(item))}</time>
+                                                </span>
+                                                <span className="mt-1 block text-xs capitalize text-slate-300">{statusLabel(item)}</span>
+                                            </button>
+                                        </li>)}
+                                    </ul> : <p className="p-4 text-sm text-slate-300">No emails match this view.</p>}
+                            </div>
+                            <section aria-label="Email delivery details" className="min-w-0 p-4">
+                                {emailDetail ? <>
+                                    <p className="text-xs text-slate-300">Recipient</p>
+                                    <h5 className="break-all text-lg font-bold text-white">{emailDetail.recipientName}</h5>
+                                    <p className="mt-1 text-xs text-slate-300">{shortDateTime(statusTime(emailDetail))}</p>
+                                    <p className="mt-4"><span className={`rounded-full border px-2 py-1 text-xs capitalize ${statusClasses(emailDetail)}`}>{statusLabel(emailDetail)}</span></p>
+                                </> : <p className="text-sm text-slate-300">Select an email to see its delivery details.</p>}
+                            </section>
+                        </div>}
                     </div>
-                    <section aria-label="Email delivery details" className="min-w-0 p-4">
-                        {emailDetail ? <>
-                            <h4 className="break-all text-lg font-bold text-white">{emailDetail.recipientName}</h4>
-                            <p className="mt-1 text-xs text-slate-300">{shortDateTime(statusTime(emailDetail))}</p>
-                            <p className="mt-4"><span className={`rounded-full border px-2 py-1 text-xs ${statusClasses(emailDetail)}`}>{statusLabel(emailDetail)}</span></p>
-                        </> : <p className="text-sm text-slate-300">Select a sent email to see its delivery status.</p>}
-                    </section>
                 </div>}
             </section>}
             {tab === 'Email' && emailComposeOpen && (
@@ -937,12 +914,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 defaultTemplateCode="general_operational_message"
                 sourceType="manual_message"
                 title={replyRecipient ? "Review message" : "New email"}
-                fixedChannel={replyRecipient ? undefined : "email"}
+                fixedChannel={replyRecipient ? "whatsapp" : "email"}
                 onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}
                 onSent={() => {
                     setComposerOpen(false)
                     setReplyRecipient(null)
-                                setEmailComposeOpen(false)
+
+                    if (!replyRecipient) openEmailFolder('Sent')
+                    setEmailComposeOpen(false)
                     void load(true)
                 }}
             />

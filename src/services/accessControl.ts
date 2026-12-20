@@ -111,6 +111,7 @@ export type AdminModule =
     | 'Media'
     | 'Enquiries'
     | 'User Access'
+    | 'WhatsApp Setup'
     | 'Opponents'
     | 'Squad'
     | 'Trial Centre'

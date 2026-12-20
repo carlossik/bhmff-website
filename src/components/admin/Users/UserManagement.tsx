@@ -50,6 +50,7 @@ type BrandedModalProps = {
     children: ReactNode;
     onClose: () => void;
     disabled?: boolean;
+    compact?: boolean;
 };
 
 const competitionRoleOptions: readonly RoleOption[] = [
@@ -146,6 +147,7 @@ function BrandedModal({
                           children,
                           onClose,
                           disabled = false,
+                          compact = false,
                       }: BrandedModalProps) {
     const onCloseRef = useRef(onClose);
 
@@ -202,18 +204,18 @@ function BrandedModal({
             }}
         >
             <section
-                className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-lime-800/50 bg-[#0b150a] shadow-2xl shadow-black/50"
+                className={`max-h-[calc(100dvh-2rem)] w-full overflow-y-auto overscroll-contain rounded-2xl border border-lime-800/50 bg-[#0b150a] shadow-2xl shadow-black/50 ${compact ? 'max-w-xl' : 'max-w-3xl'}`}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="user-access-modal-title"
             >
                 <header className="sticky top-0 z-10 flex items-start justify-between gap-6 border-b border-lime-900/50 bg-[#0b150a]/95 px-6 py-5 backdrop-blur sm:px-8">
                     <div>
-                        <img
+                        {!compact && <img
                             src="/assets/tournamenthq-logo.png"
                             alt="TournamentHQ"
                             className="mb-4 h-auto max-h-10 w-[175px] object-contain"
-                        />
+                        />}
 
                         <p className="text-xs font-black uppercase tracking-[0.2em] text-lime-400">
                             {eyebrow}
@@ -221,7 +223,7 @@ function BrandedModal({
 
                         <h2
                             id="user-access-modal-title"
-                            className="mt-2 text-3xl font-black leading-tight text-white sm:text-4xl"
+                            className={`mt-2 font-bold leading-tight text-white ${compact ? 'text-xl' : 'text-3xl sm:text-4xl'}`}
                         >
                             {title}
                         </h2>
@@ -238,7 +240,7 @@ function BrandedModal({
                     </button>
                 </header>
 
-                <div className="px-6 py-6 sm:px-8 sm:py-8">
+                <div className={compact ? 'p-4 sm:p-6' : 'px-6 py-6 sm:px-8 sm:py-8'}>
                     {children}
                 </div>
             </section>
@@ -359,6 +361,8 @@ export function UserManagement({
 
     const [saving, setSaving] =
         useState(false);
+    const sendingInvitation = useRef(false);
+    const [invitationError, setInvitationError] = useState('');
 
     const [deleting, setDeleting] =
         useState(false);
@@ -521,6 +525,7 @@ export function UserManagement({
                     organisationType,
                 ),
             });
+            setInvitationError('');
             setShowInviteModal(true);
         }, [organisationType]);
 
@@ -580,7 +585,8 @@ export function UserManagement({
     }
 
     async function inviteUser() {
-        if (currentProfile.currentMembership.role !== 'super_admin') return;
+        if (sendingInvitation.current || currentProfile.currentMembership.role !== 'super_admin') return;
+        setInvitationError('');
         if (inviteValues.role === 'delegated_admin' && organisationType !== 'competition_organiser') {
             setToastType("error");
             setToastMessage("Delegated access requires a competition organiser.");
@@ -631,6 +637,7 @@ export function UserManagement({
             return;
         }
 
+        sendingInvitation.current = true;
         setSaving(true);
 
         try {
@@ -671,13 +678,10 @@ export function UserManagement({
             );
         } catch (error) {
             setToastType("error");
-            setToastMessage(
-                error instanceof Error
-                    ? error.message
-                    : "Failed to invite the user.",
-            );
+            setInvitationError(error instanceof Error ? error.message : "Failed to invite the user.");
             await loadUsers();
         } finally {
+            sendingInvitation.current = false;
             setSaving(false);
         }
     }
@@ -1126,11 +1130,13 @@ export function UserManagement({
 
             {showInviteModal && (
                 <BrandedModal
-                    title={`${inviteButtonLabel} to ${organisationName}`}
+                    compact
+                    title={inviteButtonLabel}
                     eyebrow="TournamentHQ User Access"
                     disabled={saving}
                     onClose={closeInviteModal}
                 >
+                    {invitationError && <p role="alert" className="mb-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-200">{invitationError}</p>}
                     <p className="text-sm leading-6 text-slate-400">
                         The user will receive {accessContextLabel}-specific access to{" "}
                         <strong className="text-white">

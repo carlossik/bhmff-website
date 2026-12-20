@@ -345,3 +345,28 @@ export function WhatsAppConnectionPanel({
         {error && <p role="alert" className="mt-3 text-sm text-red-200">{error}</p>}
     </section>
 }
+
+export function ClubWhatsAppSetup({ organisationId, organisationName, notificationRevision, templateTarget }: {
+    organisationId: string; organisationName: string; notificationRevision: number; templateTarget?: string
+}) {
+    const [view, setView] = useState<'setup' | 'templates'>(templateTarget ? 'templates' : 'setup')
+    const [selected, setSelected] = useState<string>()
+    const button = 'rounded-xl border border-white/20 px-4 py-2 text-sm font-bold text-white aria-pressed:bg-lime-900/50'
+    useEffect(() => {
+        if (templateTarget) {
+            setSelected(templateTarget)
+            setView('templates')
+        }
+    }, [templateTarget])
+    return <div className="space-y-4">
+        <h2 className="text-xl font-bold text-white">WhatsApp Setup</h2>
+        <nav aria-label="WhatsApp setup sections" className="flex flex-wrap gap-2">
+            <button type="button" className={button} aria-pressed={view === 'setup'} onClick={() => setView('setup')}>Account and readiness</button>
+            <button type="button" className={button} aria-pressed={view === 'templates'} onClick={() => setView('templates')}>WhatsApp Templates</button>
+        </nav>
+        {view === 'templates' ? <WhatsAppConnectionPanel organisationId={organisationId}
+            templateOrganisationName={organisationName} templateTarget={selected ?? templateTarget} /> :
+            <WhatsAppConnectionPanel organisationId={organisationId} notificationRevision={notificationRevision}
+                onViewTemplates={id => { setSelected(id); setView('templates') }} />}
+    </div>
+}
