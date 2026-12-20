@@ -11,13 +11,14 @@ type Props = {
     service: TemplateManagementService
     catalog: readonly TemplateBlueprint[]
     accountLabel: string
+    initialScreen?: Screen
     onApprovedChange?: (approved: number) => void
 }
 const label = (value: string) => value.toLowerCase().replace(/_/g, ' ')
 const within = (value: string, search: string) => value.toLowerCase().includes(search.toLowerCase().trim())
 
-export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onApprovedChange }: Props) {
-    const [screen, setScreen] = useState<Screen>('library')
+export function WhatsAppTemplateManagement({ service, catalog, accountLabel, initialScreen = 'library', onApprovedChange }: Props) {
+    const [screen, setScreen] = useState<Screen>(initialScreen)
     const [records, setRecords] = useState<TemplateRecord[]>([])
     const [draft, setDraft] = useState<TemplateDraft>(emptyTemplateDraft)
     const [current, setCurrent] = useState<TemplateRecord | null>(null)
@@ -278,7 +279,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
                             {(item.needsSync || (item.syncedAt && Date.now() - Date.parse(item.syncedAt) > 86400000)) &&
                                 <small>Needs synchronisation</small>}
                         </td>
-                        <td>{item.syncedAt ? new Date(item.syncedAt).toLocaleString() : 'Awaiting review'}</td>
+                        <td>{item.syncedAt ? new Date(item.syncedAt).toLocaleString('en-GB') : 'Awaiting review'}</td>
                         <td>
                             {(item.localState === 'draft' || (templateState(item) === 'REJECTED' && !item.needsSync)) &&
                                 <button type="button" disabled={busy} onClick={() => edit(item)}>{item.localState === 'draft' ? 'Edit draft' : 'Revise rejected template'}</button>}
@@ -307,7 +308,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, onA
                     : label(selected.reason)}</p>}
                 {selected.quality && <p>Meta quality: {label(selected.quality)}</p>}
                 {events.length ? <ol>{events.map((event, index) => <li key={index}>
-                    {new Date(event.at).toLocaleString()} · {label(event.source)} · {label(event.state)}
+                    {new Date(event.at).toLocaleString('en-GB')} · {label(event.source)} · {label(event.state)}
                     {event.reason && <> · {label(event.reason)}</>}
                 </li>)}</ol> : <p>No review events recorded.</p>}
                 <button type="button" onClick={() => setSelected(null)}>Close history</button>

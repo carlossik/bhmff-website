@@ -29,6 +29,7 @@ export function WhatsAppConnectionPanel({
     const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
     const [approvedTemplates, setApprovedTemplates] = useState(0)
+    const [testCompleted, setTestCompleted] = useState(false)
     const [billingAcknowledged, setBillingAcknowledged] = useState(false)
     const templates = useMemo(() => whatsAppConnectionService.workspaceTemplates(organisationId, competitionId), [organisationId, competitionId])
     const controlledTest = useMemo(() => whatsAppConnectionService.controlledTest(organisationId, competitionId), [organisationId, competitionId])
@@ -56,6 +57,9 @@ export function WhatsAppConnectionPanel({
                 void whatsAppConnectionService.customerReadiness(organisationId, competitionId)
                     .then(value => { if (active) setReadiness(value) })
                     .catch(() => { if (active) setError('Meta account check unavailable. Saved progress is retained.') })
+                void controlledTest.getStatus().then(test => {
+                    if (active && test.configured) setTestCompleted(Boolean(test.activated || (test.reply && ['delivered', 'read'].includes(test.delivery ?? ''))))
+                }).catch(() => {})
                 void templates.list().then(items => {
                     if (active) setApprovedTemplates(items.filter(item => item.providerState === 'APPROVED' &&
                         item.providerCategory === 'UTILITY' && !item.needsSync).length)
@@ -67,7 +71,7 @@ export function WhatsAppConnectionPanel({
             }
         }).catch((caught) => { if (active) setError(caught instanceof Error ? caught.message : 'Unable to load WhatsApp settings.') })
         return () => { active = false; cancelRef.current?.(); cancelRef.current = null; cancelConnectionRef.current = null }
-    }, [organisationId, competitionId, mode, revision, templatesOnly, templates])
+    }, [organisationId, competitionId, mode, revision, templatesOnly, templates, controlledTest])
 
     function connect() {
         if (busy || cancelRef.current || !prepared || !ownsNumber) return
@@ -170,7 +174,7 @@ export function WhatsAppConnectionPanel({
         { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified || readiness?.onboarding?.lastSuccessfulCheck) },
         { title: 'Configure billing', detail: billingDetail, done: billingComplete },
         { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
-        { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
+        { title: 'Test your connection', detail: 'Verify delivery and an incoming reply with an authorised test recipient.', done: testCompleted },
         { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: Boolean(readiness?.onboarding?.activatedAt) },
     ]
     const nextStep = steps.findIndex(step => !step.done)
@@ -280,7 +284,7 @@ export function WhatsAppConnectionPanel({
                 connected={Boolean(status?.connected)} ready={eligible} service={templates} {...controlledTest} /> :
             eligible ? <WhatsAppTemplateManagement service={templates} catalog={tournamentWhatsAppPack}
                 accountLabel={templateOrganisationName ?? (status?.sender?.verifiedName || 'Connected WhatsApp account')}
-                onApprovedChange={setApprovedTemplates} /> :
+                initialScreen={templatesOnly ? 'reviews' : 'library'} onApprovedChange={setApprovedTemplates} /> :
             <p className="text-sm text-[#a0b39b]">{!status && !error ? 'Checking the organisation’s WhatsApp connection…' :
                 'Connect the customer’s WhatsApp account from the workspace to manage templates.'}</p>}
         {!templatesOnly && status?.canRefreshToken && status.sender?.onboardingMode === 'platform' && <div className="mt-4 rounded-xl border border-emerald-500/30 p-4">

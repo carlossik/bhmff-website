@@ -1,3 +1,4 @@
+import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
 import {
@@ -202,6 +203,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
 
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
+    const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
     const [emailFailures, setEmailFailures] = useState(false)
     function selectTab(next: CentreTab) {
@@ -217,12 +219,16 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
         let active = true
         setPendingTemplates(null)
         if (organisationId && tab === 'Overview') {
+            void supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
+                .eq('organisation_id', organisationId).eq('scope', 'club')
+                .eq('kind', 'communications.club.whatsapp.received').is('read_at', null)
+                .then(({ count, error }) => { if (active && !error) setWhatsAppUnread(count) })
             void whatsAppConnectionService.workspaceTemplates(organisationId).list().then(records => {
                 if (active) setPendingTemplates(records.filter(record => record.providerState === 'PENDING').length)
             }).catch(() => {})
         }
         return () => { active = false }
-    }, [organisationId, tab])
+    }, [organisationId, tab, notificationRevision])
     const [providers, setProviders] =
         useState<CommunicationProviderStatus[]>([])
     const [history, setHistory] =
@@ -545,7 +551,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     {([
                         ['Recent email deliveries', history.filter(row => row.channel === 'email').length, 'Email'],
-                        ['WhatsApp inbox', 'Open conversations', 'WhatsApp'],
+                        ['Unread WhatsApp messages', whatsAppUnread ?? 'Open conversations', 'WhatsApp'],
                         ['Recent email failures', history.filter(row => row.channel === 'email' && ['failed', 'bounced'].includes(row.status)).length, 'Email'],
                         ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'Templates'],
                     ] as const).map(([label, value, destination]) => <button key={label} type="button" onClick={() => {
