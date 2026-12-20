@@ -848,6 +848,8 @@ async function handleProviderStatus(
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
+        connected: Boolean(connection),
+        activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
     return jsonResponse({
         providers: statuses.map((item) => ({

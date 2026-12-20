@@ -105,6 +105,19 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
             row.provider_category !== snapshot.category || row.quality !== snapshot.quality) {
             await history(row, snapshot.status, reason)
         }
+        if (confirmed && ['APPROVED', 'REJECTED'].includes(snapshot.status)) {
+            const { data: owners, error: ownerError } = await admin.from('organisation_memberships').select('user_id')
+                .eq('organisation_id', organisationId).eq('active', true).eq('role', 'super_admin')
+            if (ownerError) throw new WorkspaceTemplateError(503, 'Template status saved. Notification check could not finish.')
+            if (owners?.length) {
+                const { error: noticeError } = await admin.from('admin_notifications').upsert(owners.map(owner => ({
+                    recipient_id: owner.user_id, organisation_id: organisationId, scope: 'club',
+                    kind: snapshot.status === 'APPROVED' ? 'communications.club.template.approved' : 'communications.club.template.rejected',
+                    target_id: row.id, source_key: row.id + ':' + row.revision + ':' + snapshot.status,
+                })), { onConflict: 'recipient_id,scope,kind,source_key', ignoreDuplicates: true })
+                if (noticeError) throw new WorkspaceTemplateError(503, 'Template status saved. Notification delivery could not finish.')
+            }
+        }
         return result.data as Row
     }
 
