@@ -48,6 +48,7 @@ type CommunicationAction =
     | 'whatsapp_disconnect'
     | 'whatsapp_templates'
     | 'whatsapp_customer_readiness'
+    | 'whatsapp_club_inbox'
     | 'whatsapp_confirm_customer_billing'
     | WorkspaceTemplateAction
     | 'whatsapp_controlled_test_status'
@@ -279,7 +280,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing'].includes(value)
+        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing', 'whatsapp_club_inbox'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -873,9 +874,42 @@ async function requireWhatsAppWorkspaceOwner(context: AccessContext) {
     }
 }
 
+async function handleClubWhatsAppInbox(context: AccessContext, connection: WhatsAppConnection | null) {
+    if (context.organisationType !== 'club' || context.competitionId || !context.canSendGeneral) {
+        throw new CommunicationsError(403, 'Club inbox access denied.')
+    }
+    const [membership, profile] = await Promise.all([
+        context.admin.from('organisation_memberships').select('role').eq('organisation_id', context.organisationId)
+            .eq('user_id', context.user.id).eq('active', true).maybeSingle(),
+        context.admin.from('profiles').select('id').eq('id', context.user.id).eq('active', true).maybeSingle(),
+    ])
+    if (membership.error || profile.error) throw new CommunicationsError(503, 'Unable to verify inbox access.')
+    if (!profile.data || !['super_admin', 'competition_manager'].includes(membership.data?.role ?? '')) {
+        throw new CommunicationsError(403, 'Club inbox access denied.')
+    }
+    if (!connection || connection.organisation_id !== context.organisationId) {
+        return jsonResponse({ connected: false, inbound: [], outbound: [] })
+    }
+    const [inbound, outbound] = await Promise.all([
+        context.admin.from('organisation_whatsapp_replies').select('provider_message_id,sender_phone,body,created_at')
+            .eq('organisation_id', context.organisationId).eq('phone_number_id', connection.phone_number_id)
+            .order('created_at', { ascending: false }).limit(100),
+        context.admin.from('communication_deliveries')
+            .select('id,status,queued_at,communication_recipients!inner(organisation_id,recipient_name,phone_e164,whatsapp_e164),communication_messages!inner(organisation_id,body_template)')
+            .eq('organisation_id', context.organisationId).eq('channel', 'whatsapp').eq('provider', 'meta')
+            .eq('whatsapp_phone_number_id', connection.phone_number_id)
+            .eq('communication_recipients.organisation_id', context.organisationId)
+            .eq('communication_messages.organisation_id', context.organisationId)
+            .order('queued_at', { ascending: false }).limit(100),
+    ])
+    if (inbound.error || outbound.error) throw new CommunicationsError(503, 'Unable to load club WhatsApp conversations.')
+    return jsonResponse({ connected: true, inbound: inbound.data ?? [], outbound: outbound.data ?? [] })
+}
+
 async function handleWhatsAppAction(context: AccessContext, action: CommunicationAction, body: JsonRecord): Promise<Response> {
     // The sender belongs to the organisation; onboarding does not require a competition.
     const connection = await loadWhatsAppConnection(context.admin, context.organisationId)
+    if (action === 'whatsapp_club_inbox') return handleClubWhatsAppInbox(context, connection)
     if (workspaceTemplateActions.includes(action as WorkspaceTemplateAction)) {
         try {
             return jsonResponse(await manageWorkspaceTemplates(context.admin, context.organisationId, context.user.id,
