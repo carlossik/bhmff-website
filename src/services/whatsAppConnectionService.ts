@@ -20,6 +20,14 @@ export type WhatsAppTemplate = {
 export type WhatsAppCustomerReadiness = {
     assignment: 'found' | 'missing' | 'unverified'
     tasks: string[]
+    diagnostics?: { operation: string; method: string; fields: string; message: string; failure: {
+        kind: string; http_status?: number; code?: number; subcode?: number; trace_id?: string
+    }}[]
+    accountHealthErrors?: { entity: string; code: number }[]
+    senderHealthErrors?: { entity: string; code: number }[]
+    coexistence?: { isOnBusinessApp: boolean | null; platformType: string }
+    credential?: { source: string; valid: boolean | null; appMatches: boolean | null; grantedScopes: string[];
+        granularManagement: string; granularMessaging: string }
     accountHealth: string
     senderHealth: string
     senderStatus: string

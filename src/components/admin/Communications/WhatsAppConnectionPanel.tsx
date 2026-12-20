@@ -190,6 +190,22 @@ export function WhatsAppConnectionPanel({
                     <p>{status?.sender?.displayPhoneNumber}</p>
                     <p>Effective tasks · {readiness?.tasks.join(', ') || 'Not returned'}</p>
                     <p>Account health · {readiness?.accountHealth ?? 'Unchecked'} · Sender health · {readiness?.senderHealth ?? 'Unchecked'}</p>
+                    {readiness && <details className="mt-2 space-y-2 text-xs">
+                        <summary className="cursor-pointer text-lime-200">Meta diagnostic details</summary>
+                        <p>Business App: {readiness.coexistence?.isOnBusinessApp == null ? 'Unverified' : readiness.coexistence.isOnBusinessApp ? 'Confirmed' : 'No'} · Platform: {readiness.coexistence?.platformType ?? 'Unverified'}</p>
+                        {readiness.credential && <>
+                            <p>Customer credential: {readiness.credential.valid == null ? 'Unverified' : readiness.credential.valid ? 'Valid' : 'Invalid'} · Meta app match: {readiness.credential.appMatches == null ? 'Unverified' : readiness.credential.appMatches ? 'Yes' : 'No'}</p>
+                            <p>Scopes: {readiness.credential.grantedScopes.join(', ') || 'Unverified'} · WABA grant: {readiness.credential.granularManagement} / {readiness.credential.granularMessaging}</p>
+                        </>}
+                        {[...(readiness.accountHealthErrors ?? []).map(item => ({ ...item, scope: 'Account' })),
+                            ...(readiness.senderHealthErrors ?? []).map(item => ({ ...item, scope: 'Sender' }))].map(({ scope, entity, code }, index) =>
+                            <p key={index}>{scope} health · {entity} · Meta restriction {code}</p>)}
+                        {readiness.diagnostics?.map(({ operation, method, fields, message, failure }, index) =>
+                            <p key={index}>{method} {operation.replaceAll('_', ' ')} ({fields}) · {message}
+                                {failure.http_status && ` · HTTP ${failure.http_status}`}
+                                {failure.subcode && ` · Subcode ${failure.subcode}`}
+                                {failure.trace_id && ` · Trace ${failure.trace_id}`}</p>)}
+                    </details>}
                     <p>For Meta code 10, check Messages access on the linked Messaging account.</p>
                   </div>
                 </details>
