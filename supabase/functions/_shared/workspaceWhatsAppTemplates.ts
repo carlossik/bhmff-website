@@ -37,16 +37,16 @@ const present = (row: Row): TemplateRecord => ({
     quality: row.quality, needsSync: row.needs_sync, syncedAt: row.synced_at,
 })
 
-export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organisationId: string, userId: string, connection: WhatsAppConnection | null) {
+export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organisationId: string, userId: string | null, connection: WhatsAppConnection | null) {
     const [profile, membership, organisation] = await Promise.all([
-        admin.from('profiles').select('id').eq('id', userId).eq('active', true).maybeSingle(),
-        admin.from('organisation_memberships').select('role').eq('organisation_id', organisationId)
-            .eq('user_id', userId).eq('active', true).maybeSingle(),
+        userId ? admin.from('profiles').select('id').eq('id', userId).eq('active', true).maybeSingle() : { data: null, error: null },
+        userId ? admin.from('organisation_memberships').select('role').eq('organisation_id', organisationId)
+            .eq('user_id', userId).eq('active', true).maybeSingle() : { data: null, error: null },
         admin.from('organisations').select('status,enabled_modules').eq('id', organisationId).maybeSingle(),
     ])
     if (profile.error || membership.error || organisation.error) throw new WorkspaceTemplateError(503, 'Unable to verify workspace permissions.')
     const modules = organisation.data?.enabled_modules
-    if (!profile.data || membership.data?.role !== 'super_admin' || organisation.data?.status !== 'active' ||
+    if ((userId && (!profile.data || membership.data?.role !== 'super_admin')) || organisation.data?.status !== 'active' ||
         (Array.isArray(modules) && modules.length > 0 && !modules.includes('Communications') && !modules.includes('Competition Communications'))) {
         throw new WorkspaceTemplateError(403, 'A workspace administrator with Communications access is required.')
     }
@@ -66,8 +66,11 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
     return connection
 }
 
-export async function manageWorkspaceTemplates(admin: SupabaseClient, organisationId: string, userId: string,
+export async function manageWorkspaceTemplates(admin: SupabaseClient, organisationId: string, userId: string | null,
     connection: WhatsAppConnection | null, action: WorkspaceTemplateAction, input: Record<string, unknown>) {
+    if (userId === null && (action !== 'whatsapp_workspace_template_sync' || typeof input.id !== 'string')) {
+        throw new WorkspaceTemplateError(403, 'Background access is limited to reconciling an existing template.')
+    }
     const connected = await verifyWorkspaceTemplateAccess(admin, organisationId, userId, connection)
     const account = connected.waba_id
     const table = () => admin.from('whatsapp_workspace_templates')
