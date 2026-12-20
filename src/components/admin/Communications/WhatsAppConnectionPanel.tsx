@@ -124,12 +124,21 @@ export function WhatsAppConnectionPanel({
     }
     const button = 'rounded-xl border border-white/20 px-4 py-2 text-sm font-bold text-white disabled:opacity-50'
     const eligible = Boolean(status?.ready && status.canManage && status.sender)
-    const messagingReady = readiness?.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
-        readiness.accountHealth === 'AVAILABLE' && readiness.senderHealth === 'AVAILABLE'
+    const credential = readiness?.credential
+    const permissionsVerified = readiness?.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
+        credential?.valid === true && credential.appMatches === true &&
+        credential.grantedScopes.includes('whatsapp_business_management') &&
+        credential.grantedScopes.includes('whatsapp_business_messaging') &&
+        credential.granularManagement !== 'not_matched' && credential.granularMessaging !== 'not_matched'
+    const messagingReady = permissionsVerified &&
+        readiness?.accountHealth === 'AVAILABLE' && readiness.senderHealth === 'AVAILABLE'
+    const billingDetail = readiness?.funding === 'linked' ? 'Funding linked. Confirm the payment method belongs to your club.'
+        : readiness?.funding === 'not_returned' ? 'Meta did not return a payment method. Check the club’s WhatsApp account in Billing & payments.'
+        : 'Billing is unverified. Check the club’s WhatsApp account in Billing & payments.'
     const steps = [
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
-        { title: 'Verify messaging permissions', detail: 'Check effective access and the health of your connected sender.', done: Boolean(messagingReady) },
-        { title: 'Configure billing', detail: 'Confirm your organisation’s own payment method in Meta.', done: false },
+        { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified) },
+        { title: 'Configure billing', detail: billingDetail, done: readiness?.funding === 'linked' },
         { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
         { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
         { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: false },
@@ -158,6 +167,11 @@ export function WhatsAppConnectionPanel({
                     <span className={`col-start-2 justify-self-start rounded px-2 py-1 text-xs sm:col-start-auto ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
                         {step.done ? 'Complete' : index === nextStep ? 'Next step' : 'Pending'}</span>
                 </li>)}</ol>
+                {status?.connected && <div className="mt-4 space-y-2 text-sm text-slate-300">
+                    <p>In Meta Business Settings, select your club’s portfolio. Open <strong>Billing &amp; payments</strong> for its WhatsApp account and check its payment method. If Meta requests business verification, open <strong>Security Centre</strong> for that portfolio.</p>
+                    <a href="https://business.facebook.com/settings/" target="_blank" rel="noreferrer" className="text-lime-300 underline">Open Meta Business Settings</a>
+                    {readiness && !messagingReady && <p>API messaging remains unavailable. Resolve Meta’s reported restrictions, then run the account check again. You can prepare Utility templates in the meantime.</p>}
+                </div>}
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className="text-sm text-slate-300">Account type
                 <select value={mode} disabled={busy} onChange={(event) => setMode(event.target.value as typeof mode)} className="mt-2 block w-full max-w-full rounded-lg bg-[#142019] p-2 text-white sm:ml-3 sm:mt-0 sm:inline-block sm:w-auto">
@@ -180,8 +194,9 @@ export function WhatsAppConnectionPanel({
                   <h4 className="font-bold">Your connection</h4>
                   <dl className="mt-3 space-y-3 text-sm">
                     <div><dt>Business account</dt><dd className="text-lime-200">{status?.connected ? status.sender?.verifiedName || 'Connected' : 'Connect an account'}</dd></div>
-                    <div><dt>Messaging access</dt><dd className="text-lime-200">{messagingReady ? 'Verified by account checks' : readiness ? 'Review effective Messages access' : 'Run account check'}</dd></div>
-                    <div><dt>Billing</dt><dd className="text-amber-200">{readiness?.funding === 'linked' ? 'Funding linked · confirm club ownership' : 'Confirm payment method in Meta'}</dd></div>
+                    <div><dt>Messaging access</dt><dd className="text-lime-200">{permissionsVerified ? 'Verified' : readiness ? 'Unverified · review account diagnostics' : 'Run account check'}</dd></div>
+                    <div><dt>Billing</dt><dd className="text-amber-200">{billingDetail}</dd></div>
+                    <div><dt>API messaging health</dt><dd>{!readiness ? 'Unchecked' : messagingReady ? 'Available' : 'Restricted or unverified'}</dd></div>
                   </dl>
                 </section>
                 <details className="rounded-xl border border-[#30442e] bg-[#142017] p-4">
@@ -198,15 +213,21 @@ export function WhatsAppConnectionPanel({
                             <p>Scopes: {readiness.credential.grantedScopes.join(', ') || 'Unverified'} · WABA grant: {readiness.credential.granularManagement} / {readiness.credential.granularMessaging}</p>
                         </>}
                         {[...(readiness.accountHealthErrors ?? []).map(item => ({ ...item, scope: 'Account' })),
-                            ...(readiness.senderHealthErrors ?? []).map(item => ({ ...item, scope: 'Sender' }))].map(({ scope, entity, code }, index) =>
-                            <p key={index}>{scope} health · {entity} · Meta restriction {code}</p>)}
+                            ...(readiness.senderHealthErrors ?? []).map(item => ({ ...item, scope: 'Sender' }))].map(({ scope, entity, code, description, possibleSolution }, index) =>
+                                                        <div key={index} className="space-y-1">
+                                <p>{scope} messaging health · {entity} · Meta restriction {code}</p>
+                                {description && <p>{description}</p>}
+                                {possibleSolution && <p>Meta suggests {possibleSolution}</p>}
+                            </div>)}
+                        <p>SIP calling · Account {readiness.accountSipCalling ?? 'Unverified'} · Sender {readiness.senderSipCalling ?? 'Unverified'}</p>
                         {readiness.diagnostics?.map(({ operation, method, fields, message, failure }, index) =>
                             <p key={index}>{method} {operation.replaceAll('_', ' ')} ({fields}) · {message}
                                 {failure.http_status && ` · HTTP ${failure.http_status}`}
                                 {failure.subcode && ` · Subcode ${failure.subcode}`}
                                 {failure.trace_id && ` · Trace ${failure.trace_id}`}</p>)}
                     </details>}
-                    <p>For Meta code 10, check Messages access on the linked Messaging account.</p>
+                                        {readiness?.diagnostics?.some(item => item.operation === 'account_funding' && item.failure.code === 10) &&
+                        <p>Meta denied the funding lookup. Check billing directly in Meta Business Settings.</p>}
                   </div>
                 </details>
               </aside>
