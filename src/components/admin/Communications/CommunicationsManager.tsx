@@ -1,3 +1,4 @@
+import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
@@ -502,8 +503,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
     }
 
     return (
-        <div className="space-y-6 font-['Inter']">
-            <section className="overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#08150d] via-[#08120c] to-[#061008] p-6 lg:p-8">
+        <div className="thq-comms-centre min-w-0 space-y-4">
+            <section className="overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#08150d] via-[#08120c] to-[#061008] p-4 sm:p-5">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                     <div className="flex items-start gap-4">
                         <div className="rounded-2xl bg-[#8cf566]/10 p-3 text-[#8cf566]">
@@ -513,7 +514,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                             <p className="text-xs font-black uppercase tracking-[0.18em] text-[#8cf566]">
                                 TournamentHQ · Communications
                             </p>
-                            <h2 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                            <h2 className="thq-comms-title font-bold text-white">
                                 Communications Centre
                             </h2>
                             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
@@ -585,9 +586,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 </div>
                 {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                     onViewTemplates={() => selectTab('Templates')} /> :
-                    <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(15rem,1fr)]">
+                    <div className="thq-comms-inbox-layout grid min-w-0 gap-4">
                         <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey} />
-                        <aside className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-1 2xl:content-start">
+                        <aside className="thq-comms-inbox-aside grid min-w-0 gap-3 sm:grid-cols-2">
                             <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
                                 <h3 className="font-bold text-white">Channel status</h3>
                                 <ul className="mt-2 divide-y divide-white/10">
