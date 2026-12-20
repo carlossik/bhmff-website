@@ -1042,7 +1042,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 defaultTemplateCode="general_operational_message"
                 sourceType="manual_message"
                 title="Review message"
-                initialMessageBody={messageBody}
+                initialMessageBody={replyRecipient ? '' : messageBody}
                 onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}
                 onSent={() => {
                     setComposerOpen(false)
