@@ -238,24 +238,50 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (error) throw new Error('Unable to save this WhatsApp connection. A sender can belong to only one organisation.')
 }
 
-export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection) {
+export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection, inspectCredential = false) {
     if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
         throw new Error('Connect the customer-owned WhatsApp Business account first.')
     }
     const token = await decryptToken(connection)
-    const read = (path: string) => metaRequest(path, token).catch(() => null)
-    const [subject, health, funding, phone] = await Promise.all([
-        read('me?fields=id'),
-        read(`${connection.waba_id}?fields=health_status`),
-        read(`${connection.waba_id}?fields=primary_funding_id`),
-        read(`${connection.phone_number_id}?fields=status,health_status`),
+    const diagnostics: Array<{ operation: string; method: 'GET'; fields: string; failure: MetaFailure; message: string }> = []
+    const read = async (operation: string, path: string, fields: string, credential = token) => {
+        try {
+            return await metaRequest(path, credential)
+        } catch (error) {
+            if (error instanceof MetaRequestError || error instanceof MetaSubmissionUnconfirmed) {
+                diagnostics.push({ operation, method: 'GET', fields, failure: error.diagnostics, message: error.message })
+            }
+            return null
+        }
+    }
+    const appId = metaEnvironment('THQ_META_APP_ID')
+    const appSecret = metaEnvironment('THQ_META_APP_SECRET')
+    const [subject, health, funding, senderHealth, phone, debug] = await Promise.all([
+        read('token_subject', 'me?fields=id', 'id'),
+        read('account_health', `${connection.waba_id}?fields=health_status`, 'health_status'),
+        read('account_funding', `${connection.waba_id}?fields=primary_funding_id`, 'primary_funding_id'),
+        read('sender_health', `${connection.phone_number_id}?fields=health_status`, 'health_status'),
+        read('sender_identity', `${connection.phone_number_id}?fields=status,is_on_biz_app,platform_type`, 'status,is_on_biz_app,platform_type'),
+        inspectCredential ? read('token_permissions', `debug_token?input_token=${encodeURIComponent(token)}`, 'token metadata', `${appId}|${appSecret}`) : Promise.resolve(null),
     ])
+    const requiredScopes = ['whatsapp_business_management', 'whatsapp_business_messaging']
+    const grantedScopes = requiredScopes.filter(scope => debug?.data?.scopes?.includes(scope))
+    const granularScope = (scope: string) => {
+        const targets = (debug?.data?.granular_scopes ?? []).filter((item: { scope?: string }) => item.scope === scope)
+            .flatMap((item: { target_ids?: string[] }) => item.target_ids ?? [])
+        return !targets.length ? 'not_returned' : targets.includes(connection.waba_id) ? 'matched' : 'not_matched'
+    }
+    const healthErrors = (record: any) => (Array.isArray(record?.health_status?.entities) ? record.health_status.entities : [])
+        .flatMap((entity: any) => (Array.isArray(entity?.errors) ? entity.errors : [])
+            .filter((error: any) => Number.isSafeInteger(error?.error_code) && error.error_code > 0)
+            .map((error: any) => ({ entity: typeof entity.entity_type === 'string' && /^[A-Z_]{1,30}$/.test(entity.entity_type)
+                ? entity.entity_type : 'UNKNOWN', code: error.error_code }))).slice(0, 20)
     let tasks: string[] = []
     let assignment: 'found' | 'missing' | 'unverified' = 'unverified'
     if (/^\d+$/.test(String(subject?.id ?? ''))) {
         let cursor = ''
         for (let page = 0; page < 20; page++) {
-            const result = await read(`${subject.id}/assigned_whatsapp_business_accounts?fields=id,tasks&limit=100${cursor}`)
+            const result = await read('effective_tasks', `${subject.id}/assigned_whatsapp_business_accounts?fields=id,tasks&limit=100${cursor}`, 'id,tasks')
             if (!Array.isArray(result?.data)) break
             const own = result.data.find((row: { id?: string }) => row.id === connection.waba_id)
             if (own) {
@@ -273,7 +299,11 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection)
     return {
         assignment, tasks,
         accountHealth: availability(health?.health_status?.can_send_message),
-        senderHealth: availability(phone?.health_status?.can_send_message),
+        senderHealth: availability(senderHealth?.health_status?.can_send_message),
+        diagnostics, accountHealthErrors: healthErrors(health), senderHealthErrors: healthErrors(senderHealth),
+        coexistence: { isOnBusinessApp: typeof phone?.is_on_biz_app === 'boolean' ? phone.is_on_biz_app : null, platformType: availability(phone?.platform_type) },
+        credential: { source: 'customer_connection', valid: debug?.data?.is_valid ?? null, appMatches: debug?.data?.app_id == null ? null : String(debug.data.app_id) === appId,
+            grantedScopes, granularManagement: granularScope('whatsapp_business_management'), granularMessaging: granularScope('whatsapp_business_messaging') },
         senderStatus: availability(phone?.status),
         funding: funding?.id === connection.waba_id
             ? (/^[1-9]\d*$/.test(String(funding.primary_funding_id ?? '')) ? 'linked' : 'not_returned')

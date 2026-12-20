@@ -905,7 +905,8 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
     if (!context.canSendGeneral) throw new CommunicationsError(403, 'Organisation administrator access is required to manage the WhatsApp connection.')
     if (action === 'whatsapp_customer_readiness') {
         if (!connection) throw new CommunicationsError(409, 'Connect a customer-owned WhatsApp account first.')
-        return jsonResponse(await checkClubWhatsAppReadiness(connection))
+        await requireWhatsAppWorkspaceOwner(context)
+        return jsonResponse(await checkClubWhatsAppReadiness(connection, true))
     }
     if (action === 'whatsapp_refresh_token') {
         // Only verified platform admins may inject a developer/system-user token.
