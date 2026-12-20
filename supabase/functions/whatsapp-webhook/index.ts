@@ -46,17 +46,22 @@ Deno.serve(async (request) => {
                 if (typeof phoneId !== 'string') continue
                 const platformPhone = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
                 for (const message of change.value?.messages ?? []) {
-                    if (message.type !== 'text' || typeof message.text?.body !== 'string' ||
-                        typeof message.id !== 'string' || !/^\d{8,15}$/.test(message.from ?? '')) continue
-                    const text = message.text.body.slice(0, 4000)
+                    if (typeof message.id !== 'string' || typeof message.from !== 'string' || !/^\d{8,15}$/.test(message.from)) continue
+                    const mediaType = ['image', 'document', 'video', 'audio'].includes(message.type) ? message.type : null
+                    const media = mediaType ? message[mediaType] : null
+                    if (mediaType && (typeof media?.id !== 'string' || !/^\d{1,32}$/.test(media.id))) continue
+                    if (!mediaType && (message.type !== 'text' || typeof message.text?.body !== 'string')) continue
+                    const text = (mediaType ? (typeof media.caption === 'string' ? media.caption : '') : message.text.body).slice(0, 4000)
                     const timestamp = typeof message.timestamp === 'string' && /^\d{10}$/.test(message.timestamp)
                         ? Number(message.timestamp) * 1000 : NaN
                     const { error } = await admin.rpc('route_meta_customer_reply', {
                         p_phone_id: phoneId, p_platform_phone_id: platformPhone ?? '',
                         p_provider_id: message.id, p_reply_to: message.context?.id ?? null,
                         p_sender: '+' + message.from, p_body: text,
-                        p_stop: /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim()),
+                        p_stop: !mediaType && /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim()),
                         p_received_at: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
+                        p_waba_id: typeof entry.id === 'string' ? entry.id : '',
+                        p_media_type: mediaType, p_media_id: mediaType ? media.id : null,
                     })
                     if (error) return new Response('Please retry.', { status: 503 })
                 }
