@@ -1,3 +1,4 @@
+import { StatusBadge } from "../../ui/StatusBadge";
 import { CalendarContacts } from "./CalendarContacts";
 import {
   useCallback,
@@ -796,8 +797,8 @@ export function ClubCalendarManager() {
       {selected && (
         <Modal title={selected.title} onClose={() => setSelected(null)}>
           <p className="text-sm text-slate-400">
-            {teamName(selected.team_id)} · {selected.venue || "Venue TBC"} ·{" "}
-            {selected.status}
+            {teamName(selected.team_id)} · {selected.venue || "Venue TBC"}{" "}
+            <StatusBadge status={selected.status} theme="dark" />
           </p>
           {error && (
             <p role="alert" className="my-3 text-red-200">
@@ -845,8 +846,10 @@ export function ClubCalendarManager() {
               key={p.id}
               className="mb-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 p-3 text-sm"
             >
-              <span>{p.name}</span>
-              <select
+              <span>{p.name}{" "}
+                <StatusBadge status={p.attendance} label={p.attendance === "unknown" ? "Not recorded" : undefined} theme="dark" />
+              </span>
+              <select aria-label={`Attendance for ${p.name}`}
                 value={p.attendance}
                 onChange={(e) => void mark(p.id, e.target.value)}
                 className="rounded-lg bg-[#0c180f] p-2"
@@ -868,8 +871,10 @@ export function ClubCalendarManager() {
           )}
           {responses.map((r, i) => (
             <p key={i} className="mb-2 text-sm">
-              {r.contactName} · {r.channel} · {r.status} ·{" "}
-              {r.response || "No reply"}
+              {r.contactName} · {r.channel}{" "}
+              <StatusBadge status={r.status === "accepted" ? "submitted" : r.status} theme="dark" />{" "}
+              <StatusBadge theme="dark" status={r.response === "yes" ? "I'm In"
+                : r.response === "no" ? "I'm Out" : r.response === "maybe" ? "Maybe" : "Awaiting response"} />
               {r.error ? ` · ${r.error}` : ""}
             </p>
           ))}
