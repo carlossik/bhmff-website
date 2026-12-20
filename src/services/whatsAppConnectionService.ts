@@ -33,6 +33,7 @@ export type WhatsAppCustomerReadiness = {
     accountSipCalling?: string
     senderSipCalling?: string
     senderStatus: string
+    billingConfirmation?: { confirmedAt: string | null; paymentRestriction: boolean; canConfirm: boolean }
     funding: 'linked' | 'not_returned' | 'unverified'
 }
 export const whatsAppConnectionService = {
@@ -43,6 +44,8 @@ export const whatsAppConnectionService = {
     },
     customerReadiness: (organisationId: string, competitionId?: string) =>
         communicationsService.whatsAppAction<WhatsAppCustomerReadiness>(organisationId, 'whatsapp_customer_readiness', { competitionId }),
+    confirmCustomerBilling: (organisationId: string) =>
+        communicationsService.whatsAppAction<WhatsAppCustomerReadiness>(organisationId, 'whatsapp_confirm_customer_billing', { confirmed: true }),
     refreshToken: (organisationId: string, accessToken: string, competitionId?: string) => communicationsService.whatsAppAction<{ updated: boolean }>(organisationId, 'whatsapp_refresh_token', { accessToken, competitionId }),
     disconnect: (organisationId: string, competitionId?: string) => communicationsService.whatsAppAction(organisationId, 'whatsapp_disconnect', { competitionId }),
     controlledTest(organisationId: string, competitionId?: string) {

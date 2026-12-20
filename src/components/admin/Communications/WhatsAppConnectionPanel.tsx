@@ -28,6 +28,7 @@ export function WhatsAppConnectionPanel({
     const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
     const [approvedTemplates, setApprovedTemplates] = useState(0)
+    const [billingAcknowledged, setBillingAcknowledged] = useState(false)
     const templates = useMemo(() => whatsAppConnectionService.workspaceTemplates(organisationId, competitionId), [organisationId, competitionId])
     const controlledTest = useMemo(() => whatsAppConnectionService.controlledTest(organisationId, competitionId), [organisationId, competitionId])
     const [revision, setRevision] = useState(0)
@@ -38,6 +39,7 @@ export function WhatsAppConnectionPanel({
     useEffect(() => {
         let active = true
         setReadiness(null)
+        setBillingAcknowledged(false)
         setOwnsNumber(false)
         setApprovedTemplates(0)
         setPrepared(null)
@@ -115,6 +117,20 @@ export function WhatsAppConnectionPanel({
         } finally { setBusy(false) }
     }
 
+    async function confirmBilling() {
+        if (busy || !billingAcknowledged || !readiness?.billingConfirmation?.canConfirm) return
+        setBusy(true)
+        setError('')
+        try {
+            setReadiness(await whatsAppConnectionService.confirmCustomerBilling(organisationId))
+            setBillingAcknowledged(false)
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'Unable to record billing confirmation.')
+        } finally {
+            setBusy(false)
+        }
+    }
+
     async function disconnect() {
         setBusy(true)
         setError('')
@@ -132,13 +148,18 @@ export function WhatsAppConnectionPanel({
         credential.granularManagement !== 'not_matched' && credential.granularMessaging !== 'not_matched'
     const messagingReady = permissionsVerified &&
         readiness?.accountHealth === 'AVAILABLE' && readiness.senderHealth === 'AVAILABLE'
-    const billingDetail = readiness?.funding === 'linked' ? 'Funding linked. Confirm the payment method belongs to your club.'
+    const billing = readiness?.billingConfirmation
+    const billingComplete = !billing?.paymentRestriction &&
+        (readiness?.funding === 'linked' || Boolean(billing?.confirmedAt))
+    const billingDetail = billing?.paymentRestriction ? 'Meta reports a payment restriction. Resolve it in Meta, then check the account again.'
+        : readiness?.funding === 'linked' ? 'Funding linked · verified by Meta.'
+        : billing?.confirmedAt ? 'Customer-confirmed in Meta · API verification unavailable.'
         : readiness?.funding === 'not_returned' ? 'Meta did not return a payment method. Check the club’s WhatsApp account in Billing & payments.'
         : 'Billing is unverified. Check the club’s WhatsApp account in Billing & payments.'
     const steps = [
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
         { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified) },
-        { title: 'Configure billing', detail: billingDetail, done: readiness?.funding === 'linked' },
+        { title: 'Configure billing', detail: billingDetail, done: billingComplete },
         { title: 'Install message templates', detail: 'Choose from the ready-made Utility templates.', done: approvedTemplates > 0 },
         { title: 'Test your connection', detail: 'Verify messages, documents and incoming replies with an authorised test recipient.', done: false },
         { title: 'Activate WhatsApp', detail: 'Complete the controlled tests before enabling club communications.', done: false },
@@ -170,6 +191,16 @@ export function WhatsAppConnectionPanel({
                 {status?.connected && <div className="mt-4 space-y-2 text-sm text-slate-300">
                     <p>In Meta Business Settings, select your club’s portfolio. Open <strong>Billing &amp; payments</strong> for its WhatsApp account and check its payment method. If Meta requests business verification, open <strong>Security Centre</strong> for that portfolio.</p>
                     <a href="https://business.facebook.com/settings/" target="_blank" rel="noreferrer" className="text-lime-300 underline">Open Meta Business Settings</a>
+                    {!competitionId && billing?.canConfirm && <div className="space-y-2 rounded-lg border border-[#30442e] p-3">
+                        <label className="flex items-center gap-2">
+                            <input type="checkbox" checked={billingAcknowledged} disabled={busy} onChange={event => setBillingAcknowledged(event.target.checked)} />
+                            I configured a payment method for this club’s WhatsApp account directly in Meta.
+                        </label>
+                        <button type="button" className={button} disabled={busy || !billingAcknowledged} onClick={() => void confirmBilling()}>
+                            Record customer-confirmed billing
+                        </button>
+                    </div>}
+                    {billingComplete && <button type="button" className={button} onClick={() => setView('templates')}>Prepare Utility templates</button>}
                     {readiness && !messagingReady && <p>API messaging remains unavailable. Resolve Meta’s reported restrictions, then run the account check again. You can prepare Utility templates in the meantime.</p>}
                 </div>}
         {status?.setupAvailable && status.canManage && <div className="mt-4 flex flex-wrap items-center gap-3">
