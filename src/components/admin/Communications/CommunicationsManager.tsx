@@ -36,7 +36,6 @@ import type {
     CommunicationProviderStatus,
     CommunicationRecipientDraft,
 } from '../../../types/communicationTypes'
-import { WhatsAppConnectionPanel } from './WhatsAppConnectionPanel'
 import { CommunicationComposerModal } from './CommunicationComposerModal'
 
 type RecipientMode =
@@ -213,52 +212,42 @@ function emailFolderFor(item: CommunicationHistoryItem): EmailFolder {
     return 'Sent'
 }
 
-const centreTabs = ['Overview', 'Email', 'WhatsApp', 'SMS', 'Templates', 'Settings'] as const
+const centreTabs = ['Overview', 'Email', 'WhatsApp'] as const
 type CentreTab = typeof centreTabs[number]
 function savedCentreTab(organisationId: string | null): CentreTab {
     const saved = localStorage.getItem('thq-communications-tab:' + organisationId)
     return centreTabs.find(tab => tab === saved) ?? 'Overview'
 }
 
-export function CommunicationsManager({ notificationRevision = 0, sourceKey, templateTarget }: { notificationRevision?: number; sourceKey?: string; templateTarget?: string }) {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup }: { notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
     const { currentOrganisation, currentRole } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
-    const [whatsAppWorkspace, setWhatsAppWorkspace] = useState<'inbox' | 'setup'>('inbox')
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
-    const [localTemplateTarget, setLocalTemplateTarget] = useState<string>()
-    const [templateChannel, setTemplateChannel] = useState<'WhatsApp' | 'Email' | 'SMS'>('WhatsApp')
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
     const [emailFolder, setEmailFolder] = useState<EmailFolder>('Inbox')
+    const [emailSettingsOpen, setEmailSettingsOpen] = useState(false)
     const [emailComposeOpen, setEmailComposeOpen] = useState(false)
     const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
-    function openWhatsAppTemplates(id?: string) {
-        setLocalTemplateTarget(id)
-        setTemplateChannel('WhatsApp')
-        selectTab('Templates')
-    }
     function selectTab(next: CentreTab) {
         setTab(next)
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
     }
     useEffect(() => {
-        setTab(templateTarget ? 'Templates' : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
-        if (sourceKey) setWhatsAppWorkspace('inbox')
-        setTemplateChannel('WhatsApp')
-        setLocalTemplateTarget(undefined)
+        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         setEmailSearch('')
         setEmailFolder('Inbox')
         setEmailComposeOpen(false)
         setEmailDeliveryId(undefined)
-    }, [organisationId, sourceKey, templateTarget])
+    }, [organisationId, sourceKey])
     useEffect(() => {
         let active = true
         setPendingTemplates(null)
-        if (organisationId && (tab === 'Overview' || tab === 'Templates')) {
+        if (organisationId && tab === 'Overview') {
             void supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
                 .eq('organisation_id', organisationId).eq('scope', 'club')
                 .eq('kind', 'communications.club.whatsapp.received').is('read_at', null)
@@ -591,7 +580,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 </div>
             )}
 
-            <nav aria-label="Communications Centre" className="grid grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-[#0b1911] p-2 sm:grid-cols-3 xl:grid-cols-6">
+            <nav aria-label="Communications Centre" className="grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-[#0b1911] p-2">
                 {centreTabs.map(name => <button key={name} type="button" aria-pressed={tab === name}
                     className="rounded-xl px-3 py-2.5 text-sm font-bold text-slate-200 hover:bg-white/5 aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]"
                     onClick={() => selectTab(name)}>{name}</button>)}
@@ -602,7 +591,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                         ['Recent email deliveries', history.filter(row => row.channel === 'email').length, 'Email'],
                         ['Unread WhatsApp messages', whatsAppUnread ?? 'Open conversations', 'WhatsApp'],
                         ['Recent email failures', history.filter(row => row.channel === 'email' && ['failed', 'bounced'].includes(row.status)).length, 'Email'],
-                        ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'Templates'],
+                        ['Pending Meta approvals', pendingTemplates ?? 'Unavailable', 'WhatsApp'],
                     ] as const).map(([label, value, destination]) => <button key={label} type="button" onClick={() => {
                         if (destination === 'Email') openEmailFolder(label === 'Recent email failures' ? 'Failed' : 'Sent')
                         selectTab(destination)
@@ -622,83 +611,20 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 </section>
             </section>}
             {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
-                <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3" aria-label="WhatsApp workspace">
-                    {(['inbox', 'setup'] as const).map(view => <button key={view} type="button" aria-pressed={whatsAppWorkspace === view}
-                        onClick={() => setWhatsAppWorkspace(view)}
-                        className="rounded-xl px-3 py-2 text-sm font-bold aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]">
-                        {view === 'inbox' ? 'WhatsApp inbox' : 'Setup & templates'}
-                    </button>)}
-                    <button type="button" className="rounded-xl px-3 py-2 text-sm font-bold text-lime-300" onClick={() => selectTab('Settings')}>Manage connection</button>
-                </div>
-                {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} /> :
-                    <div className="thq-comms-inbox-layout grid min-w-0 gap-4">
+                {onWhatsAppSetup && <button type="button" className="mb-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-lime-300" onClick={onWhatsAppSetup}>WhatsApp Setup</button>}
+                <div className="min-w-0">
                         <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey}
                             prepareReply={canPrepareWhatsApp ? (replyPhone, name) => {
                                 setReplyRecipient({ recipientName: name || replyPhone, phone: replyPhone, whatsappPhone: replyPhone })
                                 setComposerOpen(true)
                             } : undefined} />
-                        <aside className="thq-comms-inbox-aside grid min-w-0 gap-3 sm:grid-cols-2">
-                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
-                                <h3 className="font-bold text-white">Channel status</h3>
-                                <ul className="mt-2 divide-y divide-white/10">
-                                    {(['email', 'whatsapp', 'sms'] as const).map(channel => {
-                                        const provider = providers.find(item => item.channel === channel)
-                                        const label = channel === 'whatsapp' ? 'WhatsApp' : channel === 'email' ? 'Email' : 'SMS'
-                                        const state = channel === 'sms' ? 'Not configured' : !provider ? 'Unchecked'
-                                            : provider.dryRun ? 'Delivery paused' : provider.activationRequired ? 'Sending restricted'
-                                            : !provider.configured ? provider.connected ? 'Reconnect required' : 'Awaiting setup'
-                                            : channel === 'whatsapp' ? 'Configured · subject to Meta' : 'Ready'
-                                        return <li key={channel} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                                            <span className="font-semibold">{label}</span>
-                                            <span className="rounded-full bg-white/10 px-2 py-1 text-xs text-slate-200">{state}</span>
-                                        </li>
-                                    })}
-                                </ul>
-                            </section>
-                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
-                                <h3 className="font-bold text-white">Recent deliveries</h3>
-                                {history.length ? <ul className="mt-2 divide-y divide-white/10">
-                                    {history.slice(0, 4).map(row => <li key={row.deliveryId} className="break-words py-2 text-sm">
-                                        <strong>{row.recipientName}</strong>
-                                        <p className="text-xs text-slate-300">{row.channel} · {row.status.replace(/_/g, ' ')}</p>
-                                    </li>)}
-                                </ul> : <p className="mt-2 text-sm text-slate-300">No recent deliveries.</p>}
-                            </section>
-                        </aside>
-                    </div>}
-            </section>}
-            {tab === 'Templates' && organisationId && <section className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#0b1911] p-4">
-                <h3 className="text-lg font-bold text-white">Message Templates</h3>
-                <p className="text-sm text-slate-300">Manage reusable messages by channel.</p>
-                <div className="grid gap-2 sm:grid-cols-3">
-                    {(['WhatsApp', 'Email', 'SMS'] as const).map(channel => {
-                        const Icon = channelIcon(channel === 'WhatsApp' ? 'whatsapp' : channel === 'Email' ? 'email' : 'sms')
-                        return <button key={channel} type="button" aria-pressed={templateChannel === channel}
-                            className={`min-w-0 rounded-xl border p-3 text-left ${templateChannel === channel ? 'border-lime-400 bg-lime-400/5' : 'border-white/15'}`}
-                            onClick={() => setTemplateChannel(channel)}>
-                            <Icon className="mb-2 h-5 w-5 text-lime-300" />
-                            <strong className="block text-white">{channel} Templates</strong>
-                            <span className="mt-1 block text-sm text-slate-300">{channel === 'WhatsApp' ? 'Meta-managed approval' : 'Club-managed'}</span>
-                            <span className="mt-2 block text-sm text-amber-200">{channel === 'WhatsApp'
-                                ? pendingTemplates === null ? 'Review status unavailable' : `${pendingTemplates} awaiting approval`
-                                : channel === 'Email' ? 'Template management unavailable' : 'Channel not configured'}</span>
-                        </button>
-                    })}
                 </div>
-                {templateChannel === 'WhatsApp' && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                    templateOrganisationName={currentOrganisation.name} templateTarget={localTemplateTarget ?? templateTarget} />}
             </section>}
-            {tab === 'Settings' && organisationId && currentRole === 'super_admin' && <ClubEmailSettings key={organisationId} organisationId={organisationId} />}
-            {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
-                onViewTemplates={openWhatsAppTemplates} notificationRevision={notificationRevision} />}
-            {tab === 'SMS' && <section className="rounded-2xl border border-white/10 bg-[#0b1911] p-5">
-                <h3 className="text-lg font-bold text-white">SMS</h3>
-                <p className="mt-2 text-slate-300">Not configured</p>
-            </section>}
+            {tab === 'Email' && emailSettingsOpen && organisationId && currentRole === 'super_admin' && <ClubEmailSettings key={organisationId} organisationId={organisationId} />}
             {tab === 'Email' && <section className="min-w-0 rounded-2xl border border-white/10 bg-[#0b1911] p-3 sm:p-4">
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                     <h3 className="flex items-center gap-2 text-lg font-bold text-white"><Mail className="h-5 w-5 text-lime-300" />Club Email</h3>
+                    {currentRole === 'super_admin' && <button type="button" className="rounded-lg px-3 py-2 text-sm text-lime-300" aria-expanded={emailSettingsOpen} onClick={() => setEmailSettingsOpen(value => !value)}>Email Settings</button>}
                     <button type="button" onClick={() => setEmailComposeOpen(value => !value)}
                         className="inline-flex items-center gap-2 rounded-lg bg-[#8cf566] px-4 py-2 text-sm font-bold text-[#061008]">
                         <MailPlus className="h-4 w-4" /> {emailComposeOpen ? 'Back to mailbox' : 'Compose email'}
@@ -988,7 +914,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, tem
                 defaultTemplateCode="general_operational_message"
                 sourceType="manual_message"
                 title={replyRecipient ? "Review message" : "New email"}
-                fixedChannel={replyRecipient ? undefined : "email"}
+                fixedChannel={replyRecipient ? "whatsapp" : "email"}
                 onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}
                 onSent={() => {
                     setComposerOpen(false)

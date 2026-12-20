@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Archive, CircleAlert, FileText, Inbox as InboxIcon, MailPlus, Send, Clock3 } from 'lucide-react'
 import { supabase } from '../../../lib/supabaseClient'
 import { communicationsService } from '../../../services/communicationsService'
 
@@ -12,12 +13,27 @@ type Inbox = {
 }
 type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string; mediaType?: string | null; providerAt?: string | null }
 const kind = 'communications.club.whatsapp.received'
+const folders = [
+    { name: 'Inbox', icon: InboxIcon }, { name: 'Sent', icon: Send }, { name: 'Outbox', icon: Clock3 },
+    { name: 'Drafts', icon: FileText }, { name: 'Failed', icon: CircleAlert }, { name: 'Archive', icon: Archive },
+] as const
+type Folder = typeof folders[number]['name']
+function matchesFolder(message: Message, folder: Folder) {
+    if (folder === 'Inbox') return true
+    if (message.incoming) return false
+    if (folder === 'Outbox') return ['queued', 'delivery_delayed'].includes(message.status ?? '')
+    if (folder === 'Failed') return ['failed', 'bounced', 'complained', 'skipped'].includes(message.status ?? '')
+    return folder === 'Sent' && ['accepted', 'sent', 'delivered', 'read'].includes(message.status ?? '')
+}
 
 export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply }: {
     organisationId: string; revision: number; sourceKey?: string; prepareReply?: (phone: string, name?: string) => void
 }) {
     const [inbox, setInbox] = useState<Inbox | null>(null)
     const [selected, setSelected] = useState('')
+    const [folder, setFolder] = useState<Folder>('Inbox')
+    const [composing, setComposing] = useState(false)
+    const [newPhone, setNewPhone] = useState('')
     const [search, setSearch] = useState('')
     const [onlyUnread, setOnlyUnread] = useState(false)
     const [unread, setUnread] = useState<Set<string>>(new Set())
@@ -42,7 +58,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
             setInbox(result)
             setUnread(new Set((notifications.data ?? []).map(row => row.source_key)))
             const target = result.inbound.find(row => row.provider_message_id === sourceKey)
-            if (target) setSelected(target.sender_phone)
+            if (target) { setFolder('Inbox'); setSelected(target.sender_phone) }
         }).catch(() => { if (active) setError('Could not load WhatsApp conversations. Refresh to retry.') })
         return () => { active = false }
     }, [organisationId, revision, refresh, sourceKey])
@@ -87,7 +103,8 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
     }
     const visibleThreads = [...threads].filter(([phone, items]) => {
         const query = search.trim().toLowerCase()
-        return (!onlyUnread || items.some(item => item.incoming && unread.has(item.id))) &&
+        return items.some(item => matchesFolder(item, folder)) &&
+            (folder !== 'Inbox' || !onlyUnread || items.some(item => item.incoming && unread.has(item.id))) &&
             (!query || phone.includes(query) || items.some(item => item.name?.toLowerCase().includes(query) || item.body.toLowerCase().includes(query)))
     })
     const conversation = threads.get(selected)
@@ -152,27 +169,49 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
         })
     }
 
-    return <section id="club-whatsapp-inbox" className="scroll-mt-28 rounded-2xl border border-white/10 bg-[#08120c] p-4">
+    return <section id="club-whatsapp-inbox" className="scroll-mt-28 min-w-0 rounded-2xl border border-white/10 bg-[#08120c] p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xl font-bold text-white">WhatsApp inbox{unread.size ? ` (${unread.size} unread)` : ''}</h2>
+            <h2 className="text-xl font-bold text-white">WhatsApp</h2>
+            {prepareReply && <button type="button" className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]" onClick={() => setComposing(value => !value)}>New message</button>}
             <button type="button" className="text-sm font-bold text-lime-300" onClick={() => setRefresh(value => value + 1)}>Refresh inbox</button>
         </div>
+        {composing && prepareReply && <form className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3"
+            onSubmit={event => { event.preventDefault(); if (/^\+[1-9]\d{7,14}$/.test(newPhone.trim())) { prepareReply(newPhone.trim()); setComposing(false); setNewPhone('') } }}>
+            <label className="min-w-0 flex-1 text-sm">WhatsApp number
+                <input required type="tel" placeholder="+44…" value={newPhone} onChange={event => setNewPhone(event.target.value)}
+                    className="mt-1 block w-full rounded-lg border border-white/20 bg-[#142019] p-2" />
+            </label>
+            <button type="submit" disabled={!/^\+[1-9]\d{7,14}$/.test(newPhone.trim())}
+                className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">Choose approved template</button>
+        </form>}
+        <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-[9rem_minmax(0,1fr)]">
+        <nav aria-label="WhatsApp folders" className="flex flex-wrap gap-1 lg:flex-col">
+            {folders.map(({ name, icon: Icon }) => <button key={name} type="button" aria-pressed={folder === name}
+                onClick={() => { setFolder(name); setSelected(''); setSearch(''); setOnlyUnread(false) }}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-white/5 aria-pressed:bg-[#203d24] aria-pressed:text-lime-200">
+                <Icon className="h-4 w-4 shrink-0" /> {name}
+                {name === 'Inbox' && unread.size > 0 && <span className="ml-auto rounded-full bg-lime-400 px-1.5 text-xs font-bold text-[#142008]">{unread.size}</span>}
+            </button>)}
+        </nav>
+        <div className="min-w-0">
         {error && <p role="alert" className="mt-2 text-red-200">{error}</p>}
         {!inbox && !error && <p role="status" className="mt-2">Loading conversations…</p>}
         {inbox && !inbox.connected && <p className="mt-2">Connect the club WhatsApp account to view its conversations.</p>}
         {inbox?.connected && !threads.size && <p className="mt-2">No WhatsApp conversations yet.</p>}
-        {!!threads.size && <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        {folder === 'Drafts' || folder === 'Archive' ? <p className="rounded-xl border border-white/10 p-4 text-sm text-slate-300">
+            {folder === 'Drafts' ? 'Saving WhatsApp drafts is not available yet.' : 'Archiving conversations is not available yet.'}
+        </p> : inbox?.connected && <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
                         <div className="min-w-0 rounded-xl border border-white/10 bg-[#102017] p-3">
                 <div className="mb-3 grid gap-2">
                     <input type="search" aria-label="Search WhatsApp conversations" placeholder="Search conversations…"
                         value={search} onChange={event => setSearch(event.target.value)} className="w-full rounded-lg border border-white/20 bg-[#142019] p-2 text-sm" />
-                    <label className="flex gap-2 text-sm"><input type="checkbox" checked={onlyUnread}
-                        onChange={event => setOnlyUnread(event.target.checked)} /> Unread only</label>
+                    {folder === 'Inbox' && <label className="flex gap-2 text-sm"><input type="checkbox" checked={onlyUnread}
+                        onChange={event => setOnlyUnread(event.target.checked)} /> Unread only</label>}
                 </div>
                 {!visibleThreads.length && <p className="text-sm text-slate-300">No matching conversations.</p>}
                 <ul className="max-h-[28rem] space-y-1 overflow-y-auto">{visibleThreads.map(([phone, items]) => {
                 const count = items.filter(item => item.incoming && unread.has(item.id)).length
-                const latest = items[0]
+                const latest = items.find(item => matchesFolder(item, folder)) ?? items[0]
                 return <li key={phone}><button type="button" aria-pressed={selected === phone}
                     className="w-full break-words rounded-lg border border-white/10 p-2 text-left aria-pressed:border-lime-500"
                     onClick={() => { setSelected(phone); void mark(items, true) }}>
@@ -240,5 +279,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
                     : <p className="text-xs text-slate-300">WhatsApp sending is paused or still requires activation.</p>}
             </div> : <p>Select a conversation.</p>}
         </div>}
+        </div>
+        </div>
     </section>
 }

@@ -13,6 +13,10 @@ function starter(key: string, title: string, purpose: string, eligibility: strin
 }
 
 export const tournamentWhatsAppPack: TemplateBlueprint[] = [
+    starter('club_event_rsvp_invitation', 'Event invitation with RSVP', 'Collect a verified guardian response for one invited participant.', guardian,
+        'Please confirm availability for the {{1}} session on {{2}} at {{3}}. RSVP closes {{4}}.',
+        [team, example('Date and time', 'Tuesday 12 January at 18:30'), example('Venue', 'Birchmere Park'),
+         example('RSVP deadline', 'Monday 11 January at 18:00')], ["I'm In", "I'm Out", 'Maybe']),
     starter('fixture_time_changed', 'Fixture time changed', 'Notify participants about an existing fixture reschedule.', guardian,
         'Hi {{1}}, the fixture for {{2}} has moved to {{3}} at {{4}}. Please check your club portal for details.',
         [recipient, team, example('New date and time', 'Saturday 9 January, 10:30'), example('Venue', 'Riverside Sports Ground')],
