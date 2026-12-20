@@ -1,0 +1,42 @@
+name: WhatsApp template status sync
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: production-whatsapp-template-sync
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.repository == 'carlossik/bhmff-website' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Reconcile existing Meta submissions
+        run: |
+          node --input-type=module <<'JS'
+          const worker = 'https://ycuazkjxsninkkzsxgvo.supabase.co/functions/v1/whatsapp-template-sync'
+          const identity = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+          identity.searchParams.set('audience', worker)
+          const credential = await fetch(identity, {
+              headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+              signal: AbortSignal.timeout(10000),
+          })
+          if (!credential.ok) throw new Error('GitHub workload identity request failed: ' + credential.status)
+          const { value } = await credential.json()
+          if (typeof value !== 'string') throw new Error('GitHub workload identity was unavailable')
+          const result = await fetch(worker, {
+              method: 'POST', headers: { Authorization: 'Bearer ' + value },
+              signal: AbortSignal.timeout(120000),
+          })
+          if (!result.ok) throw new Error('Template sync request failed: ' + result.status)
+          const { reconciled, deferred } = await result.json()
+          if (!Number.isInteger(reconciled) || !Number.isInteger(deferred)) throw new Error('Unexpected template sync result')
+          console.log('Template review: ' + reconciled + ' reconciled, ' + deferred + ' deferred')
+          if (deferred > 0) console.warn('Deferred templates will be retried on an eligible scheduled run.')
+          JS
