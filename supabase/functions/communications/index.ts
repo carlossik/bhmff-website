@@ -1,3 +1,4 @@
+import { assessCustomerBilling } from '../_shared/whatsapp/billingConfirmation.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
 // @ts-ignore
@@ -47,6 +48,7 @@ type CommunicationAction =
     | 'whatsapp_disconnect'
     | 'whatsapp_templates'
     | 'whatsapp_customer_readiness'
+    | 'whatsapp_confirm_customer_billing'
     | WorkspaceTemplateAction
     | 'whatsapp_controlled_test_status'
     | 'whatsapp_controlled_test_send'
@@ -277,7 +279,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness'].includes(value)
+        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -903,10 +905,43 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         return jsonResponse({ templates: await listSendableWorkspaceTemplates(context.admin, connection!) })
     }
     if (!context.canSendGeneral) throw new CommunicationsError(403, 'Organisation administrator access is required to manage the WhatsApp connection.')
-    if (action === 'whatsapp_customer_readiness') {
+    if (action === 'whatsapp_customer_readiness' || action === 'whatsapp_confirm_customer_billing') {
         if (!connection) throw new CommunicationsError(409, 'Connect a customer-owned WhatsApp account first.')
         await requireWhatsAppWorkspaceOwner(context)
-        return jsonResponse(await checkClubWhatsAppReadiness(connection, true))
+        const readiness = await checkClubWhatsAppReadiness(connection, true)
+        if (context.organisationType !== 'club' || context.competitionId || !connection.updated_at) {
+            if (action === 'whatsapp_confirm_customer_billing') throw new CommunicationsError(403, 'Only a club owner can confirm club billing.')
+            return jsonResponse(readiness)
+        }
+        const billing = assessCustomerBilling(readiness)
+        const audit = () => context.admin.from('platform_operations_events')
+        const eventType = 'club_whatsapp_billing_customer_confirmed'
+        const binding = { waba_id: connection.waba_id, phone_number_id: connection.phone_number_id,
+            connection_updated_at: connection.updated_at }
+        const { data: existing, error: lookupError } = await audit().select('occurred_at')
+            .eq('organisation_id', context.organisationId).eq('event_type', eventType)
+            .contains('details', binding).order('occurred_at', { ascending: false }).limit(1).maybeSingle()
+        if (lookupError) throw new CommunicationsError(503, 'Unable to verify the billing confirmation record.')
+        let confirmedAt = existing?.occurred_at ?? null
+        if (action === 'whatsapp_confirm_customer_billing') {
+            if (body.confirmed !== true) throw new CommunicationsError(400, 'Confirm that your club added its payment method in Meta.')
+            if (!billing.canConfirm) throw new CommunicationsError(409, billing.paymentRestriction
+                ? 'Meta still reports a payment restriction. Resolve it in Meta before confirming billing.'
+                : 'Meta has not verified enough account evidence to record a billing confirmation. Recheck the account.')
+            if (!confirmedAt) {
+                const { data: record, error: auditError } = await audit().insert({
+                    source: 'edge_function', category: 'billing', event_type: eventType,
+                    organisation_id: context.organisationId, user_id: context.user.id,
+                    message: 'Club administrator confirmed payment setup directly in Meta.',
+                    details: { ...binding, verification: 'customer_confirmed', funding_lookup: 'unverified' },
+                }).select('occurred_at').single()
+                if (auditError || !record) throw new CommunicationsError(503, 'Unable to record the billing confirmation.')
+                confirmedAt = record.occurred_at
+            }
+        }
+        return jsonResponse({ ...readiness, billingConfirmation: {
+            confirmedAt, paymentRestriction: billing.paymentRestriction, canConfirm: billing.canConfirm && !confirmedAt,
+        } })
     }
     if (action === 'whatsapp_refresh_token') {
         // Only verified platform admins may inject a developer/system-user token.

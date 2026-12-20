@@ -8,6 +8,7 @@ export type WhatsAppConnection = {
     display_phone_number: string
     verified_name: string
     token_ciphertext: string
+    updated_at?: string
     token_expires_at: string | null
     requires_customer_activation?: boolean
     customer_activated_at?: string | null
