@@ -201,6 +201,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
+    const [whatsAppWorkspace, setWhatsAppWorkspace] = useState<'inbox' | 'setup'>('inbox')
     const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
@@ -212,6 +213,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
     }
     useEffect(() => {
         setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
+        if (sourceKey) setWhatsAppWorkspace('inbox')
         setEmailSearch('')
         setEmailFailures(false)
     }, [organisationId, sourceKey])
@@ -511,7 +513,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                             <p className="text-xs font-black uppercase tracking-[0.18em] text-[#8cf566]">
                                 TournamentHQ · Communications
                             </p>
-                            <h2 className="mt-2 font-['Space_Grotesk'] text-3xl font-black text-white">
+                            <h2 className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">
                                 Communications Centre
                             </h2>
                             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
@@ -572,8 +574,48 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                     {!history.length && <p className="text-sm text-slate-300">No recent deliveries.</p>}
                 </section>
             </section>}
-            {tab === 'WhatsApp' && organisationId && <ClubWhatsAppInbox key={organisationId} organisationId={organisationId}
-                revision={notificationRevision} sourceKey={sourceKey} />}
+            {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
+                <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3" aria-label="WhatsApp workspace">
+                    {(['inbox', 'setup'] as const).map(view => <button key={view} type="button" aria-pressed={whatsAppWorkspace === view}
+                        onClick={() => setWhatsAppWorkspace(view)}
+                        className="rounded-xl px-3 py-2 text-sm font-bold aria-pressed:bg-[#a5ed49] aria-pressed:text-[#0b1909]">
+                        {view === 'inbox' ? 'WhatsApp inbox' : 'Setup & templates'}
+                    </button>)}
+                    <button type="button" className="rounded-xl px-3 py-2 text-sm font-bold text-lime-300" onClick={() => selectTab('Settings')}>Manage connection</button>
+                </div>
+                {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
+                    onViewTemplates={() => selectTab('Templates')} /> :
+                    <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,3fr)_minmax(15rem,1fr)]">
+                        <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey} />
+                        <aside className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-1 2xl:content-start">
+                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
+                                <h3 className="font-bold text-white">Channel status</h3>
+                                <ul className="mt-2 divide-y divide-white/10">
+                                    {(['email', 'whatsapp', 'sms'] as const).map(channel => {
+                                        const provider = providers.find(item => item.channel === channel)
+                                        const label = channel === 'whatsapp' ? 'WhatsApp' : channel === 'email' ? 'Email' : 'SMS'
+                                        const state = channel === 'sms' ? 'Not configured' : !provider ? 'Unchecked'
+                                            : provider.dryRun ? 'Delivery paused' : !provider.configured ? 'Awaiting setup'
+                                            : channel === 'whatsapp' ? 'Connected · check sending' : 'Ready'
+                                        return <li key={channel} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                                            <span className="font-semibold">{label}</span>
+                                            <span className="rounded-full bg-white/10 px-2 py-1 text-xs text-slate-200">{state}</span>
+                                        </li>
+                                    })}
+                                </ul>
+                            </section>
+                            <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
+                                <h3 className="font-bold text-white">Recent deliveries</h3>
+                                {history.length ? <ul className="mt-2 divide-y divide-white/10">
+                                    {history.slice(0, 4).map(row => <li key={row.deliveryId} className="break-words py-2 text-sm">
+                                        <strong>{row.recipientName}</strong>
+                                        <p className="text-xs text-slate-300">{row.channel} · {row.status.replace(/_/g, ' ')}</p>
+                                    </li>)}
+                                </ul> : <p className="mt-2 text-sm text-slate-300">No recent deliveries.</p>}
+                            </section>
+                        </aside>
+                    </div>}
+            </section>}
             {tab === 'Templates' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                 templateOrganisationName={currentOrganisation.name} />}
             {tab === 'Settings' && organisationId && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}

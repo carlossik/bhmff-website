@@ -194,11 +194,11 @@ export function WhatsAppConnectionPanel({
                 <div role="progressbar" aria-label="WhatsApp setup progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={completeCount} className="my-3 h-2 overflow-hidden rounded-full bg-[#29392a]">
                     <div className="h-full bg-lime-400" style={{ width: `${completeCount / 6 * 100}%` }} />
                 </div>
-                <ol>{steps.map((step, index) => <li key={step.title}
-                    className={`grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-2 border-b border-[#30442e] px-1 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto] ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
+                <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">{steps.map((step, index) => <li key={step.title}
+                    className={`flex min-w-0 flex-col items-start gap-2 rounded-xl border border-[#30442e] bg-[#102017] p-2 sm:p-3 ${index === nextStep ? 'rounded-lg bg-[#1b2c1b]' : ''}`}>
                     <span aria-hidden className="grid h-8 w-8 place-items-center rounded-full bg-[#263c24] text-lime-200">{step.done ? '✓' : index + 1}</span>
                     <div><strong className="text-sm">{step.title}</strong><p className="text-xs text-[#a0b39b]">{step.detail}</p></div>
-                    <span className={`col-start-2 justify-self-start rounded px-2 py-1 text-xs sm:col-start-auto ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
+                    <span className={`rounded-full px-2 py-1 text-xs ${step.done ? 'bg-[#1b3c29] text-emerald-300' : index === nextStep ? 'bg-[#403821] text-amber-200' : 'bg-[#253328]'}`}>
                         {step.done ? 'Complete' : index === nextStep ? 'Next step' : 'Pending'}</span>
                 </li>)}</ol>
                 {status?.connected && <div className="mt-4 space-y-2 text-sm text-slate-300">
