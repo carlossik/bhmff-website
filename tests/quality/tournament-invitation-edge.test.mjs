@@ -8,9 +8,10 @@ const source = await readFile(new URL('../../supabase/functions/invite-admin-use
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 
 function fixture({ actorRole = 'super_admin', organisationType = 'competition_organiser', recipient = null,
-    persistedRole = 'delegated_admin', preparationError = null, deliveryStatus = 200 } = {}) {
+    persistedRole = 'delegated_admin', preparationError = null, deliveryStatus = 200, paused = false } = {}) {
     const calls = []
     const env = {
+        THQ_INVITATIONS_PAUSED: String(paused),
         SUPABASE_URL: 'https://supabase.example.test',
         SUPABASE_SERVICE_ROLE_KEY: 'fake-service-key',
         SUPABASE_ANON_KEY: 'fake-anon-key',
@@ -169,4 +170,24 @@ test('failed HTTP assertions keep the SQLSTATE and safe message without exposing
             && /503/.test(error.message)
             && !/DO_NOT_LOG/.test(error.message),
     )
+})
+
+
+test('the operational pause responds before writing anything', async () => {
+    const { send, calls } = fixture({ paused: true })
+    const result = await send()
+    assert.equal(result.status, 503)
+    assert.equal((await result.json()).code, 'THQ_INVITATIONS_PAUSED')
+    assert.deepEqual(calls, [])
+})
+
+test('club operations managers and match officials use the existing membership and setup workflow', async () => {
+    for (const role of ['competition_manager', 'match_official']) {
+        const { send, calls } = fixture({ organisationType: 'club', persistedRole: role })
+        assert.equal((await send({ role })).status, 200)
+        const prepared = calls.find(call => call.method === 'prepare_portal_invitation')
+        assert.equal(prepared.args.p_role, role)
+        assert.equal(prepared.args.p_team, null)
+        assert.equal(calls.filter(call => call.method === 'mail').length, 1)
+    }
 })
