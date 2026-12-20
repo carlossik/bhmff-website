@@ -366,9 +366,14 @@ export function canAccessModule(
 export function formatAdminRole(
     role: AdminRole,
     isPlatformAdmin = false,
+    workspaceType?: 'club' | 'competition_organiser',
 ): string {
     if (isPlatformAdmin) {
         return 'Platform Administrator'
+    }
+
+    if (workspaceType === 'club' && role === 'super_admin') {
+        return 'Club Admin'
     }
 
     if (role === 'content_editor') {

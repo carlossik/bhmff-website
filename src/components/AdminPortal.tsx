@@ -2367,7 +2367,8 @@ function OperationalAdminPortal({
                                 <strong>
                                     {formatAdminRole(
                                         activeRole,
-                                        effectiveProfile.isPlatformAdmin,
+                                        platformWorkspaceActive,
+                                        isClub ? 'club' : 'competition_organiser',
                                     )}
                                 </strong>{' '}
                                 for{' '}
@@ -2663,7 +2664,8 @@ function OperationalAdminPortal({
                             <span className="mt-2 block text-sm text-slate-400">
                                 {formatAdminRole(
                                     activeRole,
-                                    effectiveProfile.isPlatformAdmin,
+                                    platformWorkspaceActive,
+                                    isClub ? 'club' : 'competition_organiser',
                                 )}
                             </span>
 
