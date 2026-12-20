@@ -13,8 +13,8 @@ type Inbox = {
 type Message = { id: string; phone: string; name?: string; body: string; at: string; incoming: boolean; status?: string }
 const kind = 'communications.club.whatsapp.received'
 
-export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
-    organisationId: string; revision: number; sourceKey?: string
+export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply }: {
+    organisationId: string; revision: number; sourceKey?: string; prepareReply?: (phone: string, name?: string) => void
 }) {
     const [inbox, setInbox] = useState<Inbox | null>(null)
     const [selected, setSelected] = useState('')
@@ -122,7 +122,9 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey }: {
                         {message.status ? ` · ${message.status}` : ''}</p>
                     <p className="whitespace-pre-wrap break-words">{message.body}</p>
                 </li>)}</ol>
-                <p className="text-xs text-slate-300">Use the existing composer for approved WhatsApp templates when sending is enabled.</p>
+                {prepareReply ? <button type="button" onClick={() => prepareReply(selected, contact)}
+                    className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]">Reply with approved template</button>
+                    : <p className="text-xs text-slate-300">WhatsApp sending is paused or still requires activation.</p>}
             </div> : <p>Select a conversation.</p>}
         </div>}
     </section>

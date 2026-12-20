@@ -51,7 +51,6 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
     }, [service])
 
     useEffect(() => {
-        if (screen !== 'reviews') return
         let active = true
         let refreshing = false
         const timer = window.setInterval(async () => {
@@ -59,7 +58,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             refreshing = true
             try {
                 const latest = await service.list()
-                const candidate = latest.find(item => item.localState === 'submitted' &&
+                const candidate = latest.find(item => (item.localState === 'submitted' || item.localState === 'unconfirmed') &&
                     (item.needsSync || (item.providerState === 'PENDING' &&
                         (!item.syncedAt || Date.now() - Date.parse(item.syncedAt) > 120000))))
                 const synced = candidate ? await service.sync(candidate.id) : latest
@@ -69,7 +68,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             } finally { refreshing = false }
         }, 60000)
         return () => { active = false; window.clearInterval(timer) }
-    }, [screen, service])
+    }, [service])
 
     const approved = records.filter(item => templateCanSend(item)).length
     useEffect(() => { onApprovedChange?.(approved) }, [approved, onApprovedChange])

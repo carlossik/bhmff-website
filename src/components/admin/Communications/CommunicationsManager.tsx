@@ -196,7 +196,7 @@ function savedCentreTab(organisationId: string | null): CentreTab {
     return centreTabs.find(tab => tab === saved) ?? 'Overview'
 }
 
-export function CommunicationsManager({ notificationRevision = 0, sourceKey }: { notificationRevision?: number; sourceKey?: string }) {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey, templateTarget }: { notificationRevision?: number; sourceKey?: string; templateTarget?: string }) {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
@@ -213,11 +213,11 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
     }
     useEffect(() => {
-        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
+        setTab(templateTarget ? 'Templates' : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         if (sourceKey) setWhatsAppWorkspace('inbox')
         setEmailSearch('')
         setEmailFailures(false)
-    }, [organisationId, sourceKey])
+    }, [organisationId, sourceKey, templateTarget])
     useEffect(() => {
         let active = true
         setPendingTemplates(null)
@@ -242,6 +242,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
     const [refreshing, setRefreshing] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [composerOpen, setComposerOpen] = useState(false)
+    const [replyRecipient, setReplyRecipient] = useState<CommunicationRecipientDraft | null>(null)
+    const whatsappProvider = providers.find(item => item.channel === 'whatsapp')
+    const canPrepareWhatsApp = whatsappProvider?.configured && !whatsappProvider.dryRun && !whatsappProvider.activationRequired
 
     const [recipientMode, setRecipientMode] =
         useState<RecipientMode>(isClub ? 'player' : 'manual')
@@ -587,7 +590,11 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 {whatsAppWorkspace === 'setup' ? <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId}
                     onViewTemplates={() => selectTab('Templates')} /> :
                     <div className="thq-comms-inbox-layout grid min-w-0 gap-4">
-                        <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey} />
+                        <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey}
+                            prepareReply={canPrepareWhatsApp ? (replyPhone, name) => {
+                                setReplyRecipient({ recipientName: name || replyPhone, phone: replyPhone, whatsappPhone: replyPhone })
+                                setComposerOpen(true)
+                            } : undefined} />
                         <aside className="thq-comms-inbox-aside grid min-w-0 gap-3 sm:grid-cols-2">
                             <section className="rounded-2xl border border-white/10 bg-[#0d1c14] p-4">
                                 <h3 className="font-bold text-white">Channel status</h3>
@@ -596,8 +603,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                                         const provider = providers.find(item => item.channel === channel)
                                         const label = channel === 'whatsapp' ? 'WhatsApp' : channel === 'email' ? 'Email' : 'SMS'
                                         const state = channel === 'sms' ? 'Not configured' : !provider ? 'Unchecked'
-                                            : provider.dryRun ? 'Delivery paused' : !provider.configured ? 'Awaiting setup'
-                                            : channel === 'whatsapp' ? 'Connected · check sending' : 'Ready'
+                                            : provider.dryRun ? 'Delivery paused' : provider.activationRequired ? 'Sending restricted'
+                                            : !provider.configured ? provider.connected ? 'Reconnect required' : 'Awaiting setup'
+                                            : channel === 'whatsapp' ? 'Configured · subject to Meta' : 'Ready'
                                         return <li key={channel} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                                             <span className="font-semibold">{label}</span>
                                             <span className="rounded-full bg-white/10 px-2 py-1 text-xs text-slate-200">{state}</span>
@@ -1030,14 +1038,15 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey }: {
                 open={composerOpen}
                 organisationId={currentOrganisation.id}
                 organisationName={currentOrganisation.name}
-                recipients={activeRecipients}
+                recipients={replyRecipient ? [replyRecipient] : activeRecipients}
                 defaultTemplateCode="general_operational_message"
                 sourceType="manual_message"
                 title="Review message"
                 initialMessageBody={messageBody}
-                onClose={() => setComposerOpen(false)}
+                onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}
                 onSent={() => {
                     setComposerOpen(false)
+                    setReplyRecipient(null)
                     setMessageBody('')
                     void load(true)
                 }}

@@ -20,6 +20,8 @@ const title = (kind: string) => ({
     'communications.email.received': 'New platform email',
     'communications.whatsapp.received': 'New platform WhatsApp message',
     'communications.club.whatsapp.received': 'New club WhatsApp message',
+    'communications.club.template.approved': 'WhatsApp template approved',
+    'communications.club.template.rejected': 'WhatsApp template rejected',
 }[kind] ?? 'TournamentHQ notification')
 
 function notificationTitle(row: AdminNotification) {
@@ -75,7 +77,7 @@ export function useAdminNotifications(userId: string, enabled: boolean, clubId: 
                 platform ? supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
                     .eq('recipient_id', userId).eq('scope', 'platform').like('kind', 'communications.%').is('read_at', null) : null,
                 clubId ? supabase.from('admin_notifications').select('id', { count: 'exact', head: true })
-                    .eq('recipient_id', userId).eq('scope', 'club').eq('organisation_id', clubId).like('kind', 'communications.%').is('read_at', null) : null,
+                    .eq('recipient_id', userId).eq('scope', 'club').eq('organisation_id', clubId).eq('kind', 'communications.club.whatsapp.received').is('read_at', null) : null,
             ])
             if (!active || request !== generation) return
             if (feed.error || count.error) return
@@ -113,8 +115,10 @@ export function useAdminNotifications(userId: string, enabled: boolean, clubId: 
                 pendingRefresh = window.setTimeout(() => void refresh(), 150)
             })
             .subscribe(status => { if (active && status === 'SUBSCRIBED') void refresh() })
+        const onFocus = () => void refresh()
+        window.addEventListener('focus', onFocus)
         void refresh()
-        return () => { active = false; window.clearTimeout(pendingRefresh); void supabase.removeChannel(channel) }
+        return () => { active = false; window.removeEventListener('focus', onFocus); window.clearTimeout(pendingRefresh); void supabase.removeChannel(channel) }
     }, [enabled, userId, clubId, platform, scopeFilter, visibleLimit])
 
     useEffect(() => {
