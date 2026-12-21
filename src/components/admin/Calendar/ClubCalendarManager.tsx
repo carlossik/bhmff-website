@@ -92,6 +92,9 @@ export function ClubCalendarManager() {
   const [responseOrder, setResponseOrder] = useState<"name" | "recent">("name");
   const [eventTab, setEventTab] = useState<"participants" | "attendance">("participants");
   const [detailsLoading, setDetailsLoading] = useState(false);
+  const [participantPicker, setParticipantPicker] = useState<Awaited<ReturnType<typeof clubCalendarService.eventParticipants>> | null>(null);
+  const [participantSearch, setParticipantSearch] = useState("");
+  const [savedParticipantCount, setSavedParticipantCount] = useState<number | null>(null);
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -330,15 +333,19 @@ export function ClubCalendarManager() {
       setResponseSearch("");
       setResponseOrder("name");
       setEventTab("participants");
+      setParticipantPicker(null);
+      setParticipantSearch("");
+      setSavedParticipantCount(null);
       setRoster([]);
       setResponses([]);
     }
     setDetailsLoading(true);
     setError("");
     try {
-      const [a, r] = await Promise.all([
+      const [a, r, people] = await Promise.all([
         clubCalendarService.attendance(e),
         clubCalendarService.responses(e.id),
+        clubCalendarService.eventParticipants(e.id).catch(() => null),
       ]);
       if (request !== detailRequest.current) return;
       setRoster(
@@ -357,6 +364,7 @@ export function ClubCalendarManager() {
         }),
       );
       setResponses(r ?? []);
+      setSavedParticipantCount(people?.filter(person => person.selected).length ?? null);
     } catch (e) {
       if (request === detailRequest.current) {
         setError(e instanceof Error ? e.message : "Unable to load event responses and attendance.");
@@ -377,6 +385,23 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
+  async function loadParticipantSelection(eventId: string, members?: string[]) {
+    const request = detailRequest.current;
+    setBusy(true);
+    setError("");
+    try {
+      const people = await clubCalendarService.eventParticipants(eventId, members);
+      if (request !== detailRequest.current) return;
+      setParticipantPicker(people);
+      setSavedParticipantCount(people.filter(person => person.selected).length);
+      if (members) setNotice("Participant selection saved.");
+    } catch (error) {
+      if (request === detailRequest.current) setError(error instanceof Error ? error.message : "Could not load participants.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remindOutstanding(event: CalendarEvent) {
     setBusy(true);
     setNotice("");
@@ -957,6 +982,9 @@ export function ClubCalendarManager() {
               <h3 className="text-lg font-bold">Participants and attendance</h3>
               <p className="mt-1 text-sm text-slate-300">Track replies and record actual attendance separately.</p>
             </div>
+            {selected.status === "scheduled" && Date.parse(selected.starts_at) > Date.now() && <button type="button"
+              className="rounded-xl bg-lime-400 px-4 py-2 text-sm font-bold text-[#142008] disabled:opacity-50"
+              disabled={busy || detailsLoading} onClick={() => void loadParticipantSelection(selected.id)}>Add Participants</button>}
             <button type="button" className={button} disabled={detailsLoading} onClick={() => void open(selected, true)}>
               {detailsLoading ? "Refreshing…" : "Refresh responses"}
             </button>
@@ -969,6 +997,40 @@ export function ClubCalendarManager() {
                 .catch(() => setError("The clipboard is unavailable. Use Share to WhatsApp."))}>Copy invitation</button>
             </div>}
           </div>
+          {participantPicker && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Select event participants">
+            <h4 className="font-semibold">Select squad members</h4>
+            <p className="text-sm text-slate-300">Save who is taking part in this event. Communications recipients are checked separately.</p>
+            {!participantPicker.length && <p className="text-sm">Add players in Squad for this team and season, then reopen Add Participants.</p>}
+            {participantPicker.length > 0 && <>
+              <label className="block text-sm">Search squad
+                <input className={input} type="search" value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(rows => rows?.map(row => ({ ...row, selected: true })) ?? null)}>Select all</button>
+                <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(rows => rows?.map(row => ({ ...row, selected: false })) ?? null)}>Clear selection</button>
+              </div>
+              <ul className="max-h-72 space-y-1 overflow-y-auto">
+                {participantPicker.filter(row => row.name.toLowerCase().includes(participantSearch.trim().toLowerCase())).map(row =>
+                  <li key={row.id} className="rounded-lg bg-white/5 p-2">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" disabled={busy} checked={row.selected} onChange={event => {
+                        const checked = event.target.checked;
+                        setParticipantPicker(rows => rows?.map(item => item.id === row.id ? { ...item, selected: checked } : item) ?? null);
+                      }} />
+                      {row.name}{row.squadNumber !== null ? ` — Squad #${row.squadNumber}` : ""}
+                    </label>
+                    <p className="ml-5 text-xs text-slate-300">{row.recipientType === "player" ? "Direct contact" : row.guardianCount ? `${row.guardianCount} eligible guardian contacts` : "No eligible guardian contact found"}
+                      {" · "}Email: {row.emailRecipients} · WhatsApp: {row.whatsappRecipients}</p>
+                  </li>,
+                )}
+              </ul>
+              <p className="text-sm font-semibold">{participantPicker.filter(row => row.selected).length} of {participantPicker.length} players selected</p>
+              <p className="text-xs text-slate-300">Recipient counts reflect available contact details and consent. WhatsApp RSVP also requires template approval and sending readiness.</p>
+              <button type="button" className={button} disabled={busy} onClick={() => void loadParticipantSelection(selected.id,
+                participantPicker.filter(row => row.selected).map(row => row.id))}>Save participants ({participantPicker.filter(row => row.selected).length})</button>
+            </>}
+            <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(null)}>Close</button>
+          </section>}
           {notice && <p role="status" className="mt-2 text-sm text-lime-200">{notice}</p>}
           <dl className="my-4 grid grid-cols-3 gap-2 lg:grid-cols-6">
             {[{ label: "Invited", value: invited.length, tone: "" },
@@ -990,7 +1052,7 @@ export function ClubCalendarManager() {
             <div><dt className="text-xs text-slate-300">Attendance progress</dt><dd className="text-lg font-bold">{recorded} / {roster.length} ({attendanceRate}%)</dd></div>
           </dl>
           <nav aria-label="Event records" className="mb-4 flex flex-wrap gap-2 border-b border-[#30462c] pb-3">
-            <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants ({invited.length})</button>
+            <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants ({savedParticipantCount ?? invited.length})</button>
             <button type="button" className={button} aria-pressed={eventTab === "attendance"} onClick={() => setEventTab("attendance")}>Attendance ({recorded})</button>
           </nav>
           {eventTab === "participants" && <>

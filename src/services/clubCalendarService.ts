@@ -128,6 +128,15 @@ export const clubCalendarService = {
         : query.eq("id", event.id);
     checked(await query.select("id"));
   },
+  async eventParticipants(eventId: string, members?: string[]) {
+    return checked(await supabase.rpc("calendar_event_participants", {
+      p_event: eventId,
+      ...(members ? { p_members: members } : {}),
+    })) as {
+      id: string; name: string; selected: boolean; guardianCount: number; squadNumber: number | null;
+      recipientType: "player" | "guardian"; emailRecipients: number; whatsappRecipients: number;
+    }[];
+  },
   async attendance(event: CalendarEvent) {
     const [roster, attendance] = await Promise.all([
       supabase

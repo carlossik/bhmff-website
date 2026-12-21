@@ -112,7 +112,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             insert into public.club_team_seasons values ('${org}','${season}','${team}','active');
             alter table public.club_players alter column id set default gen_random_uuid(),
                 add column last_name text, add column photo_url text, add column public_name_enabled boolean,
-                add column email text, add column phone text, add column active boolean, add column updated_at timestamptz;
+                add column email text, add column phone text, add column active boolean default true, add column updated_at timestamptz;
             alter table public.club_squad_members alter column id set default gen_random_uuid(),
                 add column squad_number integer, add column position text, add column sign_on_fee_amount numeric,
                 add column sign_on_fee_status text, add column notes text, add column updated_at timestamptz;
@@ -154,6 +154,20 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await db.exec("update teams set age_group='Adults'")
         assert.ok((await statuses()).some(row => row.guardian_status === 'direct'))
 
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001300_calendar_event_participants.sql', import.meta.url), 'utf8'))
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001900_calendar_participant_channel_preview.sql', import.meta.url), 'utf8'))
+        const roster = async (selected = null, eventId = event) => (await db.query(
+            'select public.calendar_event_participants($1,$2) as participants', [eventId,selected])).rows[0].participants
+        await assert.rejects(roster([],otherOrg),{code:'42501'})
+        await assert.rejects(roster([otherOrg]),{code:'22023'})
+        await db.query('select public.verify_calendar_guardian($1,$2,false)', [guardian, sibling])
+        const rows = await roster([id(11),id(11)])
+        assert.equal(rows.filter(row => row.selected).length,1)
+        assert.equal(rows.find(row => row.id===id(11)).emailRecipients,1)
+        assert.equal(rows.find(row => row.id===id(11)).recipientType,'guardian')
+        assert.equal(rows.find(row => row.name==='Explicit adult').recipientType,'player')
+        assert.equal(rows.find(row => row.name==='Explicit adult').emailRecipients,0)
+        assert.equal((await roster([])).filter(row => row.selected).length,0)
         await db.exec('delete from public.organisation_memberships')
         await db.exec('update teams set age_group = null')
         assert.equal(await allowed(direct), false)
