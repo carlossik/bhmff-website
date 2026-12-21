@@ -80,6 +80,7 @@ export function ClubCalendarManager() {
   const [form, setForm] = useState<CalendarDraft | null>(null);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [roster, setRoster] = useState<
     { id: string; name: string; attendance: string }[]
   >([]);
@@ -167,6 +168,7 @@ export function ClubCalendarManager() {
     setForm(null);
     setEditing(null);
     setTeam("all");
+    setSelectedDate(null);
     setTeams([]);
     setSeasons([]);
     let active = true;
@@ -241,7 +243,11 @@ export function ClubCalendarManager() {
   const days = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   ).getUTCDate();
+  const canSchedule = teams.length > 0 && seasons.length > 0;
+  const today = calendarDate(new Date().toISOString(), "Europe/London");
   function newEvent(date = `${month}-01`) {
+    if (!canSchedule) return;
+    setSelectedDate(date);
     setEditing(null);
     setForm({
       ...fresh(),
@@ -414,7 +420,7 @@ export function ClubCalendarManager() {
           type="button"
           className={button}
           onClick={() => newEvent()}
-          disabled={!teams.length || !seasons.length}
+          disabled={!canSchedule}
         >
           + New session
         </button>
@@ -476,11 +482,11 @@ export function ClubCalendarManager() {
         </p>
       )}
       <div className="overflow-x-auto rounded-2xl border border-white/10">
-        <div className="grid min-w-[560px] grid-cols-7">
+        <div className="grid grid-cols-7">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
             <div
               key={d}
-              className="border-b border-white/10 p-2 text-center text-xs font-bold text-slate-400"
+              className="border-b border-white/10 px-0.5 py-2 text-center text-[10px] font-bold text-slate-400 sm:text-xs"
             >
               {d}
             </div>
@@ -491,18 +497,21 @@ export function ClubCalendarManager() {
             return (
               <div
                 key={i}
-                className="min-h-28 border-b border-r border-white/10 p-2"
+                className={`relative min-h-20 min-w-0 border-b border-r border-white/10 p-0.5 sm:min-h-28 sm:p-2 ${day > 0 && selectedDate === date ? "bg-lime-400/10 ring-1 ring-inset ring-lime-300/60" : ""}`}
               >
                 {day > 0 && (
                   <>
-                    <button
+                    {canSchedule ? <button
                       type="button"
                       onClick={() => newEvent(date)}
-                      className="mb-2 text-xs font-bold"
+                      className="absolute inset-0 flex cursor-pointer items-start rounded-sm p-0.5 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-300 sm:p-2"
                       aria-label={`Add event on ${date}`}
+                      aria-current={date === today ? "date" : undefined}
                     >
-                      {day}
-                    </button>
+                      <span className={`inline-flex min-w-5 justify-center rounded-full text-xs font-bold ${date === today ? "bg-lime-300 text-[#142008]" : ""}`}>{day}</span>
+                    </button> : <span aria-current={date === today ? "date" : undefined}
+                      className={`absolute left-0.5 top-0.5 inline-flex min-w-5 justify-center rounded-full text-xs font-bold sm:left-2 sm:top-2 ${date === today ? "bg-lime-300 text-[#142008]" : ""}`}>{day}</span>}
+                    <div className="pointer-events-none relative mt-5 sm:mt-6">
                     {shown
                       .filter(
                         (e) => calendarDate(e.starts_at, e.timezone) === date,
@@ -512,7 +521,7 @@ export function ClubCalendarManager() {
                           key={e.id}
                           type="button"
                           onClick={() => void open(e)}
-                          className={`mb-1 block w-full rounded-lg p-2 text-left text-xs ${e.status === "cancelled" ? "bg-red-400/10 line-through" : "bg-lime-400/10"}`}
+                          className={`pointer-events-auto mb-1 block w-full min-w-0 wrap-break-word rounded-lg px-1 py-1.5 text-left text-[10px] sm:p-2 sm:text-xs ${e.status === "cancelled" ? "bg-red-400/10 line-through" : "bg-lime-400/10"}`}
                         >
                           {new Intl.DateTimeFormat("en-GB", {
                             timeZone: e.timezone,
@@ -526,7 +535,7 @@ export function ClubCalendarManager() {
                       .map((f) => (
                         <div
                           key={f.id}
-                          className="mb-1 rounded-lg bg-blue-400/10 p-2 text-xs"
+                          className="mb-1 min-w-0 wrap-break-word rounded-lg bg-blue-400/10 px-1 py-1.5 text-[10px] sm:p-2 sm:text-xs"
                         >
                           Match · {f.kickoff_time?.slice(0, 5) || "TBC"}
                           <br />
@@ -534,6 +543,7 @@ export function ClubCalendarManager() {
                           {f.club_opponents?.name || "Opponent"}
                         </div>
                       ))}
+                    </div>
                   </>
                 )}
               </div>
