@@ -102,6 +102,8 @@ export function ClubCalendarManager() {
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("automatic");
   const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
 
+  const [participantPicker, setParticipantPicker] = useState<Awaited<ReturnType<typeof clubCalendarService.eventParticipants>> | null>(null);
+  const [participantSearch, setParticipantSearch] = useState("");
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -321,6 +323,8 @@ export function ClubCalendarManager() {
       setResponseSearch("");
       setResponseOrder("name");
       setEventTab("participants");
+      setParticipantPicker(null);
+      setParticipantSearch("");
       setEventAction(null);
       setSelectedReminderKeys([]);
       setRoster([]);
@@ -391,6 +395,22 @@ export function ClubCalendarManager() {
     }, 30000);
     return () => { active = false; window.clearInterval(timer); };
   }, [selected?.id, detailsLoading]);
+
+  async function loadParticipantSelection(eventId: string, members?: string[]) {
+    const request = detailRequest.current;
+    setBusy(true);
+    setError("");
+    try {
+      const people = await clubCalendarService.eventParticipants(eventId, members);
+      if (request !== detailRequest.current) return;
+      setParticipantPicker(people);
+      if (members) setNotice("Participant selection saved.");
+    } catch (error) {
+      if (request === detailRequest.current) setError(error instanceof Error ? error.message : "Could not load participants.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function previewBroadcast(eventId: string) {
     const request = detailRequest.current;
@@ -1001,6 +1021,8 @@ export function ClubCalendarManager() {
               {detailsLoading ? "Refreshing…" : "Refresh responses"}
             </button>
             <nav aria-label="Event actions" className="flex flex-wrap gap-2">
+              {selected.status === "scheduled" && Date.parse(selected.starts_at) > Date.now() && <button type="button" className={button}
+                disabled={busy || detailsLoading} onClick={() => void loadParticipantSelection(selected.id)}>Add Participants</button>}
               <button type="button" className={button} aria-pressed={eventAction === "share"} onClick={() => setEventAction("share")}>Share</button>
               {selected.status === "scheduled" && <button type="button" className={button} aria-pressed={eventAction === "reminders"} onClick={() => setEventAction("reminders")}>Reminders</button>}
               <button type="button" className={button} disabled={broadcastLoading || detailsLoading}
@@ -1008,6 +1030,37 @@ export function ClubCalendarManager() {
               <button type="button" className={button} aria-pressed={eventAction === "summary"} onClick={() => setEventAction("summary")}>Event summary</button>
             </nav>
           </div>
+          {participantPicker && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Select event participants">
+            <h4 className="font-semibold">Select squad members</h4>
+            <p className="text-sm text-slate-300">Save who is taking part in this event. Communications recipients are checked separately.</p>
+            {!participantPicker.length && <p className="text-sm">Add players in Squad for this team and season, then reopen Add Participants.</p>}
+            {participantPicker.length > 0 && <>
+              <label className="block text-sm">Search squad
+                <input className={input} type="search" value={participantSearch} onChange={event => setParticipantSearch(event.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(rows => rows?.map(row => ({ ...row, selected: true })) ?? null)}>Select all</button>
+                <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(rows => rows?.map(row => ({ ...row, selected: false })) ?? null)}>Clear selection</button>
+              </div>
+              <ul className="max-h-72 space-y-1 overflow-y-auto">
+                {participantPicker.filter(row => row.name.toLowerCase().includes(participantSearch.trim().toLowerCase())).map(row =>
+                  <li key={row.id} className="rounded-lg bg-white/5 p-2">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" disabled={busy} checked={row.selected} onChange={event => {
+                        const checked = event.target.checked;
+                        setParticipantPicker(rows => rows?.map(item => item.id === row.id ? { ...item, selected: checked } : item) ?? null);
+                      }} />
+                      {row.name}
+                    </label>
+                    <p className="ml-5 text-xs text-slate-300">{row.guardianCount ? `${row.guardianCount} eligible guardian contacts` : "No eligible guardian contact found"}</p>
+                  </li>,
+                )}
+              </ul>
+              <button type="button" className={button} disabled={busy} onClick={() => void loadParticipantSelection(selected.id,
+                participantPicker.filter(row => row.selected).map(row => row.id))}>Save participants ({participantPicker.filter(row => row.selected).length})</button>
+            </>}
+            <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(null)}>Close</button>
+          </section>}
           {eventAction === "share" && <div className="mt-3 flex flex-wrap gap-2" aria-label="Share event notice">
             <a className={button} target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share on WhatsApp</a>
             <a className={button} href={`mailto:?subject=Club%20session&body=${encodeURIComponent(shareSessionNotice)}`}>Share via email</a>
