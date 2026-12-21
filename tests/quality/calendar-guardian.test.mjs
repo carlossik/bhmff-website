@@ -205,7 +205,12 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         const maybe = async eventId =>
             (await db.query('select public.queue_calendar_maybe_followups($1) as count', [eventId])).rows[0].count
         await assert.rejects(maybe(otherOrg), { code: '42501' })
-        assert.equal(await maybe(event), 1)
+        await db.query(`insert into public.club_calendar_rsvp_followups(event_id,invitation_id,recipient_key,requested_by,status)
+            select event_id,id,squad_member_id,$3,'accepted' from public.club_calendar_reminders
+            where event_id=$1 and squad_member_id=$2 and channel='email' limit 1`, [event,id(10),id(99)])
+        assert.equal(await maybe(event), 0, 'legacy deduplication blocks a later Maybe')
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001600_calendar_reminder_category_deduplication.sql', import.meta.url), 'utf8'))
+        assert.equal(await maybe(event), 1, 'a previously reminded child can receive one Maybe reminder')
         assert.equal(await maybe(event), 0)
         const pendingMaybe = (await db.query("select invitation_id from club_calendar_rsvp_followups where reminder_kind='maybe'")).rows[0]
         const maybeEligible = async () => (await db.query("select public.calendar_followup_eligible($1,'maybe') as eligible",
