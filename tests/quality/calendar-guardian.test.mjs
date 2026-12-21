@@ -103,6 +103,46 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         assert.deepEqual((await targets()).rows, [{ squad_member_id: id(11) }])
         await db.query('select public.verify_calendar_guardian($1,$2,true)', [guardian, sibling])
         assert.equal(await allowed(guardian), false)
+        await db.exec(`
+            create table public.profiles(id uuid primary key,active boolean);
+            create table public.organisation_memberships(organisation_id uuid,user_id uuid,active boolean,role text);
+            create table public.club_team_seasons(organisation_id uuid,season_id uuid,team_id uuid,status text);
+            insert into public.profiles values ('${id(99)}',true);
+            insert into public.organisation_memberships values ('${org}','${id(99)}',true,'super_admin');
+            insert into public.club_team_seasons values ('${org}','${season}','${team}','active');
+            alter table public.club_players alter column id set default gen_random_uuid(),
+                add column last_name text, add column photo_url text, add column public_name_enabled boolean,
+                add column email text, add column phone text, add column active boolean, add column updated_at timestamptz;
+            alter table public.club_squad_members alter column id set default gen_random_uuid(),
+                add column squad_number integer, add column position text, add column sign_on_fee_amount numeric,
+                add column sign_on_fee_status text, add column notes text, add column updated_at timestamptz;
+            alter table public.communication_contacts alter column id set default gen_random_uuid(), alter column active set default true,
+                add column relationship_label text, add column operational_sms_enabled boolean, add column display_name text;
+        `)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261218000300_guardian_verification_membership.sql', import.meta.url), 'utf8'))
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261218000400_squad_guardian_matching.sql', import.meta.url), 'utf8'))
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001700_atomic_squad_player_registration.sql', import.meta.url), 'utf8'))
+        const save = (name, age, guardians, club = org) => db.query(
+            'select public.save_squad_player_registration($1,$2,$3,null,$4::jsonb,$5,$6::jsonb)',
+            [club, season, team, JSON.stringify({ first_name: name, registration_status: 'registered', sign_on_fee_status: 'not_due' }),
+                age, JSON.stringify(guardians)],
+        )
+        const freshGuardian = { name: 'Synthetic adult', relationship: 'Parent', email: 'atomic@example.invalid',
+            preference: 'email', email_consent: true, authorised: true }
+        await assert.rejects(save('Missing', 'minor', []), { code: '22023' })
+        await assert.rejects(save('Misclassified', 'adult', []), { code: '22023' })
+        await assert.rejects(save('Rollback', 'minor', [freshGuardian,{...freshGuardian,email:'invalid'}]), { code: '22023' })
+        assert.equal((await db.query("select count(*)::int n from club_players where first_name='Rollback'")).rows[0].n,0)
+        assert.equal((await db.query("select count(*)::int n from communication_contacts where email='atomic@example.invalid'")).rows[0].n,0)
+        await save('Atomic child one','minor',[freshGuardian])
+        const contact = (await db.query("select id from communication_contacts where email='atomic@example.invalid'")).rows[0].id
+        await save('Atomic child two','minor',[{ contact_id: contact, authorised:true }])
+        assert.equal((await db.query("select count(*)::int n from club_calendar_guardians where contact_id=$1 and revoked_at is null",[contact])).rows[0].n,2)
+        await assert.rejects(save('Duplicate','minor',[freshGuardian]),{ code:'23505' })
+        await assert.rejects(save('Other club','minor',[{ contact_id: contact, authorised:true }],otherOrg),{ code:'42501' })
+        await db.exec("update teams set age_group='Adults'")
+        await save('Explicit adult','adult',[])
+        await db.exec('delete from public.organisation_memberships')
         await db.exec('update teams set age_group = null')
         assert.equal(await allowed(direct), false)
         await db.exec("update teams set age_group = 'Vets'")
@@ -114,10 +154,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await db.exec(`
             reset role;
             alter table public.organisations add column organisation_type text not null default 'club';
-            create table public.profiles(id uuid primary key, active boolean not null);
-            create table public.organisation_memberships(organisation_id uuid, user_id uuid, active boolean, role text);
             create table public.club_calendar_coaches(organisation_id uuid, team_id uuid, user_id uuid);
-            insert into public.profiles values ('${id(99)}',true);
         `)
         await db.exec(await readFile(new URL('../../supabase/migrations/20261220000600_calendar_workspace_authority.sql', import.meta.url), 'utf8'))
         const canManage = async (club = org, squad = team) =>

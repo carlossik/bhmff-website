@@ -238,6 +238,19 @@ function teamStorageKey(
     return `tournamenthq-club-team:${organisationId}:${seasonId}`
 }
 
+type GuardianDraft = {
+    contact_id: string; name: string; relationship: string; email: string; phone: string;
+    preference: 'email' | 'whatsapp' | 'none'; email_consent: boolean; whatsapp_consent: boolean; authorised: boolean;
+}
+const emptyGuardian = (): GuardianDraft => ({
+    contact_id: '', name: '', relationship: '', email: '', phone: '', preference: 'none',
+    email_consent: false, whatsapp_consent: false, authorised: false,
+})
+const youthTeam = (ageGroup: string | null | undefined) => {
+    const match = ageGroup?.trim().match(/^(?:u|under[ -]*)([0-9]+)/i)
+    return !!match && Number(match[1]) <= 18
+}
+
 export function SquadManager({ initialSelection }: { initialSelection?: { seasonId: string; teamId: string } }) {
     const {
         currentOrganisation,
@@ -269,6 +282,13 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
     const [teamId, setTeamId] =
         useState(initialSelection?.teamId ?? '')
 
+    const [age, setAge] = useState<'' | 'minor' | 'adult'>('')
+    const [guardianDrafts, setGuardianDrafts] = useState<GuardianDraft[]>([])
+    const [guardianChoices, setGuardianChoices] = useState<{ contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]>([])
+    const [guardianLoadError, setGuardianLoadError] = useState(false)
+    const [adultPreference, setAdultPreference] = useState<'email' | 'whatsapp' | 'none'>('none')
+    const [adultEmailConsent, setAdultEmailConsent] = useState(false)
+    const [adultWhatsAppConsent, setAdultWhatsAppConsent] = useState(false)
     const [members, setMembers] =
         useState<
             ClubSquadMember[]
@@ -662,7 +682,32 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
         )
     }
 
+    const requiresGuardian = youthTeam(selectedTeamSeason?.team.age_group)
+    useEffect(() => {
+        if (!showForm || !organisationId || !teamId || age !== 'minor') return
+        let active = true
+        setGuardianChoices([])
+        setGuardianLoadError(false)
+        void supabase.rpc('list_squad_guardian_matches', {
+            p_org: organisationId, p_team: teamId, p_player: editingMember?.player.id ?? null,
+        }).then(({ data, error: loadError }) => {
+            if (!active) return
+            if (loadError) setGuardianLoadError(true)
+            else setGuardianChoices(data ?? [])
+        })
+        return () => { active = false }
+    }, [showForm, organisationId, teamId, age, editingMember?.player.id])
+
+    function changeGuardian<K extends keyof GuardianDraft>(index: number, field: K, value: GuardianDraft[K]) {
+        setGuardianDrafts(rows => rows.map((row, i) => i === index ? { ...row, [field]: value } : row))
+    }
+
     function openCreate() {
+        setAge(requiresGuardian ? 'minor' : '')
+        setGuardianDrafts(requiresGuardian ? [emptyGuardian()] : [])
+        setAdultPreference('none')
+        setAdultEmailConsent(false)
+        setAdultWhatsAppConsent(false)
         setEditingMember(null)
         setForm(emptyForm)
         setPhotoFile(null)
@@ -673,6 +718,11 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
     function openEdit(
         member: ClubSquadMember,
     ) {
+        setAge(requiresGuardian ? 'minor' : member.player.squad_age_classification ?? '')
+        setGuardianDrafts([])
+        setAdultPreference(member.player.squad_contact_preference ?? 'none')
+        setAdultEmailConsent(member.player.squad_email_consent ?? false)
+        setAdultWhatsAppConsent(member.player.squad_whatsapp_consent ?? false)
         setEditingMember(member)
         setPhotoFile(null)
 
@@ -742,6 +792,14 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
             return
         }
 
+        if (!age) {
+            setError('Confirm whether the player is under 18 or a verified adult.')
+            return
+        }
+        if (age === 'minor' && !guardianDrafts.length && !guardianChoices.some(item => item.linked)) {
+            setError('Add or select at least one authorised guardian.')
+            return
+        }
         try {
             setSaving(true)
             setError(null)
@@ -754,11 +812,12 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                 uploadedPath = uploaded?.path ?? null
                 const values = { ...form, photo_url: uploaded?.url ?? form.photo_url }
                 savedPhotoUrl = values.photo_url
-                if (editingMember) {
-                    await clubSquadService.updateMember(editingMember, values)
-                } else {
-                    await clubSquadService.createMember(organisationId, seasonId, teamId, values)
-                }
+                await clubSquadService.saveRegistration({
+                    organisationId, seasonId, teamId, memberId: editingMember?.id, age,
+                    values: { ...values, squad_contact_preference: adultPreference,
+                        squad_email_consent: adultEmailConsent, squad_whatsapp_consent: adultWhatsAppConsent },
+                    guardians: age === 'minor' ? guardianDrafts : [],
+                })
             } catch (saveError) {
                 if (uploadedPath) {
                     try { await clubSquadService.removeUploadedPhoto(uploadedPath) }
@@ -1784,6 +1843,7 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                                     {photoFile && <p className="mt-2 text-xs">{photoFile.name} selected</p>}
                                 </div>
 
+                                {age === "adult" && <>
                                 <label className="text-sm font-semibold text-slate-300">
                                     Email
                                     <input
@@ -1821,6 +1881,7 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                                     />
                                 </label>
 
+                                </>}
                                 <label className="text-sm font-semibold text-slate-300">
                                     Registration
                                     <select
@@ -1954,6 +2015,56 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
                                 </label>
                             </div>
 
+                            <section className="space-y-3 rounded-xl border border-white/10 p-4" aria-label="Player age and communications">
+                                <label className="block text-sm">Age classification
+                                    <select required value={age} disabled={requiresGuardian} className="ml-2 rounded bg-[#102017] p-2"
+                                        onChange={event => {
+                                            const value = event.target.value as typeof age
+                                            setAge(value)
+                                            if (value === 'minor' && !editingMember) setGuardianDrafts([emptyGuardian()])
+                                        }}>
+                                        <option value="">Choose classification</option>
+                                        <option value="minor">Under 18 or youth team</option>
+                                        <option value="adult">Verified adult (18+)</option>
+                                    </select>
+                                </label>
+                                {age === 'adult' && <div className="space-y-2 text-sm">
+                                    <label>Preferred channel <select value={adultPreference} onChange={event => setAdultPreference(event.target.value as typeof adultPreference)}>
+                                        <option value="none">No preference</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option>
+                                    </select></label>
+                                    <label className="block"><input type="checkbox" checked={adultEmailConsent} onChange={e => setAdultEmailConsent(e.target.checked)} /> Agreed to receive operational email</label>
+                                    <label className="block"><input type="checkbox" checked={adultWhatsAppConsent} onChange={e => setAdultWhatsAppConsent(e.target.checked)} /> Agreed to receive operational WhatsApp</label>
+                                </div>}
+                                {age === 'minor' && <div className="space-y-3">
+                                    <h3 className="font-bold">Parent or guardian</h3>
+                                    {guardianLoadError && <p role="alert">Existing guardians could not be loaded.</p>}
+                                    {guardianChoices.filter(item => item.linked).map(item =>
+                                        <p key={item.contact_id} className="text-sm">{item.display_name} · Verified guardian</p>,
+                                    )}
+                                    {guardianDrafts.map((guardian, index) => <fieldset key={index} className="space-y-2 rounded border border-white/15 p-3 text-sm">
+                                        <legend>Guardian {index + 1}</legend>
+                                        <label className="block">Existing guardian <select className="ml-2 rounded bg-[#102017] p-2"
+                                            value={guardian.contact_id} onChange={e => changeGuardian(index, 'contact_id', e.target.value)}>
+                                            <option value="">Enter a new guardian</option>
+                                            {guardianChoices.filter(item => !item.linked && !guardianDrafts.some((row, other) => other !== index && row.contact_id === item.contact_id)).map(item =>
+                                                <option key={item.contact_id} value={item.contact_id}>{item.display_name} · {item.destination_hint}</option>)}
+                                        </select></label>
+                                        {!guardian.contact_id && <>
+                                            {([['name','Full name','text'],['relationship','Relationship','text'],['email','Email','email'],['phone','Mobile in international format','tel']] as const).map(([field,label,type]) =>
+                                                <label key={field} className="block">{label}<input type={type} required={field === 'name' || field === 'relationship'}
+                                                    className="ml-2 rounded bg-[#102017] p-2" value={guardian[field]} onChange={e => changeGuardian(index, field, e.target.value)} /></label>)}
+                                            <label className="block">Preferred channel <select value={guardian.preference} onChange={e => changeGuardian(index, 'preference', e.target.value as GuardianDraft['preference'])}>
+                                                <option value="none">No preference</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option>
+                                            </select></label>
+                                            <label className="block"><input type="checkbox" checked={guardian.email_consent} onChange={e => changeGuardian(index, 'email_consent', e.target.checked)} /> Agreed to receive operational email</label>
+                                            <label className="block"><input type="checkbox" checked={guardian.whatsapp_consent} onChange={e => changeGuardian(index, 'whatsapp_consent', e.target.checked)} /> Agreed to receive operational WhatsApp</label>
+                                        </>}
+                                        <label className="block"><input type="checkbox" required checked={guardian.authorised} onChange={e => changeGuardian(index, 'authorised', e.target.checked)} /> I verified this guardian is authorised to respond for the player.</label>
+                                        <button type="button" className="text-lime-300" onClick={() => setGuardianDrafts(rows => rows.filter((_, i) => i !== index))}>Remove guardian entry</button>
+                                    </fieldset>)}
+                                    {guardianDrafts.length < 5 && <button type="button" className="text-lime-300" onClick={() => setGuardianDrafts(rows => [...rows, emptyGuardian()])}>Add guardian</button>}
+                                </div>}
+                            </section>
                             <div className="flex justify-end gap-3 border-t border-white/10 p-6">
                                 <button
                                     type="button"
