@@ -29,6 +29,10 @@ export interface ClubSquadMember {
     updated_at: string
     player: {
         id: string
+        squad_age_classification?: 'minor' | 'adult' | null
+        squad_contact_preference?: 'email' | 'whatsapp' | 'none' | null
+        squad_email_consent?: boolean
+        squad_whatsapp_consent?: boolean
         first_name: string
         last_name: string
         photo_url: string | null
