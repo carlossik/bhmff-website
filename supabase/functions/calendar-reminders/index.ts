@@ -60,7 +60,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
       failed = 0;
     const followups = await admin.rpc("claim_calendar_rsvp_followups", { p_limit: 25 });
     if (followups.error) throw followups.error;
-    const jobs = [...(claims ?? []), ...(followups.data ?? [])];
+    const roster = Deno.env.get("THQ_CALENDAR_ROSTER_EMAIL_ENABLED") === "true"
+      ? await admin.rpc("claim_calendar_roster_email", { p_limit: 25 })
+      : { data: [], error: null };
+    if (roster.error) throw roster.error;
+    const jobs = [...(claims ?? []), ...(followups.data ?? []), ...(roster.data ?? [])];
     for (const claim of jobs) {
       const followupId = claim.followup_id as string | undefined;
       const trackingTable = followupId ? "club_calendar_rsvp_followups" : "club_calendar_reminders";

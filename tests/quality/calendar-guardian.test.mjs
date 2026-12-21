@@ -284,6 +284,26 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         assert.equal(await canManage(), false)
         await db.query('insert into public.club_calendar_coaches values ($1,$2,$3)',[org,team,id(99)])
         assert.equal(await canManage(), true)
+        await db.exec(`
+            alter table public.club_players add column squad_age_classification text;
+            create function extensions.gen_random_bytes(integer) returns bytea language sql as $$ select decode(md5(gen_random_uuid()::text) || md5(gen_random_uuid()::text),'hex') $$;
+        `)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220002100_calendar_roster_email_queue.sql', import.meta.url), 'utf8'))
+        await db.query('insert into club_calendar_events(id,organisation_id,team_id,season_id) values ($1,$2,$3,$4)',[id(45),org,team,season])
+        await db.query('select public.calendar_event_participants($1,$2)',[id(45),[id(10),id(11)]])
+        const enqueue = async (members, confirmed=true) => (await db.query(
+            'select public.queue_calendar_roster_email($1,$2,$3) as n',[id(45),members,confirmed])).rows[0].n
+        await assert.rejects(enqueue([id(10)],false),{code:'22023'})
+        await assert.rejects(enqueue([otherOrg]),{code:'22023'})
+        assert.equal(await enqueue([id(10),id(10)]),2, 'each of two verified guardians is queued once')
+        assert.equal(await enqueue([id(10)]),0)
+        const claims = (await db.query('select job_id from public.claim_calendar_roster_email(25)')).rows
+        assert.equal(claims.length,2)
+        for (const claim of claims) {
+            assert.equal((await db.query('select squad_member_id from public.club_calendar_reminders where id=$1',[claim.job_id])).rows[0].squad_member_id,id(10))
+        }
+        assert.equal((await db.query('select job_id from public.claim_calendar_roster_email(25)')).rows.length,0)
+        assert.equal((await db.query("select has_function_privilege('authenticated','public.claim_calendar_roster_email(integer)','EXECUTE') allowed")).rows[0].allowed,false)
         await db.exec('update public.profiles set active=false')
         assert.equal(await canManage(), false)
     } finally {
