@@ -1,5 +1,6 @@
 import { SquadGuardianMatch } from './SquadGuardianMatch'
 import {
+    Component,
     useCallback,
     useEffect,
     useMemo,
@@ -8,6 +9,7 @@ import {
 } from 'react'
 import type {
     FormEvent,
+    ReactNode,
 } from 'react'
 import {
     Download,
@@ -251,7 +253,31 @@ const youthTeam = (ageGroup: string | null | undefined) => {
     return !!match && Number(match[1]) <= 18
 }
 
-export function SquadManager({ initialSelection }: { initialSelection?: { seasonId: string; teamId: string } }) {
+type SquadManagerProps = { initialSelection?: { seasonId: string; teamId: string } }
+
+class SquadErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    state = { failed: false }
+
+    static getDerivedStateFromError() {
+        return { failed: true }
+    }
+
+    render() {
+        if (!this.state.failed) return this.props.children
+
+        return <section role="alert" className="space-y-3 rounded-xl border border-white/15 p-4">
+            <p>Squad couldn’t load. Unsaved changes may need to be entered again.</p>
+            <button type="button" className="rounded-lg border border-lime-400/40 px-3 py-2 text-lime-300"
+                onClick={() => this.setState({ failed: false })}>Retry Squad</button>
+        </section>
+    }
+}
+
+export function SquadManager(props: SquadManagerProps) {
+    return <SquadErrorBoundary><SquadWorkspace {...props} /></SquadErrorBoundary>
+}
+
+function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const {
         currentOrganisation,
     } = useOrganisation()
@@ -688,13 +714,13 @@ export function SquadManager({ initialSelection }: { initialSelection?: { season
         let active = true
         setGuardianChoices([])
         setGuardianLoadError(false)
-        void supabase.rpc('list_squad_guardian_matches', {
-            p_org: organisationId, p_team: teamId, p_player: editingMember?.player.id ?? null,
-        }).then(({ data, error: loadError }) => {
-            if (!active) return
-            if (loadError) setGuardianLoadError(true)
-            else setGuardianChoices(data ?? [])
-        })
+        void clubSquadService.listGuardianMatches(organisationId, teamId, editingMember?.player.id)
+            .then(rows => {
+                if (active) setGuardianChoices(rows)
+            })
+            .catch(() => {
+                if (active) setGuardianLoadError(true)
+            })
         return () => { active = false }
     }, [showForm, organisationId, teamId, age, editingMember?.player.id])
 

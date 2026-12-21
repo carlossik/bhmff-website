@@ -216,6 +216,14 @@ export const clubSquadService = {
         ).map(mapRow)
     },
 
+    async listGuardianMatches(organisationId: string, teamId: string, playerId?: string) {
+        const { data, error } = await supabase.rpc('list_squad_guardian_matches', {
+            p_org: organisationId, p_team: teamId, p_player: playerId ?? null,
+        })
+        throwSupabaseError(error, 'Failed to load guardian contacts')
+        return (data ?? []) as { contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]
+    },
+
     async saveRegistration(input: {
         organisationId: string; seasonId: string; teamId: string; memberId?: string
         age: 'minor' | 'adult'; values: ClubSquadMemberFormValues & {
