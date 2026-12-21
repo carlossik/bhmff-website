@@ -4,6 +4,7 @@ import {
     templateSlug, templateVariables, validateTemplate, type TemplateBlueprint, type TemplateDraft, type TemplateManagementService,
     type ProviderTemplateSummary, type TemplateRecord, type TemplateReviewEvent,
 } from '../../../supabase/functions/_shared/whatsapp/templates'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import './templateManagement.css'
 
 type Screen = 'library' | 'editor' | 'reviews'
@@ -192,8 +193,9 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
                     <small>{item.draft.category} · {item.draft.locale}</small>
                     <h4>{item.title}</h4><p>{item.draft.purpose}</p><p>{item.eligibility}</p>
                     <p className="wa-sample">{sampleMessage(item.draft)}</p>
+                    {local && <div><StatusBadge status={templateState(local)} theme="dark" /></div>}
                     {local ? <button type="button" onClick={() => { setReviewSearch(local.draft.name); setReviewFilter(''); setScreen('reviews') }}>
-                        View {item.title} ({label(templateState(local))})
+                        View {item.title}
                     </button> : externallyExisting(item) ? <p>Already exists in Meta</p> : <>
                         <button type="button" onClick={() => edit(undefined, item)}>Use {item.title}</button>
                         <label><span><input type="checkbox" checked={starterKeys.includes(item.key)} onChange={event =>
@@ -267,10 +269,8 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             <h3 ref={focusTarget} tabIndex={-1}>WhatsApp Template Approvals</h3>
             <p>{approved} current Utility {approved === 1 ? 'template' : 'templates'} eligible for review in the message composer.</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {(['APPROVED', 'PENDING', 'REJECTED', 'DRAFT'] as const).map(state => <div key={state} className="rounded-xl bg-[#102017] p-3">
-                    <strong className="block text-lg">{loading ? '—' : records.filter(item => templateState(item) === state).length}</strong>
-                    <span className="capitalize text-slate-300">{label(state)}</span>
-                </div>)}
+                {(['APPROVED', 'PENDING', 'REJECTED', 'DRAFT'] as const).map(state => <StatusBadge key={state} status={state} theme="dark"
+                    count={loading ? '—' : records.filter(item => templateState(item) === state).length} />)}
             </div>
             <div className="wa-template-controls">
                 <label>Search submissions<input value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} /></label>
@@ -288,8 +288,8 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
                     <thead><tr><th scope="col">Template</th><th scope="col">Workspace status</th><th scope="col">Meta status</th><th scope="col">Last sync</th><th scope="col">Actions</th></tr></thead>
                     <tbody>{reviewRows.map(item => <tr key={item.id}>
                         <td>{templateTitle(item.draft.name)}<small>{item.draft.category} · {item.draft.locale} · Revision {item.revision}</small></td>
-                        <td><strong>{label(item.localState)}</strong></td>
-                        <td><strong>{item.providerState ? label(item.providerState) : 'Awaiting Meta'}</strong>
+                        <td><StatusBadge status={item.localState} theme="dark" /></td>
+                        <td><StatusBadge status={item.providerState ?? "Awaiting Meta"} theme="dark" />
                             {item.providerCategory && item.providerCategory !== item.draft.category && <small>Meta category: {item.providerCategory}</small>}
                             {(item.needsSync || (item.syncedAt && Date.now() - Date.parse(item.syncedAt) > 86400000)) &&
                                 <small>Needs synchronisation</small>}
@@ -313,7 +313,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             {existing && <section className="wa-review" aria-label="Existing provider templates">
                 <h4>Templates already in this Meta account</h4>
                 {existing.length ? <ul>{existing.filter(item => within(item.name, reviewSearch) && (!reviewFilter || reviewFilter === item.status)).map(item =>
-                    <li key={item.id}>{item.name} · {item.language} · {item.category ?? 'Category unknown'} · {label(item.status)}</li>)}</ul> :
+                    <li key={item.id}>{item.name} · {item.language} · {item.category ?? 'Category unknown'} · <StatusBadge status={item.status} theme="dark" /></li>)}</ul> :
                     <p>No existing provider templates were returned.</p>}
             </section>}
             {selected && <section className="wa-review" aria-label="Template review history">
@@ -323,7 +323,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
                     : label(selected.reason)}</p>}
                 {selected.quality && <p>Meta quality: {label(selected.quality)}</p>}
                 {events.length ? <ol>{events.map((event, index) => <li key={index}>
-                    {new Date(event.at).toLocaleString('en-GB')} · {label(event.source)} · {label(event.state)}
+                    {new Date(event.at).toLocaleString('en-GB')} · {label(event.source)} · <StatusBadge status={event.state} theme="dark" />
                     {event.reason && <> · {label(event.reason)}</>}
                 </li>)}</ol> : <p>No review events recorded.</p>}
                 <button type="button" onClick={() => setSelected(null)}>Close history</button>
