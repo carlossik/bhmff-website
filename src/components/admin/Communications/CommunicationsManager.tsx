@@ -3,6 +3,7 @@ import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
 import { ClubEmailSettings } from './ClubEmailSettings'
+import { ClubReceivedEmail } from './ClubReceivedEmail'
 import {
     useCallback,
     useEffect,
@@ -639,6 +640,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                         </button>)}
                     </nav>
                     <div className="min-w-0 space-y-3">
+                        {isClub && organisationId && (emailFolder === 'Inbox' || emailFolder === 'Archive')
+                            ? <ClubReceivedEmail key={organisationId + emailFolder} organisationId={organisationId} archived={emailFolder === 'Archive'} />
+                            : <>
                         <input type="search" value={emailSearch} onChange={event => setEmailSearch(event.target.value)}
                             aria-label="Search emails" placeholder="Search emails…" disabled={Boolean(unavailableFolder)}
                             className="w-full rounded-lg border border-white/15 bg-[#142019] p-3 text-sm disabled:opacity-55" />
@@ -679,6 +683,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                 </> : <p className="text-sm text-slate-300">Select an email to see its delivery details.</p>}
                             </section>
                         </div>}
+                        </>}
                     </div>
                 </div>}
             </section>}
