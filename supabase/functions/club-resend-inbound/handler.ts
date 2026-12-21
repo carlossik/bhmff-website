@@ -8,9 +8,9 @@ const providerId = new RegExp('^' + uuid + '$', 'i')
 const recipientAlias = new RegExp('^(club|reply)-(' + uuid + ')$')
 
 export function managedEmailRoute(recipients: unknown, domain: string) {
-    if (!domain || !Array.isArray(recipients)) return null
+    if (!domain || !Array.isArray(recipients) || recipients.length > 100) return null
     const addresses = [...new Set(recipients.filter((value): value is string => typeof value === 'string')
-        .slice(0, 100).map(value => value.trim().toLowerCase()).filter(value => value.endsWith('@' + domain)))]
+        .map(value => value.trim().toLowerCase()).filter(value => value.endsWith('@' + domain)))]
     if (addresses.length !== 1) return null
     const address = addresses[0]
     const match = address.slice(0, -domain.length - 1).match(recipientAlias)
