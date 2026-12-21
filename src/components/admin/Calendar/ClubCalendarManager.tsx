@@ -20,7 +20,7 @@ import { userService } from "../Users/userService";
 import type { AdminUser } from "../Users/userTypes";
 import { Modal } from "../../common/Modal";
 type Team = { id: string; name: string };
-type Season = { id: string; name: string; status: string };
+type Season = { id: string; name: string; status: string; start_date: string | null; end_date: string | null };
 type Fixture = {
   id: string;
   team_id: string | null;
@@ -182,7 +182,7 @@ export function ClubCalendarManager() {
             .order("name"),
           supabase
             .from("club_seasons")
-            .select("id,name,status")
+            .select("id,name,status,start_date,end_date")
             .eq("organisation_id", org)
             .order("start_date", { ascending: false }),
           supabase
@@ -243,17 +243,28 @@ export function ClubCalendarManager() {
   const days = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   ).getUTCDate();
-  const canSchedule = teams.length > 0 && seasons.length > 0;
-  const today = calendarDate(new Date().toISOString(), "Europe/London");
-  function newEvent(date = `${month}-01`) {
-    if (!canSchedule) return;
+  const defaultZone = fresh().timezone;
+  const today = calendarDate(new Date().toISOString(), defaultZone);
+  const seasonsForDate = (date: string) => seasons.filter(season =>
+    (!season.start_date || season.start_date <= date) &&
+    (!season.end_date || date <= season.end_date),
+  );
+  const firstScheduleDate = seasons
+    .map(season => [today, season.start_date ?? today].sort()[1])
+    .filter(date => seasonsForDate(date).length > 0)
+    .sort()[0];
+  const canSchedule = teams.length > 0 && Boolean(firstScheduleDate);
+  function newEvent(date = firstScheduleDate) {
+    if (!canSchedule || !date || date < today) return;
+    const availableSeasons = seasonsForDate(date);
+    const season = availableSeasons.find(item => item.status === "active") ?? availableSeasons[0];
+    if (!season) return;
     setSelectedDate(date);
     setEditing(null);
     setForm({
       ...fresh(),
       teamId: team === "all" ? (teams[0]?.id ?? "") : team,
-      seasonId:
-        seasons.find((s) => s.status === "active")?.id ?? seasons[0]?.id ?? "",
+      seasonId: season.id,
       start: `${date}T18:00`,
       end: `${date}T19:30`,
     });
@@ -290,6 +301,15 @@ export function ClubCalendarManager() {
           "Session updated. Previously submitted reminders are retained.",
         );
       } else {
+        const startDate = form.start.slice(0, 10);
+        if (startDate < calendarDate(new Date().toISOString(), form.timezone)) {
+          throw new Error("Choose today or a future date in the session timezone.");
+        }
+        const lastDate = form.repeat === "none" ? startDate : form.until || startDate;
+        const withinSeason = (date: string) => seasonsForDate(date).some(season => season.id === form.seasonId);
+        if (!withinSeason(startDate) || !withinSeason(lastDate)) {
+          throw new Error("Choose session dates within the selected season.");
+        }
         const count = await clubCalendarService.create(org, form);
         setNotice(`${count} session${count === 1 ? "" : "s"} created.`);
       }
@@ -494,14 +514,16 @@ export function ClubCalendarManager() {
           {Array.from({ length: offset + days }, (_, i) => {
             const day = i - offset + 1;
             const date = `${month}-${String(day).padStart(2, "0")}`;
+            const past = day > 0 && date < today;
+            const selectable = canSchedule && !past && seasonsForDate(date).length > 0;
             return (
               <div
                 key={i}
-                className={`relative min-h-20 min-w-0 border-b border-r border-white/10 p-0.5 sm:min-h-28 sm:p-2 ${day > 0 && selectedDate === date ? "bg-lime-400/10 ring-1 ring-inset ring-lime-300/60" : ""}`}
+                className={`relative min-h-20 min-w-0 border-b border-r border-white/10 p-0.5 sm:min-h-28 sm:p-2 ${past ? "bg-black/15" : ""} ${day > 0 && !past && selectedDate === date ? "bg-lime-400/10 ring-1 ring-inset ring-lime-300/60" : ""}`}
               >
                 {day > 0 && (
                   <>
-                    {canSchedule ? <button
+                    {selectable ? <button
                       type="button"
                       onClick={() => newEvent(date)}
                       className="absolute inset-0 flex cursor-pointer items-start rounded-sm p-0.5 text-left hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-lime-300 sm:p-2"
@@ -510,7 +532,7 @@ export function ClubCalendarManager() {
                     >
                       <span className={`inline-flex min-w-5 justify-center rounded-full text-xs font-bold ${date === today ? "bg-lime-300 text-[#142008]" : ""}`}>{day}</span>
                     </button> : <span aria-current={date === today ? "date" : undefined}
-                      className={`absolute left-0.5 top-0.5 inline-flex min-w-5 justify-center rounded-full text-xs font-bold sm:left-2 sm:top-2 ${date === today ? "bg-lime-300 text-[#142008]" : ""}`}>{day}</span>}
+                      className={`absolute left-0.5 top-0.5 inline-flex min-w-5 justify-center rounded-full text-xs font-bold sm:left-2 sm:top-2 ${date === today ? "bg-lime-300 text-[#142008]" : past ? "text-slate-500" : ""}`}>{day}</span>}
                     <div className="pointer-events-none relative mt-5 sm:mt-6">
                     {shown
                       .filter(
@@ -735,6 +757,7 @@ export function ClubCalendarManager() {
               <input
                 required
                 type="datetime-local"
+                min={editing ? undefined : `${calendarDate(new Date().toISOString(), form.timezone)}T00:00`}
                 className={input}
                 value={form.start}
                 onChange={(e) => setForm({ ...form, start: e.target.value })}
@@ -887,7 +910,7 @@ export function ClubCalendarManager() {
           <header className="flex flex-wrap justify-between gap-3">
             <div><button type="button" className="text-sm text-lime-300" onClick={() => setSelected(null)}>← Club calendar</button>
               <h2 className="mt-1 text-2xl font-bold">{selected.title}</h2></div>
-            <button type="button" className="rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008]" onClick={() => newEvent()}>+ New session</button>
+            <button type="button" className="rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008]" disabled={!canSchedule} onClick={() => newEvent()}>+ New session</button>
           </header>
           <p className="text-sm text-slate-400">
             {teamName(selected.team_id)} · {calendarDate(selected.starts_at, selected.timezone)} · {selected.venue || "Venue TBC"} ·{" "}
