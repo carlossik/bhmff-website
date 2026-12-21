@@ -1,3 +1,5 @@
+import { updateAdminLocation } from "../../../lib/adminNavigation";
+import { useAdminSearch } from "../../../lib/useAdminSearch";
 import { CalendarContacts } from "./CalendarContacts";
 import {
   useCallback,
@@ -169,6 +171,9 @@ export function ClubCalendarManager() {
   useEffect(() => {
     void load();
   }, [load]);
+  const navigation = new URLSearchParams(useAdminSearch());
+  const requestedEventId = navigation.get("event");
+  const requestedTeam = navigation.get("team");
   const allowedIds = useMemo(() => new Set(teams.map((t) => t.id)), [teams]);
   const shown = events.filter(
     (e) =>
@@ -204,7 +209,7 @@ export function ClubCalendarManager() {
   }
   function editEvent(e: CalendarEvent) {
     setEditing(e);
-    setSelected(null);
+    closeEvent();
     setForm({
       teamId: e.team_id,
       seasonId: e.season_id,
@@ -246,7 +251,7 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
-  async function open(e: CalendarEvent) {
+  async function open(e: CalendarEvent, isCurrent: () => boolean) {
     setSelected(e);
     setRoster([]);
     setResponses([]);
@@ -256,6 +261,7 @@ export function ClubCalendarManager() {
         clubCalendarService.attendance(e),
         clubCalendarService.responses(e.id),
       ]);
+      if (!isCurrent()) return;
       setRoster(
         a.roster.map((row) => {
           const p = row.club_players as unknown as {
@@ -273,14 +279,47 @@ export function ClubCalendarManager() {
       );
       setResponses(r ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to load attendance.");
+      if (isCurrent()) setError(e instanceof Error ? e.message : "Unable to load attendance.");
     }
   }
+  function closeEvent() {
+    updateAdminLocation({ event: null });
+    setSelected(null);
+  }
+
+  useEffect(() => {
+    setTeam(requestedTeam && allowedIds.has(requestedTeam) ? requestedTeam : "all");
+  }, [allowedIds, requestedTeam]);
+
+  useEffect(() => {
+    let current = true;
+    setSelected(null);
+    setRoster([]);
+    setResponses([]);
+    if (!requestedEventId || !allowedIds.size) return;
+    const unavailable = () => {
+      if (!current) return;
+      updateAdminLocation({ event: null }, { replace: true });
+      setError("This event is unavailable in the current workspace.");
+    };
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedEventId)) {
+      unavailable();
+      return;
+    }
+    void clubCalendarService.event(org, requestedEventId).then(event => {
+      if (!current) return;
+      if (!event || !allowedIds.has(event.team_id)) { unavailable(); return; }
+      setMonth(calendarDate(event.starts_at, event.timezone).slice(0, 7));
+      return open(event, () => current);
+    }).catch(unavailable);
+    return () => { current = false; };
+  }, [allowedIds, org, requestedEventId]);
+
   async function cancel(e: CalendarEvent, series = false) {
     setBusy(true);
     try {
       await clubCalendarService.cancel(e, series);
-      setSelected(null);
+      closeEvent();
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to cancel session.");
@@ -370,7 +409,7 @@ export function ClubCalendarManager() {
           Team
           <select
             value={team}
-            onChange={(e) => setTeam(e.target.value)}
+            onChange={(e) => updateAdminLocation({ team: e.target.value === "all" ? null : e.target.value })}
             className={input}
           >
             <option value="all">All my teams</option>
@@ -433,7 +472,7 @@ export function ClubCalendarManager() {
                         <button
                           key={e.id}
                           type="button"
-                          onClick={() => void open(e)}
+                          onClick={() => updateAdminLocation({ event: e.id })}
                           className={`mb-1 block w-full rounded-lg p-2 text-left text-xs ${e.status === "cancelled" ? "bg-red-400/10 line-through" : "bg-lime-400/10"}`}
                         >
                           {new Intl.DateTimeFormat("en-GB", {
@@ -472,7 +511,7 @@ export function ClubCalendarManager() {
           <button
             key={e.id}
             type="button"
-            onClick={() => void open(e)}
+            onClick={() => updateAdminLocation({ event: e.id })}
             className="block w-full rounded-xl border border-white/10 p-4 text-left"
           >
             <span className="font-bold">
@@ -794,7 +833,7 @@ export function ClubCalendarManager() {
         </Modal>
       )}
       {selected && (
-        <Modal title={selected.title} onClose={() => setSelected(null)}>
+        <Modal title={selected.title} onClose={closeEvent}>
           <p className="text-sm text-slate-400">
             {teamName(selected.team_id)} · {selected.venue || "Venue TBC"} ·{" "}
             {selected.status}

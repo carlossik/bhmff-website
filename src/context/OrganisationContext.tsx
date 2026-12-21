@@ -1,3 +1,4 @@
+import { readAdminLocation, updateAdminLocation } from '../lib/adminNavigation'
 import {
     createContext,
     useContext,
@@ -74,6 +75,10 @@ export function OrganisationProvider({
             selectedAccess.organisation.id,
         )
 
+        if ((window.location.pathname === '/admin' || window.location.pathname === '/admin/') &&
+            readAdminLocation(window.location.search).workspace !== organisationId) {
+            updateAdminLocation({ workspace: organisationId, module: 'Dashboard' }, { reset: true })
+        }
         window.location.reload()
     }
 

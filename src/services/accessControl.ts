@@ -1,3 +1,4 @@
+import { readAdminLocation } from '../lib/adminNavigation'
 import { supabase } from '../lib/supabaseClient'
 import {
     isModuleEntitledForPlan,
@@ -401,7 +402,9 @@ type PlatformAdminRow = {
 function getStoredOrganisationId():
     string | null {
     try {
-        return window.localStorage.getItem(
+        const path = window.location.pathname
+        const requested = path === '/admin' || path === '/admin/' ? readAdminLocation(window.location.search).workspace : null
+        return requested && requested !== 'platform' ? requested : window.localStorage.getItem(
             'tournamenthq-current-organisation',
         )
     } catch {

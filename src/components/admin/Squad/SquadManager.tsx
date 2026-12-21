@@ -1,3 +1,5 @@
+import { updateAdminLocation } from '../../../lib/adminNavigation'
+import { useAdminSearch } from '../../../lib/useAdminSearch'
 import {
     useCallback,
     useEffect,
@@ -241,6 +243,10 @@ export function SquadManager() {
     const {
         currentOrganisation,
     } = useOrganisation()
+
+    const navigation = new URLSearchParams(useAdminSearch())
+    const requestedSeason = navigation.get('season')
+    const requestedTeam = navigation.get('team')
 
     const organisationId =
         currentOrganisation?.id ??
@@ -622,9 +628,24 @@ export function SquadManager() {
             [members],
         )
 
+    useEffect(() => {
+        if (!seasons.length) return
+        if (!requestedSeason) setSeasonId(seasons.find(season => season.status === 'active')?.id ?? seasons[0].id)
+        else if (seasons.some(season => season.id === requestedSeason)) setSeasonId(requestedSeason)
+        else updateAdminLocation({ season: null, team: null }, { replace: true })
+    }, [requestedSeason, seasons])
+
+    useEffect(() => {
+        if (!requestedTeam || (requestedSeason && requestedSeason !== seasonId)) return
+        if (teamSeasons.some(row => row.season_id === seasonId && row.team_id === requestedTeam)) {
+            setTeamId(requestedTeam)
+        }
+    }, [requestedTeam, requestedSeason, seasonId, teamSeasons])
+
     function handleTeamChange(
         nextTeamId: string,
     ) {
+        updateAdminLocation({ season: seasonId, team: nextTeamId || null })
         setTeamId(nextTeamId)
         setSearch('')
         setNotice(null)
@@ -1270,6 +1291,7 @@ export function SquadManager() {
                             seasonId
                         }
                         onChange={event => {
+                            updateAdminLocation({ season: event.target.value || null, team: null })
                             setSeasonId(
                                 event.target
                                     .value,

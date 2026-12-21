@@ -1,3 +1,5 @@
+import { updateAdminLocation } from '../../../lib/adminNavigation'
+import { useAdminSearch } from '../../../lib/useAdminSearch'
 import {
     type ReactNode,
     useCallback,
@@ -311,7 +313,13 @@ export function ClubFinanceDashboard() {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
 
-    const [tab, setTab] = useState<FinanceTab>('overview')
+    const navigation = new URLSearchParams(useAdminSearch())
+    const requestedTab = navigation.get('tab')
+    const requestedSeason = navigation.get('season')
+    const requestedTeam = navigation.get('team')
+    const financeTabs: readonly FinanceTab[] = ['overview', 'charges', 'payments', 'income', 'expenses', 'receipts', 'reports', 'intelligence']
+    const tab = financeTabs.find(item => item === requestedTab) ?? 'overview'
+    const setTab = (value: FinanceTab) => updateAdminLocation({ tab: value })
     const [modal, setModal] = useState<ModalType>(null)
     const [referenceData, setReferenceData] =
         useState<ClubFinanceReferenceData>(emptyReferenceData)
@@ -327,6 +335,26 @@ export function ClubFinanceDashboard() {
     const [ledgerPlayerId, setLedgerPlayerId] = useState<string | null>(null)
     const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null)
     const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null)
+    useEffect(() => {
+        if (!referenceData.seasons.length) return
+        if (requestedSeason === 'all') setSelectedSeasonId(null)
+        else if (!requestedSeason) setSelectedSeasonId(referenceData.seasons.find(item => item.status === 'active')?.id ?? null)
+        else if (referenceData.seasons.some(item => item.id === requestedSeason)) setSelectedSeasonId(requestedSeason)
+        else updateAdminLocation({ season: null, team: null }, { replace: true })
+    }, [referenceData.seasons, requestedSeason])
+
+    useEffect(() => {
+        if (!requestedTeam) {
+            setSelectedTeamId(null)
+            return
+        }
+        if (referenceData.teams.some(team => team.id === requestedTeam
+            && (!selectedSeasonId || team.seasonIds.includes(selectedSeasonId)))) {
+            setSelectedTeamId(requestedTeam)
+        } else {
+            setSelectedTeamId(null)
+        }
+    }, [referenceData.teams, selectedSeasonId, requestedTeam])
     const [loading, setLoading] = useState(true)
     const [refreshing, setRefreshing] = useState(false)
     const [saving, setSaving] = useState(false)
@@ -1990,6 +2018,7 @@ export function ClubFinanceDashboard() {
                         <select
                             value={selectedSeasonId ?? ''}
                             onChange={(event) => {
+                                updateAdminLocation({ season: event.target.value || 'all', team: null })
                                 setSelectedSeasonId(event.target.value || null)
                                 setSelectedTeamId(null)
                             }}
@@ -2008,7 +2037,7 @@ export function ClubFinanceDashboard() {
                         Team
                         <select
                             value={selectedTeamId ?? ''}
-                            onChange={(event) => setSelectedTeamId(event.target.value || null)}
+                            onChange={(event) => updateAdminLocation({ team: event.target.value || null })}
                             className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#050d08] px-3 text-sm font-semibold text-white outline-none focus:border-[#8cf566]/60"
                         >
                             <option value="">Club-wide</option>

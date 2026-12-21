@@ -1,3 +1,5 @@
+import { allowedAdminModule, readAdminLocation, updateAdminLocation } from '../lib/adminNavigation'
+import { useAdminSearch } from '../lib/useAdminSearch'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
 import { BexleyPilotManager } from './admin/PlatformOperations/BexleyPilotManager'
@@ -687,8 +689,8 @@ function OperationalAdminPortal({
         currentCompetitionId,
     } = useCompetition()
 
-    const [activeTab, setActiveTab] =
-        useState<AdminModule>('Dashboard')
+    const adminSearch = useAdminSearch()
+    const requestedRoute = readAdminLocation(adminSearch)
 
     const [
         articleCreateRequestKey,
@@ -789,8 +791,14 @@ function OperationalAdminPortal({
     const subscriptionPlan =
         effectiveProfile.currentOrganisation.subscription_plan
 
-    const [platformWorkspace, setPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
-    const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
+    const [defaultPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
+    const platformWorkspaceActive = effectiveProfile.isPlatformAdmin &&
+        (requestedRoute.workspace ? requestedRoute.workspace === 'platform' : defaultPlatformWorkspace)
+    const activeWorkspaceKey = platformWorkspaceActive ? 'platform' : currentOrganisation?.id
+    const matchingWorkspace = !requestedRoute.workspace || requestedRoute.workspace === activeWorkspaceKey
+    function setActiveTab(module: AdminModule) {
+        updateAdminLocation({ workspace: activeWorkspaceKey, module }, { reset: true })
+    }
     const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
     const canUseModule = useCallback(
         (module: AdminModule) => {
@@ -939,18 +947,22 @@ function OperationalAdminPortal({
             ]
         )
 
+    const activeTab = allowedAdminModule(requestedRoute.module, matchingWorkspace, visibleTabs, 'Dashboard')
+
     useEffect(() => {
-        if (
-            !visibleTabs.includes(
-                activeTab
-            )
-        ) {
-            setActiveTab('Dashboard')
+        if (matchingWorkspace) {
+            if (requestedRoute.module && activeTab !== requestedRoute.module) {
+                updateAdminLocation({ workspace: activeWorkspaceKey, module: 'Dashboard' }, { reset: true, replace: true })
+            }
+            return
         }
-    }, [
-        activeTab,
-        visibleTabs,
-    ])
+        const requested = organisationAccess.find(access => access.organisation.id === requestedRoute.workspace && access.membership?.active)
+        if (requested && requested.organisation.id !== currentOrganisation?.id) {
+            switchOrganisation(requested.organisation.id)
+        } else {
+            updateAdminLocation({ workspace: activeWorkspaceKey, module: 'Dashboard' }, { reset: true, replace: true })
+        }
+    }, [activeTab, activeWorkspaceKey, currentOrganisation?.id, matchingWorkspace, organisationAccess, requestedRoute.module, requestedRoute.workspace, switchOrganisation])
 
     useEffect(() => {
         const activeSection =
@@ -976,7 +988,6 @@ function OperationalAdminPortal({
     }, [activeTab])
 
     useEffect(() => {
-        setActiveTab('Dashboard')
         setDbTeams([])
         setOrganisationStats(
             emptyOrganisationStats
@@ -2591,7 +2602,8 @@ function OperationalAdminPortal({
                         onChange={event => {
                             const target = event.target.value
                             sessionStorage.setItem('thq-admin-workspace', target === 'platform' ? 'platform' : 'organisation')
-                            setNotificationTarget(null); setActiveTab('Dashboard'); setPlatformWorkspace(target === 'platform')
+                            setNotificationTarget(null)
+                            updateAdminLocation({ workspace: target, module: 'Dashboard' }, { reset: true })
                             if (target !== 'platform') switchOrganisation(target)
                         }}>
                         <option value="platform">TournamentHQ Platform</option>

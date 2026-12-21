@@ -54,6 +54,10 @@ export const clubCalendarService = {
         .order("starts_at"),
     ) as CalendarEvent[];
   },
+  async event(org: string, eventId: string) {
+    return checked(await supabase.from("club_calendar_events").select("*")
+      .eq("organisation_id", org).eq("id", eventId).maybeSingle()) as CalendarEvent | null;
+  },
   async next(org: string) {
     return checked(
       await supabase

@@ -1,3 +1,5 @@
+import { updateAdminLocation } from '../../../lib/adminNavigation'
+import { useAdminSearch } from '../../../lib/useAdminSearch'
 import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
@@ -225,7 +227,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
-    const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const requestedTab = new URLSearchParams(useAdminSearch()).get('tab')
+    const [defaultTab, setDefaultTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const tab = centreTabs.find(value => value === requestedTab) ?? defaultTab
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
@@ -234,11 +238,11 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const [emailComposeOpen, setEmailComposeOpen] = useState(false)
     const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
     function selectTab(next: CentreTab) {
-        setTab(next)
+        updateAdminLocation({ tab: next })
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
     }
     useEffect(() => {
-        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
+        setDefaultTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         setEmailSearch('')
         setEmailFolder('Inbox')
         setEmailComposeOpen(false)
