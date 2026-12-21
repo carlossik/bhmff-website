@@ -128,6 +128,15 @@ export const clubCalendarService = {
         : query.eq("id", event.id);
     checked(await query.select("id"));
   },
+  async eventParticipants(eventId: string, members?: string[]) {
+    return checked(await supabase.rpc("calendar_event_participants", {
+      p_event: eventId,
+      ...(members ? { p_members: members } : {}),
+    })) as {
+      id: string; name: string; selected: boolean; guardianCount: number; squadNumber: number | null;
+      recipientType: "player" | "guardian"; emailRecipients: number; whatsappRecipients: number;
+    }[];
+  },
   async attendance(event: CalendarEvent) {
     const [roster, attendance] = await Promise.all([
       supabase
@@ -162,11 +171,18 @@ export const clubCalendarService = {
         ),
     );
   },
+  async queueOutstandingReminders(eventId: string) {
+    return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
+  },
   async responses(eventId: string) {
     return checked(
       await supabase.rpc("get_calendar_responses", { p_event: eventId }),
     ) as {
       contactName: string;
+      contactId: string;
+      playerId: string | null;
+      respondedAt: string | null;
+      playerName?: string | null;
       channel: string;
       status: string;
       response: string | null;

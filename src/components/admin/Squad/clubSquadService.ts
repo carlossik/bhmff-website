@@ -175,6 +175,7 @@ export const clubSquadService = {
                     updated_at,
                     club_players!club_squad_members_player_id_fkey (
                         id,
+                        squad_age_classification, squad_contact_preference, squad_email_consent, squad_whatsapp_consent,
                         first_name,
                         last_name,
                         photo_url,
@@ -213,6 +214,36 @@ export const clubSquadService = {
             (data ?? []) as unknown as
                 SquadJoinRow[]
         ).map(mapRow)
+    },
+
+    async guardianStatuses(organisationId: string, teamId: string, seasonId: string) {
+        const { data, error } = await supabase.rpc('list_squad_guardian_statuses', {
+            p_org: organisationId, p_team: teamId, p_season: seasonId,
+        })
+        throwSupabaseError(error, 'Failed to load guardian statuses')
+        return (data ?? []) as { player_id: string; guardian_status: 'matched' | 'required' | 'pending' | 'direct' }[]
+    },
+
+    async listGuardianMatches(organisationId: string, teamId: string, playerId?: string) {
+        const { data, error } = await supabase.rpc('list_squad_guardian_matches', {
+            p_org: organisationId, p_team: teamId, p_player: playerId ?? null,
+        })
+        throwSupabaseError(error, 'Failed to load guardian contacts')
+        return (data ?? []) as { contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]
+    },
+
+    async saveRegistration(input: {
+        organisationId: string; seasonId: string; teamId: string; memberId?: string
+        age: 'minor' | 'adult'; values: ClubSquadMemberFormValues & {
+            squad_contact_preference: string; squad_email_consent: boolean; squad_whatsapp_consent: boolean
+        }
+        guardians: unknown[]
+    }): Promise<void> {
+        const { error } = await supabase.rpc('save_squad_player_registration', {
+            p_org: input.organisationId, p_season: input.seasonId, p_team: input.teamId,
+            p_member: input.memberId ?? null, p_player: input.values, p_age: input.age, p_guardians: input.guardians,
+        })
+        throwSupabaseError(error, 'Failed to save player registration')
     },
 
     async createMember(

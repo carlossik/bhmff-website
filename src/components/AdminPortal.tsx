@@ -789,6 +789,7 @@ function OperationalAdminPortal({
     const subscriptionPlan =
         effectiveProfile.currentOrganisation.subscription_plan
 
+    const [squadTarget, setSquadTarget] = useState<{ organisationId: string; seasonId: string; teamId: string } | null>(null)
     const [platformWorkspace, setPlatformWorkspace] = useState(() => profile.isPlatformAdmin && sessionStorage.getItem('thq-admin-workspace') !== 'organisation')
     const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
     const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
@@ -2367,7 +2368,8 @@ function OperationalAdminPortal({
                                 <strong>
                                     {formatAdminRole(
                                         activeRole,
-                                        effectiveProfile.isPlatformAdmin,
+                                        platformWorkspaceActive,
+                                        isClub ? 'club' : 'competition_organiser',
                                     )}
                                 </strong>{' '}
                                 for{' '}
@@ -2429,7 +2431,7 @@ function OperationalAdminPortal({
                 return <ClubSeasonsManager />
 
             case 'Squad':
-                return <SquadManager />
+                return <SquadManager key={currentOrganisation.id} initialSelection={squadTarget?.organisationId === currentOrganisation.id ? squadTarget : undefined} />
 
             case 'Clubs':
                 return <ClubsManager />
@@ -2438,6 +2440,10 @@ function OperationalAdminPortal({
                 return (
                     <TeamsManager
                         teams={dbTeams}
+                        onManageSquad={isClub && visibleTabs.includes('Squad') ? (seasonId, teamId) => {
+                            setSquadTarget({ organisationId: currentOrganisation.id, seasonId, teamId })
+                            setActiveTab('Squad')
+                        } : undefined}
                         onTeamCreated={
                             async () => {
                                 await loadTeams()
@@ -2663,7 +2669,8 @@ function OperationalAdminPortal({
                             <span className="mt-2 block text-sm text-slate-400">
                                 {formatAdminRole(
                                     activeRole,
-                                    effectiveProfile.isPlatformAdmin,
+                                    platformWorkspaceActive,
+                                    isClub ? 'club' : 'competition_organiser',
                                 )}
                             </span>
 

@@ -7,6 +7,9 @@ import type {
 type TeamsTableProps = {
     teams: DbTeam[]
     clubs: ClubOption[]
+    clubWorkspaceName?: string
+    onManageSquad?: (team: DbTeam) => void
+    squadActionDisabled?: boolean
     onEdit: (team: DbTeam) => void
     onDelete: (team: DbTeam) => void
     onTogglePublished: (team: DbTeam) => void
@@ -81,6 +84,9 @@ function getPublicVisibility(team: DbTeam) {
 export function TeamsTable({
                                teams,
                                clubs,
+                               clubWorkspaceName,
+                               onManageSquad,
+                               squadActionDisabled,
                                onEdit,
                                onDelete,
                                onTogglePublished,
@@ -149,7 +155,7 @@ export function TeamsTable({
                                         </h4>
 
                                         <p className="text-slate-400">
-                                            {getClubName(
+                                            {clubWorkspaceName ?? getClubName(
                                                 team,
                                                 clubs
                                             )}
@@ -269,6 +275,8 @@ export function TeamsTable({
                             </div>
 
                             <div className="mt-5 flex flex-wrap gap-2 border-t border-[var(--organisation-border)] pt-4">
+                                {onManageSquad && <button type="button" className="rounded-lg border border-lime-400/40 px-3 py-2 text-sm font-semibold text-lime-300 disabled:opacity-50"
+                                    disabled={squadActionDisabled} onClick={() => onManageSquad(team)}>Manage Squad</button>}
                                 <button
                                     className="inline-flex items-center justify-center rounded-lg border border-[var(--organisation-border)] bg-[var(--organisation-background)] px-3 py-2 text-sm font-semibold text-[var(--organisation-text)] transition hover:border-[var(--organisation-accent)]"
                                     type="button"
