@@ -14,6 +14,7 @@ const fixtures = {
         return [{ id: 'team-season', team_id: 'team', team: { id: 'team', name: adult ? 'Adults' : 'U15', age_group: adult ? 'Adults' : 'U15' } }]
     } }`,
     clubSquadService: `export const clubSquadService = {
+        guardianStatuses: async () => [{ player_id: 'player', guardian_status: location.search.includes('adult') ? 'direct' : 'matched' }],
         listGuardianMatches: async (_org, _team, playerId) => {
             if (location.search.includes('failure')) throw new Error('Synthetic lookup failure')
             return [{ contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Mobile ending 0123', linked: Boolean(playerId) }]
@@ -71,6 +72,8 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
             const errors = []
             page.on('pageerror', error => errors.push(error.stack ?? error.message))
             await page.goto(`http://127.0.0.1:${port}/squad-registration-fixture?team=${mode}`)
+            await page.getByText(mode === 'youth' ? 'Guardian matched' : 'Direct contact', { exact: true }).waitFor()
+            assert.equal(await page.getByRole('button', { name: 'Manage guardian', exact: true }).count(), mode === 'youth' ? 1 : 0)
             const nextError = mode === 'youth' ? page.waitForEvent('pageerror', { timeout: 0 }) : null
             await page.getByRole('button', { name: 'Add Player', exact: true }).click()
             if (nextError) await Promise.race([

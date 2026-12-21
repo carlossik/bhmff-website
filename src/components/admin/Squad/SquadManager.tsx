@@ -1,3 +1,4 @@
+import { StatusBadge } from '../../ui/StatusBadge'
 import { SquadGuardianMatch } from './SquadGuardianMatch'
 import {
     Component,
@@ -312,6 +313,8 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [guardianDrafts, setGuardianDrafts] = useState<GuardianDraft[]>([])
     const [guardianChoices, setGuardianChoices] = useState<{ contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]>([])
     const [guardianLoadError, setGuardianLoadError] = useState(false)
+    const [guardianStatuses, setGuardianStatuses] = useState<Awaited<ReturnType<typeof clubSquadService.guardianStatuses>>>([])
+
     const [adultPreference, setAdultPreference] = useState<'email' | 'whatsapp' | 'none'>('none')
     const [adultEmailConsent, setAdultEmailConsent] = useState(false)
     const [adultWhatsAppConsent, setAdultWhatsAppConsent] = useState(false)
@@ -723,6 +726,24 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
             })
         return () => { active = false }
     }, [showForm, organisationId, teamId, age, editingMember?.player.id])
+
+    const guardianStatusRequest = useRef(0)
+    const loadGuardianStatuses = useCallback(async () => {
+        const request = ++guardianStatusRequest.current
+        setGuardianStatuses([])
+        if (!organisationId || !teamId || !seasonId) return
+        try {
+            const rows = await clubSquadService.guardianStatuses(organisationId, teamId, seasonId)
+            if (request === guardianStatusRequest.current) setGuardianStatuses(rows)
+        } catch {
+            // Status is shown as unavailable when a scoped lookup fails.
+        }
+    }, [organisationId, teamId, seasonId])
+
+    useEffect(() => {
+        void loadGuardianStatuses()
+        return () => { guardianStatusRequest.current++ }
+    }, [loadGuardianStatuses, members])
 
     function changeGuardian<K extends keyof GuardianDraft>(index: number, field: K, value: GuardianDraft[K]) {
         setGuardianDrafts(rows => rows.map((row, i) => i === index ? { ...row, [field]: value } : row))
@@ -1680,7 +1701,16 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                 >
                                                     Remove
                                                 </button>
-                                                {organisationId && teamId && <SquadGuardianMatch key={teamId + member.player.id} organisationId={organisationId} teamId={teamId} playerId={member.player.id} />}
+                                                {(() => {
+                                                    const current = guardianStatuses.find(row => row.player_id === member.player.id)?.guardian_status
+                                                    const label = current === 'matched' ? 'Guardian matched' : current === 'required' ? 'Guardian required'
+                                                        : current === 'pending' ? 'Pending verification' : current === 'direct' ? 'Direct contact' : 'Status unavailable'
+                                                    return <div className="mt-2 flex flex-wrap items-center gap-2">
+                                                        <StatusBadge theme="dark" status={current === 'matched' ? 'confirmed' : current === 'required' ? 'failed' : current === 'pending' ? 'pending' : 'unknown'} label={label} />
+                                                        {current && current !== 'direct' && <button type="button" className="text-xs font-semibold text-lime-300"
+                                                            onClick={() => openEdit(member)}>{current === 'matched' ? 'Manage guardian' : 'Match guardian'}</button>}
+                                                    </div>
+                                                })()}
                                             </td>
                                         </tr>
                                     ),
@@ -2122,11 +2152,15 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                 </button>
                             </div>
                         </form>
-                        {editingMember && organisationId && teamId && (
+                        {age === 'minor' && editingMember && organisationId && teamId && (
                             <section className="border-t border-white/10 px-5 py-4" aria-label="Parent or guardian">
                                 <h3 className="text-sm font-bold">Parent or guardian</h3>
                                 <SquadGuardianMatch key={teamId + editingMember.player.id}
-                                    organisationId={organisationId} teamId={teamId} playerId={editingMember.player.id} />
+                                    organisationId={organisationId} teamId={teamId} playerId={editingMember.player.id} onChanged={() => {
+                                        void loadGuardianStatuses()
+                                        void clubSquadService.listGuardianMatches(organisationId, teamId, editingMember.player.id)
+                                            .then(setGuardianChoices).catch(() => setGuardianLoadError(true))
+                                    }} />
                             </section>
                         )}
                     </div>

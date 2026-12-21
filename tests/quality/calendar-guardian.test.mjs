@@ -142,6 +142,18 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         await assert.rejects(save('Other club','minor',[{ contact_id: contact, authorised:true }],otherOrg),{ code:'42501' })
         await db.exec("update teams set age_group='Adults'")
         await save('Explicit adult','adult',[])
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001800_squad_guardian_statuses.sql', import.meta.url), 'utf8'))
+        await db.exec("update teams set age_group='U15'")
+        const statuses = async (club = org) => (await db.query('select * from public.list_squad_guardian_statuses($1,$2,$3)',
+            [club,team,season])).rows
+        assert.ok((await statuses()).some(row => row.guardian_status === 'matched'))
+        assert.ok((await statuses()).some(row => row.guardian_status === 'required'))
+        await db.query("update communication_contacts set email='changed@example.invalid' where id=$1",[contact])
+        assert.equal((await statuses()).filter(row => row.guardian_status === 'pending').length,2)
+        assert.deepEqual(await statuses(otherOrg),[])
+        await db.exec("update teams set age_group='Adults'")
+        assert.ok((await statuses()).some(row => row.guardian_status === 'direct'))
+
         await db.exec('delete from public.organisation_memberships')
         await db.exec('update teams set age_group = null')
         assert.equal(await allowed(direct), false)

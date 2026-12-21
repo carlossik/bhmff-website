@@ -3,8 +3,8 @@ import { supabase } from '../../../lib/supabaseClient'
 
 type Guardian = { contact_id: string; display_name: string; destination_hint: string; linked: boolean }
 
-export function SquadGuardianMatch({ organisationId, teamId, playerId }: {
-    organisationId: string; teamId: string; playerId: string
+export function SquadGuardianMatch({ organisationId, teamId, playerId, onChanged }: {
+    organisationId: string; teamId: string; playerId: string; onChanged?: () => void
 }) {
     const [guardians, setGuardians] = useState<Guardian[] | null>(null)
     const [selected, setSelected] = useState('')
@@ -41,6 +41,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId }: {
             await load()
             setSelected('')
             setConfirmed(false)
+            onChanged?.()
         } catch {
             setNotice('The guardian link could not be updated.')
         } finally {
@@ -52,7 +53,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId }: {
         <div className="mt-2 text-left text-xs">
             {guardians === null ? (
                 <button type="button" className="text-lime-300" disabled={busy} onClick={() => void load()}>
-                    Match guardian
+                    Verify or revoke guardian links
                 </button>
             ) : guardians.length ? (
                 <div className="space-y-2">
