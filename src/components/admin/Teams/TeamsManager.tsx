@@ -1,3 +1,5 @@
+import { clubTeamSeasonService } from '../ClubTeams/clubTeamSeasonService'
+import { clubFixtureService } from '../Fixtures/clubFixtureService'
 import {
     useCallback,
     useEffect,
@@ -31,6 +33,7 @@ import type {
 type TeamsManagerProps = {
     teams: DbTeam[]
     onTeamCreated: () => void
+    onManageSquad?: (seasonId: string, teamId: string) => void
 }
 
 const emptyVenueDraft: NewTeamVenueDraft = {
@@ -55,6 +58,7 @@ function buildVenueName(
 export function TeamsManager({
                                  teams,
                                  onTeamCreated,
+                                 onManageSquad,
                              }: TeamsManagerProps) {
     const { currentOrganisation } =
         useOrganisation()
@@ -79,6 +83,46 @@ export function TeamsManager({
 
     const isClubOrganisation =
         currentOrganisation.organisation_type === 'club'
+
+    const [seasonOptions, setSeasonOptions] = useState<Awaited<ReturnType<typeof clubFixtureService.getSeasons>>>([])
+    const [seasonId, setSeasonId] = useState('')
+    const [linkingTeam, setLinkingTeam] = useState<string | null>(null)
+    useEffect(() => {
+        let active = true
+        setSeasonOptions([])
+        setSeasonId('')
+        if (isClubOrganisation) {
+            void clubFixtureService.getSeasons(currentOrganisation.id).then(rows => {
+                if (!active) return
+                const available = rows.filter(row => row.status === 'active' || row.status === 'draft')
+                setSeasonOptions(available)
+                setSeasonId(available.find(row => row.status === 'active')?.id ?? available[0]?.id ?? '')
+            }).catch(() => {
+                if (!active) return
+                setToastMessage('Club seasons could not be loaded.')
+                setToastType('error')
+            })
+        }
+        return () => { active = false }
+    }, [currentOrganisation.id, isClubOrganisation])
+
+    async function manageSquad(team: DbTeam) {
+        if (!seasonId || !onManageSquad || linkingTeam) return
+        setLinkingTeam(team.id)
+        try {
+            await clubTeamSeasonService.ensureTeamSeason(currentOrganisation.id, seasonId, team.id)
+            const linked = await clubTeamSeasonService.getTeamSeasons(currentOrganisation.id, seasonId)
+            if (!linked.some(row => row.team_id === team.id)) {
+                showToast('This team is archived in the selected season. Choose another season.', 'error')
+                return
+            }
+            onManageSquad(seasonId, team.id)
+        } catch (error) {
+            showToast(error instanceof Error ? error.message : 'Could not link the team to this season.', 'error')
+        } finally {
+            setLinkingTeam(null)
+        }
+    }
 
     const [venues, setVenues] =
         useState<TeamVenueOption[]>([])
@@ -569,13 +613,19 @@ export function TeamsManager({
                     throw error
                 }
             } else {
-                const { error } =
-                    await supabase
-                        .from('teams')
-                        .insert(payload)
+                const { data, error } = await supabase
+                    .from('teams').insert(payload).select('id').single()
+                if (error) throw error
 
-                if (error) {
-                    throw error
+                if (isClubOrganisation && seasonId && data) {
+                    try {
+                        await clubTeamSeasonService.ensureTeamSeason(currentOrganisation.id, seasonId, data.id)
+                    } catch {
+                        await onTeamCreated()
+                        closeTeamModal()
+                        showToast('Team created. Use Manage Squad on its card to retry the season link.', 'info')
+                        return
+                    }
                 }
             }
 
@@ -728,9 +778,19 @@ export function TeamsManager({
                 </button>
             </section>
 
+            {isClubOrganisation && <label className="flex flex-wrap items-center gap-2 text-sm">
+                Squad season
+                <select className="rounded-lg border border-white/20 bg-[#101a13] p-2" value={seasonId} onChange={event => setSeasonId(event.target.value)}>
+                    {!seasonOptions.length && <option value="">Add a season to manage the squad</option>}
+                    {seasonOptions.map(season => <option key={season.id} value={season.id}>{season.name}</option>)}
+                </select>
+            </label>}
             <TeamsTable
                 teams={teams}
                 clubs={clubs}
+                clubWorkspaceName={isClubOrganisation ? currentOrganisation.name : undefined}
+                onManageSquad={onManageSquad ? team => void manageSquad(team) : undefined}
+                squadActionDisabled={!seasonId || Boolean(linkingTeam)}
                 onEdit={
                     openEditTeamModal
                 }

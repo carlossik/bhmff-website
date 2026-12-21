@@ -237,7 +237,7 @@ function teamStorageKey(
     return `tournamenthq-club-team:${organisationId}:${seasonId}`
 }
 
-export function SquadManager() {
+export function SquadManager({ initialSelection }: { initialSelection?: { seasonId: string; teamId: string } }) {
     const {
         currentOrganisation,
     } = useOrganisation()
@@ -255,7 +255,7 @@ export function SquadManager() {
         useState<ClubSeason[]>([])
 
     const [seasonId, setSeasonId] =
-        useState('')
+        useState(initialSelection?.seasonId ?? '')
 
     const [
         teamSeasons,
@@ -266,7 +266,7 @@ export function SquadManager() {
         )
 
     const [teamId, setTeamId] =
-        useState('')
+        useState(initialSelection?.teamId ?? '')
 
     const [members, setMembers] =
         useState<
