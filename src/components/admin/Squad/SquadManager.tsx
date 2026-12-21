@@ -313,6 +313,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [guardianDrafts, setGuardianDrafts] = useState<GuardianDraft[]>([])
     const [guardianChoices, setGuardianChoices] = useState<{ contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]>([])
     const [guardianLoadError, setGuardianLoadError] = useState(false)
+    const [guardianPlayer, setGuardianPlayer] = useState<ClubSquadMember | null>(null)
     const [guardianStatuses, setGuardianStatuses] = useState<Awaited<ReturnType<typeof clubSquadService.guardianStatuses>>>([])
 
     const [adultPreference, setAdultPreference] = useState<'email' | 'whatsapp' | 'none'>('none')
@@ -1708,7 +1709,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                     return <div className="mt-2 flex flex-wrap items-center gap-2">
                                                         <StatusBadge theme="dark" status={current === 'matched' ? 'confirmed' : current === 'required' ? 'failed' : current === 'pending' ? 'pending' : 'unknown'} label={label} />
                                                         {current && current !== 'direct' && <button type="button" className="text-xs font-semibold text-lime-300"
-                                                            onClick={() => openEdit(member)}>{current === 'matched' ? 'Manage guardian' : 'Match guardian'}</button>}
+                                                            onClick={() => setGuardianPlayer(member)}>{current === 'matched' ? 'Manage guardian' : 'Match guardian'}</button>}
                                                     </div>
                                                 })()}
                                             </td>
@@ -2152,20 +2153,15 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                 </button>
                             </div>
                         </form>
-                        {age === 'minor' && editingMember && organisationId && teamId && (
-                            <section className="border-t border-white/10 px-5 py-4" aria-label="Parent or guardian">
-                                <h3 className="text-sm font-bold">Parent or guardian</h3>
-                                <SquadGuardianMatch key={teamId + editingMember.player.id}
-                                    organisationId={organisationId} teamId={teamId} playerId={editingMember.player.id} onChanged={() => {
-                                        void loadGuardianStatuses()
-                                        void clubSquadService.listGuardianMatches(organisationId, teamId, editingMember.player.id)
-                                            .then(setGuardianChoices).catch(() => setGuardianLoadError(true))
-                                    }} />
-                            </section>
-                        )}
                     </div>
                 )}
 
+            {guardianPlayer && organisationId && teamId && (
+                <SquadGuardianMatch key={organisationId + teamId + guardianPlayer.player.id}
+                    organisationId={organisationId} teamId={teamId} playerId={guardianPlayer.player.id}
+                    playerName={[guardianPlayer.player.first_name, guardianPlayer.player.last_name].filter(Boolean).join(' ')}
+                    onClose={() => setGuardianPlayer(null)} onChanged={() => void loadGuardianStatuses()} />
+            )}
             <ConfirmDialog
                 open={
                     !!memberToRemove

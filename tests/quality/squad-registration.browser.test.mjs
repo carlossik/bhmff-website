@@ -25,10 +25,22 @@ const fixtures = {
         player: { id: 'player', first_name: 'Synthetic', last_name: 'Player',
           squad_age_classification: location.search.includes('adult') ? 'adult' : 'minor', active: true }
     }] }`,
-    supabaseClient: `export const supabase = { rpc: async () => ({ data: [{
-        contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Mobile ending 0123', linked: true
-    }], error: null }) }`,
-    TeamPaymentSettings: `export const TeamPaymentSettings = () => null`,
+    supabaseClient: `const contact = { display_name: 'Synthetic guardian', email: 'guardian@example.invalid',
+        phone_e164: null, whatsapp_e164: null, operational_email_enabled: true };
+    export const supabase = {
+        rpc: async (name, args) => {
+            if (name === 'update_squad_guardian_contact') {
+                window.guardianUpdate = args;
+                contact.email = args.p_email;
+                return { error: null };
+            }
+            return { data: [{ contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Gu…', linked: true }], error: null };
+        },
+        from: () => {
+            const query = { select: () => query, eq: () => query, single: async () => ({ data: { ...contact }, error: null }) };
+            return query;
+        }
+    }`,    TeamPaymentSettings: `export const TeamPaymentSettings = () => null`,
 }
 
 test('Squad registration opens Add Player and Edit Player for youth and adult teams', async () => {
@@ -74,6 +86,30 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
             await page.goto(`http://127.0.0.1:${port}/squad-registration-fixture?team=${mode}`)
             await page.getByText(mode === 'youth' ? 'Guardian matched' : 'Direct contact', { exact: true }).waitFor()
             assert.equal(await page.getByRole('button', { name: 'Manage guardian', exact: true }).count(), mode === 'youth' ? 1 : 0)
+            if (mode === 'youth') {
+                await page.getByRole('button', { name: 'Manage guardian', exact: true }).click()
+                const dialog = page.getByRole('dialog', { name: 'Manage guardian' })
+                const email = dialog.getByRole('textbox', { name: 'Guardian email' })
+                await email.waitFor()
+                assert.equal(await email.inputValue(), 'guardian@example.invalid')
+                assert.equal(await page.getByRole('heading', { name: 'Edit Player', exact: true }).count(), 0)
+                await email.fill('updated@example.invalid')
+                assert.equal(await dialog.getByLabel('Agreed to receive operational email').isChecked(), false)
+                const save = dialog.getByRole('button', { name: 'Save Guardian Details' })
+                assert.equal(await save.isDisabled(), true)
+                await dialog.getByLabel('I confirmed the new contact details with this guardian.').check()
+                if (width === 1440 && process.env.GUARDIAN_FIXTURE_SCREENSHOT) {
+                    await dialog.screenshot({ path: process.env.GUARDIAN_FIXTURE_SCREENSHOT })
+                }
+                await save.click()
+                await dialog.getByText('Contact details saved.', { exact: false }).waitFor()
+                assert.equal(await page.evaluate(() => window.guardianUpdate.p_email), 'updated@example.invalid')
+                await dialog.getByRole('button', { name: 'Edit details for Synthetic guardian' }).click()
+                await email.waitFor()
+                assert.equal(await email.inputValue(), 'updated@example.invalid')
+                await page.keyboard.press('Escape')
+                await dialog.waitFor({ state: 'hidden' })
+            }
             const nextError = mode === 'youth' ? page.waitForEvent('pageerror', { timeout: 0 }) : null
             await page.getByRole('button', { name: 'Add Player', exact: true }).click()
             if (nextError) await Promise.race([
