@@ -12,6 +12,7 @@ type Details = {
   timezone: string;
   venue: string;
   response: Answer | null;
+  alreadyResponded?: boolean;
   playerName?: string | null;
 };
 const choices = [
@@ -49,7 +50,7 @@ export function CalendarResponsePage() {
   const closed = !details || Date.parse(details.responseDeadline ?? details.startsAt) <= Date.now();
   const saved = choices.find(choice => choice.value === details?.response);
   async function confirm() {
-    if (busy || closed || !answer || answer === details?.response) return;
+    if (busy || closed || details?.alreadyResponded || !answer || answer === details?.response) return;
     setBusy(true);
     setError("");
     try {
@@ -95,7 +96,7 @@ export function CalendarResponsePage() {
           {details.playerName && <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-sm">
             <span className="text-slate-300">Responding for</span> <strong className="ml-2">{details.playerName}</strong>
           </p>}
-          {!closed && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void confirm(); }}>
+          {!closed && !details.alreadyResponded && !details.response && <form className="space-y-4" onSubmit={event => { event.preventDefault(); void confirm(); }}>
             <fieldset disabled={busy} className="min-w-0">
               <legend className="mb-3 text-base font-bold">{details.playerName ? `Can ${details.playerName} attend?` : "Can you attend?"}</legend>
               <div className="grid grid-cols-3 gap-2">
@@ -113,7 +114,7 @@ export function CalendarResponsePage() {
           </form>}
           {saved && <div role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4">
             <strong className="text-lime-300">RSVP saved · {saved.saved}</strong>
-            <p className="mt-1 text-sm text-slate-200">{closed ? "The response window has closed." : "You can change this response before the RSVP deadline."}</p>
+            <p className="mt-1 text-sm text-slate-200">{details?.alreadyResponded ? "A response has already been recorded for this participant." : "Your response has been recorded."}</p>
           </div>}
         </>}
       </section>

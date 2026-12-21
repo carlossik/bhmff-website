@@ -222,6 +222,44 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         assert.equal((await respond(firstToken)).response,'yes')
         await verify(guardian,true)
         assert.equal(await meta('revoked',0,'yes'),false)
+        await verify(guardian)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220002000_calendar_first_valid_rsvp.sql', import.meta.url), 'utf8'))
+        const current = async () => (await db.query(
+            'select response,source from club_calendar_current_rsvps where event_id=$1 and squad_member_id=$2', [event,id(10)],
+        )).rows[0]
+        const resetChild = async () => {
+            await db.query('delete from club_calendar_current_rsvps where event_id=$1 and squad_member_id=$2',[event,id(10)])
+            await db.query('update club_calendar_reminders set response=null where event_id=$1 and squad_member_id=$2',[event,id(10)])
+            await db.exec('delete from club_calendar_whatsapp_response_receipts')
+        }
+        assert.equal((await respond(firstToken)).alreadyResponded,true)
+        assert.equal((await respond(firstToken,'no')).response,'yes')
+        await resetChild()
+        assert.equal((await respond(firstToken,'no')).alreadyResponded,false)
+        assert.equal(await meta('after-first-email',1,'yes'),false)
+        assert.equal((await respond(secondGuardianToken,'yes')).alreadyResponded,true)
+        assert.deepEqual(await current(),{response:'no',source:'web'})
+        assert.equal((await respond(secondToken)).response,'yes')
+
+        await resetChild()
+        assert.equal(await meta('first-whatsapp',1,'maybe'),true)
+        assert.equal((await respond(firstToken,'yes')).response,'maybe')
+        assert.equal(await meta('second-whatsapp',0,'no'),false)
+        assert.deepEqual(await current(),{response:'maybe',source:'whatsapp'})
+
+        await resetChild()
+        const simultaneous = await Promise.all([respond(firstToken,'yes'),respond(secondGuardianToken,'no')])
+        assert.equal(simultaneous.filter(result => !result.alreadyResponded).length,1)
+        assert.equal(new Set(simultaneous.map(result => result.response)).size,1)
+        const override = (eventId, memberId, reason) => db.query(
+            "select public.override_calendar_participant_rsvp($1,$2,'maybe',$3)",[eventId,memberId,reason])
+        await assert.rejects(override(otherOrg,id(10),'Synthetic reason'),{code:'42501'})
+        await assert.rejects(override(event,id(10),''),{code:'22023'})
+        await override(event,id(10),'Synthetic reason')
+        assert.deepEqual(await current(),{response:'maybe',source:'admin'})
+        assert.equal((await db.query("select count(*)::int n from club_calendar_rsvp_history where source='admin' and actor_user_id=$1 and override_reason='Synthetic reason'",[id(99)])).rows[0].n,1)
+        assert.equal((await respond(firstToken,'no')).response,'maybe')
+
         assert.equal((await db.query("select has_function_privilege('authenticated','public.record_calendar_whatsapp_response(text,text,text,text,timestamptz,text,text)','execute') allowed")).rows[0].allowed,false)
         await db.exec('set role authenticated')
         await assert.rejects(db.query('select * from public.club_calendar_guardians'), { code: '42501' })
