@@ -94,7 +94,8 @@ export function ClubCalendarManager() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [participantPicker, setParticipantPicker] = useState<Awaited<ReturnType<typeof clubCalendarService.eventParticipants>> | null>(null);
   const [participantSearch, setParticipantSearch] = useState("");
-  const [savedParticipantCount, setSavedParticipantCount] = useState<number | null>(null);
+  const [savedParticipants, setSavedParticipants] = useState<Awaited<ReturnType<typeof clubCalendarService.eventParticipants>> | null>(null);
+  const savedParticipantCount = savedParticipants?.length;
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -121,9 +122,9 @@ export function ClubCalendarManager() {
   });
   const recorded = roster.filter(row => row.attendance !== "unknown").length;
   const attendanceRate = roster.length ? Math.round(recorded / roster.length * 100) : 0;
-  const responseRate = invited.length
-    ? Math.round(invited.filter((row) => row.response).length / invited.length * 100)
-    : 0;
+  const respondedCount = invited.filter(row => row.response).length;
+  const dispatchedCount = responses.filter(row => row.status === "accepted").length;
+  const responseRate = invited.length ? Math.round(respondedCount / invited.length * 100) : 0;
   const responseTones = { yes: "text-emerald-300", no: "text-red-300", maybe: "text-amber-200", outstanding: "text-slate-200" };
   const responseColors = { yes: "#7bdba0", no: "#e88989", maybe: "#e4c467", outstanding: "#536c55" };
   const counts = responseFilters.slice(1).map(([key, label]) => ({
@@ -335,7 +336,7 @@ export function ClubCalendarManager() {
       setEventTab("participants");
       setParticipantPicker(null);
       setParticipantSearch("");
-      setSavedParticipantCount(null);
+      setSavedParticipants(null);
       setRoster([]);
       setResponses([]);
     }
@@ -364,7 +365,7 @@ export function ClubCalendarManager() {
         }),
       );
       setResponses(r ?? []);
-      setSavedParticipantCount(people?.filter(person => person.selected).length ?? null);
+      setSavedParticipants(people?.filter(person => person.selected) ?? null);
     } catch (e) {
       if (request === detailRequest.current) {
         setError(e instanceof Error ? e.message : "Unable to load event responses and attendance.");
@@ -393,7 +394,7 @@ export function ClubCalendarManager() {
       const people = await clubCalendarService.eventParticipants(eventId, members);
       if (request !== detailRequest.current) return;
       setParticipantPicker(people);
-      setSavedParticipantCount(people.filter(person => person.selected).length);
+      setSavedParticipants(people.filter(person => person.selected));
       if (members) setNotice("Participant selection saved.");
     } catch (error) {
       if (request === detailRequest.current) setError(error instanceof Error ? error.message : "Could not load participants.");
@@ -1032,8 +1033,19 @@ export function ClubCalendarManager() {
             <button type="button" className={button} disabled={busy} onClick={() => setParticipantPicker(null)}>Close</button>
           </section>}
           {notice && <p role="status" className="mt-2 text-sm text-lime-200">{notice}</p>}
-          <dl className="my-4 grid grid-cols-3 gap-2 lg:grid-cols-6">
-            {[{ label: "Invited", value: invited.length, tone: "" },
+          <dl aria-label="Event participation totals" className="my-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+            {[
+              ["Selected participants", savedParticipantCount ?? "—"],
+              ["Invitations dispatched", dispatchedCount],
+              ["Participants responded", respondedCount],
+              ["Attendance recorded", `${recorded} / ${roster.length}`],
+            ].map(([label, value]) => <div key={label} className="min-w-0 rounded-lg bg-[#1b2a1c] p-3">
+              <dt className="text-xs text-slate-300">{label}</dt><dd className="mt-1 text-xl font-bold">{value}</dd>
+            </div>)}
+          </dl>
+          <p className="text-xs text-slate-300">Dispatch counts provider-accepted invitations, excluding dry runs. A participant may have more than one invitation.</p>
+          <dl className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {[
               ...counts.map(item => ({ label: item.label, value: item.count, tone: responseTones[item.key] })),
               { label: "Response rate", value: responseRate + "%", tone: "text-lime-200" }].map(item =>
               <div key={item.label} className="min-w-0 rounded-lg border border-[#30462c] bg-[#1b2a1c] p-2 sm:p-3">
@@ -1052,10 +1064,18 @@ export function ClubCalendarManager() {
             <div><dt className="text-xs text-slate-300">Attendance progress</dt><dd className="text-lg font-bold">{recorded} / {roster.length} ({attendanceRate}%)</dd></div>
           </dl>
           <nav aria-label="Event records" className="mb-4 flex flex-wrap gap-2 border-b border-[#30462c] pb-3">
-            <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants ({savedParticipantCount ?? invited.length})</button>
+            <button type="button" className={button} aria-pressed={eventTab === "participants"} onClick={() => setEventTab("participants")}>Participants{savedParticipantCount === undefined ? "" : ` (${savedParticipantCount})`}</button>
             <button type="button" className={button} aria-pressed={eventTab === "attendance"} onClick={() => setEventTab("attendance")}>Attendance ({recorded})</button>
           </nav>
           {eventTab === "participants" && <>
+          <section className="mb-4 rounded-lg border border-white/10 p-3" aria-label="Saved participant roster">
+            <h4 className="text-sm font-semibold">Selected participants</h4>
+            {savedParticipants && savedParticipants.length > 0
+              ? <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">{savedParticipants.map(person =>
+                  <li key={person.id}>{person.name}</li>)}</ul>
+              : <p className="mt-1 text-sm text-slate-300">{savedParticipants ? "No players selected for this event." : "Saved roster unavailable."}</p>}
+          </section>
+          <h4 className="mb-2 text-sm font-semibold">Invitation responses</h4>
           <div className="mb-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
             <label className="text-xs text-slate-300">Search participants
               <input type="search" value={responseSearch} onChange={event => setResponseSearch(event.target.value)} className={input} placeholder="Player or guardian name" />
@@ -1074,7 +1094,7 @@ export function ClubCalendarManager() {
             ))}
           </div>
           {detailsLoading ? <p role="status" className="text-sm text-slate-300">Loading participant responses…</p> :
-          !visibleResponses.length ? <p className="text-sm text-slate-400">No invitations match this view.</p> :
+          !visibleResponses.length ? <p className="text-sm text-slate-400">{invited.length ? "No invitation responses match this filter." : "No RSVP activity recorded yet."}</p> :
             <table style={{ minWidth: 0 }} className="w-full table-fixed text-left text-xs sm:text-sm">
               <thead className="bg-[#1a291b] text-[#a0b39b]"><tr><th className="p-2">Player</th><th className="p-2">Guardian / contact</th><th className="p-2">Response</th><th className="hidden p-2 sm:table-cell">Responded</th></tr></thead>
               <tbody>{visibleResponses.map(row => {
