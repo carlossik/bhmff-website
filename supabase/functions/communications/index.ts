@@ -1973,6 +1973,16 @@ async function handleSend(
                     }).eq('id', deliveryId).eq('organisation_id', context.organisationId)
                     if (snapshotError) throw new Error('Unable to record the WhatsApp sender and consent confirmation.')
                 }
+                let replyToEmail = settings.reply_to_email
+                const managedDomain = Deno.env.get('THQ_CLUB_INBOUND_DOMAIN')?.trim().toLowerCase()
+                if (channel === 'email' && provider === 'resend' && context.organisationType === 'club' &&
+                    !context.competitionId && managedDomain && Deno.env.get('THQ_CLUB_INBOUND_ENABLED') === 'true') {
+                    const { data: managedReplyTo, error: routeError } = await context.admin.rpc('prepare_managed_club_reply_address', {
+                        p_org: context.organisationId, p_delivery: deliveryId, p_correspondent: recipient.email, p_domain: managedDomain,
+                    })
+                    if (routeError) throw new Error('Unable to prepare the club email reply address.')
+                    replyToEmail = managedReplyTo ?? replyToEmail
+                }
                 const providerResult = provider === 'meta'
                     ? await sendClubWhatsApp(whatsappConnection!, whatsappPhone!, whatsappTemplate!, whatsappSelection!.parameters, deliveryId)
                     : await sendWithProvider({
@@ -1994,8 +2004,7 @@ async function handleSend(
                         senderName:
                             settings.sender_name?.trim() ||
                             context.organisationName,
-                        replyToEmail:
-                        settings.reply_to_email,
+                        replyToEmail,
                         providerTemplateRef:
                             providerTemplateRef(
                                 template,
