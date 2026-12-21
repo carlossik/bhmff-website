@@ -194,6 +194,41 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         assert.equal(await canManage(), false)
         await db.query('insert into public.club_calendar_coaches values ($1,$2,$3)',[org,team,id(99)])
         assert.equal(await canManage(), true)
+        await db.exec(`
+            alter table public.communication_contacts add column subject_id uuid;
+            create table public.organisation_whatsapp_connections(organisation_id uuid,waba_id text,phone_number_id text);
+            create function extensions.gen_random_bytes(integer) returns bytea language sql as
+                $$ select decode(md5(gen_random_uuid()::text) || md5(gen_random_uuid()::text),'hex') $$;
+        `)
+        for (const file of ['20261220000700_calendar_rsvp_deadlines','20261220000800_calendar_rsvp_history',
+            '20261220000900_calendar_whatsapp_responses','20261220001400_canonical_calendar_rsvp',
+            '20261220002000_calendar_first_valid_rsvp','20261220002100_calendar_roster_email_queue']) {
+            await db.exec(await readFile(new URL('../../supabase/migrations/'+file+'.sql', import.meta.url), 'utf8'))
+        }
+        await db.exec("update teams set age_group='Adults'")
+        const adultMember=(await db.query(`select sm.id from public.club_squad_members sm join public.club_players p on p.id=sm.player_id
+            where p.first_name='Explicit adult'`)).rows[0].id
+        await db.query(`update public.club_players set email='adult-rsvp@example.invalid',squad_email_consent=true
+            where id=(select player_id from public.club_squad_members where id=$1)`,[adultMember])
+        const rosterEvent=id(45)
+        await db.query('insert into club_calendar_events(id,organisation_id,team_id,season_id) values ($1,$2,$3,$4)',[rosterEvent,org,team,season])
+        await db.query('select public.calendar_event_participants($1,$2)',[rosterEvent,[adultMember]])
+        const preview = async () => (await db.query('select public.preview_calendar_roster_email($1) as rows',[rosterEvent])).rows[0].rows
+        assert.equal((await preview())[0].status,'eligible')
+        const queueEmail = async (confirmed) => (await db.query('select public.queue_calendar_roster_email($1,$2,$3) as n',
+            [rosterEvent,[adultMember],confirmed])).rows[0].n
+        await assert.rejects(queueEmail(false),{code:'22023'})
+        assert.equal(await queueEmail(true),1)
+        assert.equal(await queueEmail(true),0)
+        assert.equal((await preview())[0].status,'already_queued_or_invited')
+        const claim=(await db.query('select * from public.claim_calendar_roster_email(25)')).rows[0]
+        await db.query("update public.club_calendar_reminders set status='processing' where id=$1",[claim.job_id])
+        assert.equal((await db.query('select public.calendar_roster_email_still_eligible($1) as allowed',[claim.job_id])).rows[0].allowed,true)
+        await db.query("update public.club_calendar_reminders set status='dry_run' where id=$1",[claim.job_id])
+        assert.equal((await respond(claim.token,'yes')).response,'yes')
+        assert.equal((await respond(claim.token,'no')).response,'yes')
+        assert.equal((await preview())[0].status,'responded')
+        assert.equal(await queueEmail(true),0)
         await db.exec('update public.profiles set active=false')
         assert.equal(await canManage(), false)
     } finally {

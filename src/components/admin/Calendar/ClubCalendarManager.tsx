@@ -96,6 +96,9 @@ export function ClubCalendarManager() {
   const [participantSearch, setParticipantSearch] = useState("");
   const [savedParticipants, setSavedParticipants] = useState<Awaited<ReturnType<typeof clubCalendarService.eventParticipants>> | null>(null);
   const savedParticipantCount = savedParticipants?.length;
+  const [emailAudience, setEmailAudience] = useState<Awaited<ReturnType<typeof clubCalendarService.previewRosterEmail>> | null>(null);
+  const [emailRecipients, setEmailRecipients] = useState<string[]>([]);
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
   const detailRequest = useRef(0);
   const responseGroup = (response: string | null) => response || "outstanding";
   const participantResponses = new Map<string, typeof responses[number]>();
@@ -337,6 +340,9 @@ export function ClubCalendarManager() {
       setParticipantPicker(null);
       setParticipantSearch("");
       setSavedParticipants(null);
+      setEmailAudience(null);
+      setEmailRecipients([]);
+      setEmailConfirmed(false);
       setRoster([]);
       setResponses([]);
     }
@@ -398,6 +404,43 @@ export function ClubCalendarManager() {
       if (members) setNotice("Participant selection saved.");
     } catch (error) {
       if (request === detailRequest.current) setError(error instanceof Error ? error.message : "Could not load participants.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewRosterEmail(eventId: string) {
+    const request = detailRequest.current;
+    setBusy(true);
+    setEmailConfirmed(false);
+    setError("");
+    try {
+      const rows = await clubCalendarService.previewRosterEmail(eventId);
+      if (detailRequest.current !== request) return;
+      setEmailAudience(rows);
+      setEmailRecipients(rows.filter(row => row.status === "eligible").map(row => row.id));
+    } catch (error) {
+      if (detailRequest.current === request) setError(error instanceof Error ? error.message : "Could not preview email recipients.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function queueRosterEmail(eventId: string) {
+    if (busy || !emailConfirmed || !emailRecipients.length) return;
+    const request = detailRequest.current;
+    setBusy(true);
+    setEmailConfirmed(false);
+    setNotice("");
+    setError("");
+    try {
+      const queued = await clubCalendarService.queueRosterEmail(eventId, emailRecipients);
+      if (detailRequest.current !== request) return;
+      setEmailAudience(null);
+      setEmailRecipients([]);
+      setNotice(queued ? `${queued} email invitation${queued === 1 ? "" : "s"} queued for delivery.` : "No eligible email invitations were queued.");
+    } catch (error) {
+      if (detailRequest.current === request) setError(error instanceof Error ? error.message : "Could not queue email invitations.");
     } finally {
       setBusy(false);
     }
@@ -986,6 +1029,8 @@ export function ClubCalendarManager() {
             {selected.status === "scheduled" && Date.parse(selected.starts_at) > Date.now() && <button type="button"
               className="rounded-xl bg-lime-400 px-4 py-2 text-sm font-bold text-[#142008] disabled:opacity-50"
               disabled={busy || detailsLoading} onClick={() => void loadParticipantSelection(selected.id)}>Add Participants</button>}
+            {selected.status === "scheduled" && (savedParticipantCount ?? 0) > 0 && <button type="button" className={button}
+              disabled={busy || detailsLoading} onClick={() => void reviewRosterEmail(selected.id)}>Review email invitations</button>}
             <button type="button" className={button} disabled={detailsLoading} onClick={() => void open(selected, true)}>
               {detailsLoading ? "Refreshing…" : "Refresh responses"}
             </button>
@@ -998,6 +1043,33 @@ export function ClubCalendarManager() {
                 .catch(() => setError("The clipboard is unavailable. Use Share to WhatsApp."))}>Copy invitation</button>
             </div>}
           </div>
+          {emailAudience && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Review email invitations">
+            <h4 className="font-semibold">Email invitation recipients</h4>
+            <ul className="max-h-64 overflow-y-auto">
+              {emailAudience.map(row => <li key={row.id} className="border-b border-white/10 py-2 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" disabled={busy || row.status !== "eligible"} checked={emailRecipients.includes(row.id)}
+                    onChange={event => {
+                      const checked = event.target.checked;
+                      setEmailConfirmed(false);
+                      setEmailRecipients(ids => checked ? [...ids, row.id] : ids.filter(id => id !== row.id));
+                    }} />
+                  {row.name}
+                </label>
+                <p className="ml-5 text-xs text-slate-300">{{
+                  eligible: `${row.emailRecipients} eligible ${row.recipientType === "guardian" ? "guardian" : "direct"} email contact(s)`,
+                  closed: "Invitation period closed", responded: "Already responded", already_queued_or_invited: "Already queued or invited",
+                  no_eligible_email: "No eligible email contact",
+                }[row.status]}</p>
+              </li>)}
+            </ul>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={emailConfirmed}
+              disabled={busy || !emailRecipients.length} onChange={event => setEmailConfirmed(event.target.checked)} />
+              I confirm email invitations for the selected participants.</label>
+            <button type="button" className={button} disabled={busy || !emailConfirmed || !emailRecipients.length}
+              onClick={() => void queueRosterEmail(selected.id)}>Queue email invitations ({emailRecipients.length})</button>
+            <button type="button" className={button} disabled={busy} onClick={() => setEmailAudience(null)}>Close preview</button>
+          </section>}
           {participantPicker && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Select event participants">
             <h4 className="font-semibold">Select squad members</h4>
             <p className="text-sm text-slate-300">Save who is taking part in this event. Communications recipients are checked separately.</p>

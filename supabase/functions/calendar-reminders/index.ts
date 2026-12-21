@@ -1,3 +1,4 @@
+import { calendarEmailInvitation } from "../_shared/calendarEmailInvitation.ts";
 import { createAdminClient } from "../_shared/auth.ts";
 import { jsonResponse } from "../_shared/http.ts";
 import {
@@ -45,7 +46,12 @@ Deno.serve(async (request: Request): Promise<Response> => {
       failed = 0;
     const followups = await admin.rpc("claim_calendar_rsvp_followups", { p_limit: 25 });
     if (followups.error) throw followups.error;
-    const jobs = [...(claims ?? []), ...(followups.data ?? [])];
+    const roster = Deno.env.get("THQ_CALENDAR_ROSTER_EMAIL_ENABLED") === "true"
+      ? await admin.rpc("claim_calendar_roster_email", { p_limit: 25 })
+      : { data: [], error: null };
+    if (roster.error) throw roster.error;
+    const rosterJobs = (roster.data ?? []).map((claim: Record<string, unknown>) => ({ ...claim, roster_email: true }));
+    const jobs = [...(claims ?? []), ...(followups.data ?? []), ...rosterJobs];
     for (const claim of jobs) {
       const followupId = claim.followup_id as string | undefined;
       const trackingTable = followupId ? "club_calendar_rsvp_followups" : "club_calendar_reminders";
@@ -59,7 +65,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
         if (jobError) throw jobError;
         const event = job.club_calendar_events,
           contact = job.communication_contacts;
-        const eligibility = await admin.rpc("calendar_guardian_targets", {
+        const eligibility = await admin.rpc(claim.roster_email ? "calendar_invitation_targets" : "calendar_guardian_targets", {
           p_event: event.id,
           p_contact: contact.id,
           p_channel: job.channel,
@@ -105,6 +111,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
             continue;
           }
         }
+        if (claim.roster_email) {
+          const current = await admin.rpc("calendar_roster_email_still_eligible", { p_invitation: job.id });
+          if (current.error) throw current.error;
+          if (!current.data) throw new Error("The roster invitation is no longer eligible.");
+        }
         const url = `${appUrl.replace(/\/$/, "")}/calendar/respond#token=${claim.token}`;
         let result;
         if (job.channel === "email") {
@@ -121,8 +132,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
             recipientName: contact.display_name,
             email: contact.email,
             phone: null,
-            subject: `Session reminder: ${event.title}`,
-            body: sessionReminderText(event, org.name, followupId ? null : url),
+            ...(claim.roster_email
+              ? calendarEmailInvitation(event, org.name, url)
+              : { subject: `Session reminder: ${event.title}`, body: sessionReminderText(event, org.name, followupId ? null : url) }),
             senderName: org.name,
             replyToEmail: settings?.reply_to_email ?? null,
             providerTemplateRef: null,
