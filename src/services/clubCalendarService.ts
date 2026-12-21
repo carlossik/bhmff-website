@@ -179,6 +179,9 @@ export const clubCalendarService = {
       eligibility: "eligible" | "missing_email" | "email_not_permitted" | "recipient_not_verified";
     }[];
   },
+  async queueMaybeReminders(eventId: string) {
+    return checked(await supabase.rpc("queue_calendar_maybe_followups", { p_event: eventId })) as number;
+  },
   async queueOutstandingReminders(eventId: string, recipients?: string[]) {
     if (recipients) {
       return checked(await supabase.rpc("queue_selected_calendar_rsvp_followups", {

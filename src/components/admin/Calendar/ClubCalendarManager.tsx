@@ -432,6 +432,20 @@ export function ClubCalendarManager() {
     }
   }
 
+  async function remindMaybe(event: CalendarEvent) {
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const queued = await clubCalendarService.queueMaybeReminders(event.id);
+      setNotice(queued ? `${queued} Maybe reminder${queued === 1 ? "" : "s"} queued.` : "No eligible Maybe reminders to queue.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Maybe reminders could not be queued.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remindOutstanding(event: CalendarEvent, recipients?: string[]) {
     setBusy(true);
     setNotice("");
@@ -1072,6 +1086,8 @@ export function ClubCalendarManager() {
           </div>}
           {eventAction === "reminders" && <div className="mt-3 flex flex-wrap gap-2" aria-label="Email reminders">
             <button type="button" className={button} disabled={busy || detailsLoading || !invited.some(row => !row.response)} onClick={() => void remindOutstanding(selected)}>Remind all outstanding</button>
+            <button type="button" className={button} disabled={busy || detailsLoading || !invited.some(row => row.response === "maybe")}
+              onClick={() => void remindMaybe(selected)}>Remind Maybe respondents</button>
             <button type="button" className={button} disabled={busy || detailsLoading || !selectedReminderKeys.length} onClick={() => void remindOutstanding(selected, selectedReminderKeys)}>Remind selected ({selectedReminderKeys.length})</button>
           </div>}
           {eventAction === "broadcast" && <section aria-label="Email broadcast eligibility" className="mt-3 space-y-2 text-sm">

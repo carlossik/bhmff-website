@@ -32,7 +32,7 @@ test('calendar reminders require a verified guardian for youth and unclassified 
             create table club_players(id uuid primary key,organisation_id uuid,first_name text);
             create table club_squad_members(id uuid primary key,player_id uuid,organisation_id uuid,team_id uuid,season_id uuid,registration_status text,active boolean default true);
             create table club_calendar_reminders(event_id uuid,contact_id uuid,channel text,
-                id uuid primary key default gen_random_uuid(),token_hash text,response text,responded_at timestamptz,status text default 'accepted',
+                id uuid primary key default gen_random_uuid(),token_hash text,response text,responded_at timestamptz,status text default 'accepted',error_message text,
                 unique(event_id,contact_id,channel));
             create table communication_contacts(id uuid primary key,organisation_id uuid,team_id uuid,active boolean,
                 subject_type text,email text,phone_e164 text,whatsapp_e164 text,
@@ -196,6 +196,25 @@ test('calendar reminders require a verified guardian for youth and unclassified 
         assert.equal((await respond(firstToken)).response,'maybe')
         assert.equal((await respond(secondToken)).response,'yes')
         assert.equal((await db.query("select count(*)::int n from public.club_calendar_rsvp_history where source='whatsapp'")).rows[0].n,2)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220001500_calendar_canonical_followups.sql', import.meta.url), 'utf8'))
+        const summary = (await db.query('select public.get_calendar_responses($1) as responses', [event])).rows[0].responses
+        assert.ok(summary.filter(row => row.playerId === id(10)).length >= 2)
+        assert.ok(summary.filter(row => row.playerId === id(10)).every(row => row.response === 'maybe' && row.responseSource === 'whatsapp'))
+        assert.equal(await queue(), 0)
+        await verify(secondGuardian)
+        const maybe = async eventId =>
+            (await db.query('select public.queue_calendar_maybe_followups($1) as count', [eventId])).rows[0].count
+        await assert.rejects(maybe(otherOrg), { code: '42501' })
+        assert.equal(await maybe(event), 1)
+        assert.equal(await maybe(event), 0)
+        const pendingMaybe = (await db.query("select invitation_id from club_calendar_rsvp_followups where reminder_kind='maybe'")).rows[0]
+        const maybeEligible = async () => (await db.query("select public.calendar_followup_eligible($1,'maybe') as eligible",
+            [pendingMaybe.invitation_id])).rows[0].eligible
+        assert.equal(await maybeEligible(), true)
+        assert.equal((await respond(secondGuardianToken,'yes')).response, 'yes')
+        assert.equal(await maybeEligible(), false)
+        assert.equal(await meta('delayed-after-web',30,'no'),false)
+        assert.equal((await respond(firstToken)).response,'yes')
         await verify(guardian,true)
         assert.equal(await meta('revoked',0,'yes'),false)
         assert.equal((await db.query("select has_function_privilege('authenticated','public.record_calendar_whatsapp_response(text,text,text,text,timestamptz,text,text)','execute') allowed")).rows[0].allowed,false)

@@ -111,7 +111,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
         )
           throw new Error("Session or recipient is no longer eligible.");
         if (followupId) {
-          const current = await admin.rpc("calendar_followup_eligible", { p_invitation: job.id });
+          const request = await admin.from("club_calendar_rsvp_followups")
+            .select("reminder_kind").eq("id", followupId).single();
+          if (request.error) throw request.error;
+          const current = await admin.rpc("calendar_followup_eligible", {
+            p_invitation: job.id,
+            p_kind: request.data.reminder_kind,
+          });
           if (current.error) throw current.error;
           if (!current.data) {
             const skipped = await admin.from(trackingTable).update({ status: "skipped" }).eq("id", trackingId);
