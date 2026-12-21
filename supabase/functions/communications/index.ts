@@ -2393,6 +2393,16 @@ async function handleSend(
                         ...content, biz_opaque_callback_data: deliveryId,
                     })
                 }
+                let replyToEmail = replyAddress
+                const managedDomain = Deno.env.get('THQ_CLUB_INBOUND_DOMAIN')?.trim().toLowerCase()
+                if (channel === 'email' && provider === 'resend' && context.organisationType === 'club' &&
+                    !automaticOutcome && !context.competitionId && managedDomain && Deno.env.get('THQ_CLUB_INBOUND_ENABLED') === 'true') {
+                    const { data: managedReplyTo, error: routeError } = await context.admin.rpc('prepare_managed_club_reply_address', {
+                        p_org: context.organisationId, p_delivery: deliveryId, p_correspondent: recipient.email, p_domain: managedDomain,
+                    })
+                    if (routeError) throw new Error('Unable to prepare the club email reply address.')
+                    replyToEmail = managedReplyTo ?? replyToEmail
+                }
                 const providerResult = provider === 'meta'
                     ? clubReply
                         ? await submitReply(clubReply)
@@ -2420,8 +2430,7 @@ async function handleSend(
                         senderName:
                             settings.sender_name?.trim() ||
                             context.organisationName,
-                        replyToEmail:
-                        replyAddress,
+                        replyToEmail,
                         providerTemplateRef:
                             providerTemplateRef(
                                 template,
