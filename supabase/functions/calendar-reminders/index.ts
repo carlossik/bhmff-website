@@ -1,3 +1,4 @@
+import { calendarEmailInvitation } from "../_shared/calendarEmailInvitation.ts";
 import { createAdminClient } from "../_shared/auth.ts";
 import { jsonResponse } from "../_shared/http.ts";
 import {
@@ -136,13 +137,15 @@ Deno.serve(async (request: Request): Promise<Response> => {
             throw new Error(
               "Email reminders are disabled for this recipient or organisation.",
             );
+          const content = followupId
+            ? { subject: `Session reminder: ${event.title}`, body: sessionReminderText(event, org.name, null) }
+            : calendarEmailInvitation(event, org.name, url);
           result = await sendWithProvider({
             channel: "email",
             recipientName: contact.display_name,
             email: contact.email,
             phone: null,
-            subject: `Session reminder: ${event.title}`,
-            body: sessionReminderText(event, org.name, followupId ? null : url),
+            ...content,
             senderName: org.name,
             replyToEmail: settings?.reply_to_email ?? null,
             providerTemplateRef: null,

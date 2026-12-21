@@ -31,6 +31,10 @@ export type ProviderSendRequest = {
     replyToEmail: string | null
     providerTemplateRef: string | null
     variables: Record<string, string>
+    emailPresentation?: {
+        html: string
+        attachments: { filename: string; content: string }[]
+    }
     platform?: {
         messageId: string
         cc?: string[]
@@ -232,13 +236,13 @@ async function sendResend(
                 to: [request.email],
                 cc: request.platform?.cc,
                 bcc: request.platform?.bcc,
-                attachments: request.platform?.attachments,
+                attachments: request.platform?.attachments ?? request.emailPresentation?.attachments,
                 tags: request.platform && [{ name: 'platform_customer_message', value: request.platform.messageId }],
                 subject:
                     request.subject ??
                     `${senderName} update`,
                 text: request.body,
-                html: textToHtml(request.body),
+                html: request.emailPresentation?.html ?? textToHtml(request.body),
                 reply_to:
                     request.replyToEmail ??
                     undefined,
