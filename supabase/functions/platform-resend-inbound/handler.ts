@@ -5,14 +5,24 @@ import { jsonResponse } from '../_shared/http.ts'
 
 const setting = (key: string) => Deno.env.get('PLATFORM_CUSTOMER_RESEND_INBOUND_' + key)?.trim() ?? ''
 export const testMailbox = 'test@iezoruakro.resend.app'
+export const supportMailbox = 'support@tournamenthq.co.uk'
 const providerIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
-export function allowedPilotSender(value: unknown, allowed: string): boolean {
-    if (typeof value !== 'string' || /[\r\n]/.test(value)) return false
+function parseMailbox(value: unknown): string {
+    if (typeof value !== 'string' || /[\r\n]/.test(value)) return ''
     const match = value.trim().match(/^(?:[^<>]*<([^<>]+)>|([^<>]+))$/)
     const mailbox = (match?.[1] ?? match?.[2] ?? '').trim().toLowerCase()
-    return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(mailbox) &&
-        allowed.split(',').some(entry => entry.trim().toLowerCase() === mailbox)
+    return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(mailbox) ? mailbox : ''
+}
+
+export function allowedPilotSender(value: unknown, allowed: string): boolean {
+    const mailbox = parseMailbox(value)
+    return Boolean(mailbox && allowed.split(',').some(entry => entry.trim().toLowerCase() === mailbox))
+}
+
+function intendedRecipient(recipients: unknown, mailboxes: string[]): string | null {
+    if (!Array.isArray(recipients)) return null
+    return mailboxes.find(mailbox => recipients.some(value => parseMailbox(value) === mailbox)) ?? null
 }
 
 function headerIds(input: unknown): string[] {
@@ -22,7 +32,7 @@ function headerIds(input: unknown): string[] {
 
 export function extractInboundEmail(input: Record<string, unknown>, inbox: string) {
     const recipients = Array.isArray(input.to) ? input.to.filter((value): value is string => typeof value === 'string') : []
-    if (!recipients.some(value => value.trim().toLowerCase() === inbox.toLowerCase())) return null
+    if (!intendedRecipient(recipients, [inbox.toLowerCase()])) return null
     if (typeof input.from !== 'string' || !input.from.trim() || typeof input.created_at !== 'string' ||
         !Number.isFinite(Date.parse(input.created_at))) throw new Error('Malformed received email.')
     const headers = input.headers && typeof input.headers === 'object'
@@ -113,18 +123,28 @@ async function retrieveAttachments(input: unknown, endpoint: string, apiKey: str
 export async function receiveResendEmail(request: Request, makeAdmin = createAdminClient) {
     if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
     if (setting('ENABLED') !== 'true') return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
+    const mode = setting('MODE') || 'pilot'
+    const inbox = setting('ADDRESS').toLowerCase()
+    const secret = setting('WEBHOOK_SECRET')
+    const apiKey = setting('API_KEY')
     const senders = setting('ALLOWED_SENDERS')
     const marker = setting('SUBJECT_TOKEN')
+    const pilot = mode === 'pilot'
+    const forwarding = setting('FORWARD_ADDRESS').toLowerCase()
+    if (!secret || !apiKey || (pilot
+        ? (!senders || !/^[0-9a-f]{32,64}$/i.test(marker) || inbox !== testMailbox)
+        : (mode !== 'support' || inbox !== supportMailbox || forwarding === testMailbox ||
+            (forwarding && (parseMailbox(forwarding) !== forwarding || forwarding === supportMailbox))))) {
+        return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
+    }
+    const mailboxes = forwarding && !pilot ? [inbox, forwarding] : [inbox]
     const prefix = '[THQ pilot ' + marker + '] '
-    const pilotSubject = (value: unknown): string | null => {
+    const subjectText = (value: unknown): string | null => {
+        if (!pilot) return typeof value === 'string' ? value.slice(0, 500) : ''
         if (typeof value !== 'string') return null
         const subject = value.replace(/^(?:re:\s*)+/i, '')
         return subject.startsWith(prefix) ? subject.slice(prefix.length, prefix.length + 500) : null
     }
-    const secret = setting('WEBHOOK_SECRET')
-    const apiKey = setting('API_KEY')
-    const inbox = setting('ADDRESS')
-    if (!secret || !apiKey || !senders || !/^[0-9a-f]{32,64}$/i.test(marker) || inbox !== testMailbox) return jsonResponse({ error: 'Receiving is unavailable.' }, 503)
     const raw = await request.text()
     if (raw.length > 64000) return jsonResponse({ error: 'Webhook is too large.' }, 413)
     let event: { type?: string; data?: { email_id?: string; to?: unknown; from?: unknown; subject?: unknown } }
@@ -134,11 +154,9 @@ export async function receiveResendEmail(request: Request, makeAdmin = createAdm
         return jsonResponse({ error: 'Invalid webhook signature.' }, 400)
     }
     if (event?.type !== 'email.received') return jsonResponse({ ok: true, outcome: 'ignored_event' })
-    if (!allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_sender' })
-    if (pilotSubject(event.data?.subject) === null) return jsonResponse({ ok: true, outcome: 'filtered_subject' })
-    const recipients = event.data?.to
-    if (!Array.isArray(recipients) || !recipients.some(value =>
-        typeof value === 'string' && value.trim().toLowerCase() === testMailbox)) return jsonResponse({ ok: true, outcome: 'filtered_recipient' })
+    if (pilot && !allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_sender' })
+    if (subjectText(event.data?.subject) === null) return jsonResponse({ ok: true, outcome: 'filtered_subject' })
+    if (!intendedRecipient(event.data?.to, mailboxes)) return jsonResponse({ ok: true, outcome: 'filtered_recipient' })
     const id = event.data?.email_id
     if (typeof id !== 'string' || !providerIdPattern.test(id)) return jsonResponse({ error: 'Invalid email identifier.' }, 400)
     try {
@@ -153,9 +171,12 @@ export async function receiveResendEmail(request: Request, makeAdmin = createAdm
         if (!response.ok) throw new Error('Email retrieval failed.')
         const input = await response.json()
         if (input.id !== id) throw new Error('Retrieved email ID mismatch.')
-        const row = extractInboundEmail(input, inbox)
-        const subject = pilotSubject(input.subject)
-        if (!row || subject === null || !allowedPilotSender(input.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_retrieved_message' })
+        const routedMailbox = intendedRecipient(input.to, mailboxes)
+        const row = routedMailbox ? extractInboundEmail(input, routedMailbox) : null
+        const subject = subjectText(input.subject)
+        if (!row || subject === null || (pilot && !allowedPilotSender(input.from, senders))) {
+            return jsonResponse({ ok: true, outcome: 'filtered_retrieved_message' })
+        }
         const files = await retrieveAttachments(input.attachments, endpoint, apiKey, setting('PDF_SHA256'))
         const { data, error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, ...files }, {
             onConflict: 'provider_id', ignoreDuplicates: true,

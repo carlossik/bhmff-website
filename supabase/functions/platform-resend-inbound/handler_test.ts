@@ -174,3 +174,76 @@ Deno.test('signed inbound distinguishes filters, ingestion, replay, and retrieva
         for (const [key, value] of original) value === undefined ? Deno.env.delete(key) : Deno.env.set(key, value)
     }
 })
+
+Deno.test('support mode receives unsolicited mail and replies without allowing other mailboxes', async () => {
+    const { Webhook } = await import('npm:svix@^1')
+    const { receiveResendEmail, supportMailbox, testMailbox } = await import('./handler.ts')
+    const secret = 'whsec_' + btoa('synthetic-support-key-never-live')
+    const forwarding = 'support-fixture@example.invalid'
+    const config = {
+        PLATFORM_CUSTOMER_RESEND_INBOUND_MODE: 'support',
+        PLATFORM_CUSTOMER_RESEND_INBOUND_ADDRESS: supportMailbox,
+        PLATFORM_CUSTOMER_RESEND_INBOUND_FORWARD_ADDRESS: forwarding,
+        PLATFORM_CUSTOMER_RESEND_INBOUND_ENABLED: 'true',
+        PLATFORM_CUSTOMER_RESEND_INBOUND_WEBHOOK_SECRET: secret,
+        PLATFORM_CUSTOMER_RESEND_INBOUND_API_KEY: 'synthetic-never-live',
+    }
+    const original = new Map(Object.keys(config).map(key => [key, Deno.env.get(key)]))
+    const originalFetch = globalThis.fetch
+    const id = '15000000-0000-4000-8000-000000000007'
+    const message = {
+        id, email_id: id, from: 'New sender <sender@example.invalid>', to: [supportMailbox],
+        subject: 'Re: Business enquiry', text: 'Synthetic reply',
+        created_at: '2026-12-22T22:00:00.000Z', message_id: '<reply@example.invalid>',
+        headers: { 'In-Reply-To': '<enquiry@example.invalid>' },
+    }
+    let row: Record<string, unknown> | undefined
+    let retrievals = 0
+    let retrieved = message
+    const makeAdmin = () => ({
+        from(table: string) {
+            if (table !== 'platform_inbound_email') throw new Error('Unexpected inbox table')
+            return {
+                select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row }) }) }),
+                upsert: (value: Record<string, unknown>) => {
+                    row = value
+                    return { select: () => ({ maybeSingle: async () => ({ data: { provider_id: id } }) }) }
+                },
+            }
+        },
+    } as unknown as ReturnType<NonNullable<Parameters<typeof receiveResendEmail>[1]>>)
+    async function post(to: string[], expected: string) {
+        const body = JSON.stringify({ type: 'email.received', data: { ...message, to } })
+        const stamp = new Date()
+        const headers = {
+            'svix-id': 'support-fixture',
+            'svix-timestamp': String(Math.floor(stamp.getTime() / 1000)),
+            'svix-signature': new Webhook(secret).sign('support-fixture', stamp, body),
+        }
+        const response = await receiveResendEmail(new Request('http://localhost/', { method: 'POST', headers, body }), makeAdmin)
+        if (response.status !== 200 || (await response.json()).outcome !== expected) throw new Error('Unexpected support outcome: ' + expected)
+    }
+    try {
+        for (const [key, value] of Object.entries(config)) Deno.env.set(key, value)
+        globalThis.fetch = async request => {
+            if (String(request) !== 'https://api.resend.com/emails/receiving/' + id) throw new Error('Unexpected retrieval')
+            retrievals++
+            return Response.json(retrieved)
+        }
+        await post([testMailbox], 'filtered_recipient')
+        await post(['another-club@example.invalid'], 'filtered_recipient')
+        if (retrievals !== 0) throw new Error('Unrelated recipient was retrieved')
+        retrieved = { ...message, to: ['another-club@example.invalid'] }
+        await post([forwarding], 'filtered_retrieved_message')
+        retrieved = message
+        await post([forwarding], 'ingested')
+        if (row?.subject !== message.subject || row?.received_at !== message.created_at ||
+            row?.message_id !== message.message_id || JSON.stringify(row?.reference_ids) !== '["<enquiry@example.invalid>"]') {
+            throw new Error('Original subject, timestamp or conversation headers were changed')
+        }
+        await post([supportMailbox], 'duplicate')
+    } finally {
+        globalThis.fetch = originalFetch
+        for (const [key, value] of original) value === undefined ? Deno.env.delete(key) : Deno.env.set(key, value)
+    }
+})
