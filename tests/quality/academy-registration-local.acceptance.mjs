@@ -39,7 +39,7 @@ async function rpc(user, name, params) {
 }
 
 const [staff, guardian, other] = await Promise.all(['staff','guardian','other'].map(account))
-const org = randomUUID(), rival = randomUUID(), team = randomUUID(), season = randomUUID()
+const org = randomUUID(), rival = randomUUID(), team = randomUUID(), adultTeam = randomUUID(), season = randomUUID()
 sql(`begin;
 select set_config('request.jwt.claim.role','service_role',true);
 insert into public.organisations(id,name,slug,organisation_type,status,subscription_status,subscription_plan,enabled_modules)
@@ -49,10 +49,10 @@ insert into public.profiles(id,active) values (${iso(staff.id)},true),(${iso(oth
 on conflict(id) do update set active=true;
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
 (${iso(org)},${iso(staff.id)},'super_admin',true),(${iso(rival)},${iso(other.id)},'super_admin',true);
-insert into public.teams(id,organisation_id,name,age_group) values(${iso(team)},${iso(org)},'Test Team A','U15');
+insert into public.teams(id,organisation_id,name,age_group) values(${iso(team)},${iso(org)},'Test Team A','U15'),(${iso(adultTeam)},${iso(org)},'Synthetic Veterans','Veterans');
 insert into public.club_seasons(id,organisation_id,name,season_label,status) values
 (${iso(season)},${iso(org)},'Synthetic season','2026/27','active');
-insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(season)},${iso(team)});
+insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(season)},${iso(team)}),(${iso(org)},${iso(season)},${iso(adultTeam)});
 commit;`)
 const declaration = await rpc(staff.client,'add_club_registration_declaration',{
     p_org:org,p_version:'Draft Academy UAT',p_text:'Synthetic acceptance declaration only.',
@@ -69,6 +69,7 @@ try {
     const app = 'http://127.0.0.1:' + server.httpServer.address().port
     const page = await browser.newPage({viewport:{width:390,height:844}})
     page.setDefaultTimeout(20000)
+    await page.addInitScript(() => { Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => { throw new DOMException('Fixture camera denial', 'NotAllowedError') } }) })
     const jpeg = await page.evaluate(() => {
         const canvas = document.createElement('canvas')
         canvas.width = 48
@@ -93,9 +94,14 @@ try {
         await page.getByLabel('First name').fill(first)
         await page.getByLabel('Last name').fill('Synthetic')
         await page.getByLabel('Date of birth').fill('2013-04-03')
-        if (withPhoto) await page.getByLabel('Private player photograph (optional)').setInputFiles({
+        if (withPhoto) {
+            await page.getByRole('button', { name: 'Use front camera or webcam' }).click()
+            await page.getByRole('alert').getByText(/Camera unavailable/).waitFor()
+        }
+        if (withPhoto) await page.getByLabel('Choose a photo file').setInputFiles({
             name:'synthetic.jpg', mimeType:'image/jpeg', buffer:Buffer.from(jpeg,'base64'),
         })
+        if (withPhoto) await page.getByRole('button',{name:'Use cropped photograph'}).click()
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByLabel('Guardian full name').fill('Synthetic Test Guardian')
         await page.getByLabel('Mobile number').fill('07700 900197')
@@ -140,6 +146,45 @@ try {
     assert.equal(sql(`select count(*) from public.club_squad_members where organisation_id=${iso(org)}`),'2')
     assert.equal(sql(`select count(distinct g.contact_id) from public.club_calendar_guardians g
         join public.club_players p on p.id=g.player_id where p.organisation_id=${iso(org)} and g.revoked_at is null`),'1')
+    const reviewLink = await issue(null,false)
+    const flagged = await rpc(guardian.client,'submit_club_registration',{
+        ...reviewed.payload,p_secret:reviewLink.secret,p_request:randomUUID(),p_first:'Needs correction',
+    })
+    const review = { p_org:org,p_submission:flagged,p_decision:'correction_requested',p_reason:'Synthetic correction reason' }
+    const crossDecision = await other.client.rpc('record_club_registration_review',review)
+    assert.equal(crossDecision.error?.code,'42501')
+    await rpc(staff.client,'record_club_registration_review',review)
+    let decisions = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
+    assert.equal(decisions.submissions.find(row=>row.id===flagged).review_state,'correction_requested')
+    const matchedGuardian = decisions.submissions.find(row=>row.id===flagged).guardian_matches[0].id
+    const cannotApprove = await staff.client.rpc('approve_club_registration',{p_org:org,p_submission:flagged,p_existing_guardian:matchedGuardian})
+    assert.equal(cannotApprove.error?.code,'22023')
+    await rpc(staff.client,'record_club_registration_review',{...review,p_decision:'rejected',p_reason:'Synthetic rejection'})
+    decisions = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
+    assert.equal(decisions.submissions.find(row=>row.id===flagged).review_state,'rejected')
+    assert.equal(sql(`select count(*) from public.club_squad_members where organisation_id=${iso(org)}`),'2')
+    const issueAdult = async (teamId, min, cutoff) => staff.client.rpc('issue_club_registration_with_eligibility', {
+        p_org:org,p_team:teamId,p_season:season,p_declaration:declaration,p_expires_at:new Date(Date.now()+3600000).toISOString(),
+        p_invite_email:null,p_auto_register:false,p_registration_mode:'adult',p_minimum_age:min,p_maximum_age:null,p_age_cutoff:cutoff,
+    })
+    assert.equal((await issueAdult(team,null,null)).error?.code,'22023')
+    const adultOptions = await issueAdult(adultTeam,null,null)
+    assert.equal(adultOptions.error,null)
+    const adultPayload = {...reviewed.payload,p_secret:adultOptions.data[0].secret,p_request:randomUUID(),
+        p_first:'Adult local player',p_dob:null,p_relationship:'self',p_guardian:'Adult Synthetic'}
+    const minor = await guardian.client.rpc('submit_club_registration',{...adultPayload,p_dob:'2013-04-03'})
+    assert.equal(minor.error?.code,'22023')
+    const adultReceipt = await rpc(guardian.client,'submit_club_registration',adultPayload)
+    const adultMember = await rpc(staff.client,'approve_club_registration',{p_org:org,p_submission:adultReceipt})
+    assert.equal(sql(`select p.squad_age_classification from public.club_players p join public.club_squad_members sm
+        on sm.player_id=p.id where sm.id=${iso(adultMember)} and sm.team_id=${iso(adultTeam)}`),'adult')
+    const veterans = await issueAdult(adultTeam,35,'2026-12-01')
+    assert.equal(veterans.error,null)
+    const restricted = {...adultPayload,p_secret:veterans.data[0].secret,p_first:'Veteran local player',p_request:randomUUID()}
+    assert.equal((await guardian.client.rpc('submit_club_registration',restricted)).error?.code,'22023')
+    assert.equal((await guardian.client.rpc('submit_club_registration',{...restricted,p_dob:'2001-01-01'})).error?.code,'22023')
+    assert.ok(await rpc(guardian.client,'submit_club_registration',{...restricted,p_dob:'1985-01-01'}))
+    console.log('Additional local acceptance passed: camera fallback, correction request, rejection, adult without DOB, youth denial and veterans cutoff.')
     console.log('Signed-in local Academy acceptance passed: club review, individual auto-enrolment, duplicate protection, verified sibling reuse, private photo, cross-tenant denial.')
 } finally {
     await browser.close()

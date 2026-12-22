@@ -6,7 +6,7 @@ type Declaration = { id: string; version: string }
 type Link = { id: string; team: string; season: string; expires_at: string; revoked_at: string | null; used_at: string | null; individual: boolean }
 type Submission = {
     id: string; player_first_name: string; player_last_name: string; team: string; submitted_at: string
-    approved_at: string | null; guardian_name: string; date_of_birth: string; relationship_type: string
+    approved_at: string | null; review_state: 'rejected' | 'correction_requested' | null; review_reason: string | null; guardian_name: string; date_of_birth: string | null; relationship_type: string
     verified_email: string; photo_path: string | null; guardian_mobile: string; signature_name: string; version: string
     email_consent: boolean; whatsapp_consent: boolean; publicity_permission: boolean
     guardian_matches: { id: string; name: string }[] | null
@@ -24,12 +24,17 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [expiry, setExpiry] = useState('')
     const [email, setEmail] = useState('')
     const [automatic, setAutomatic] = useState(false)
+    const [mode, setMode] = useState('youth')
+    const [minimumAge, setMinimumAge] = useState('')
+    const [maximumAge, setMaximumAge] = useState('')
+    const [cutoff, setCutoff] = useState('')
     const [issued, setIssued] = useState('')
     const [emailOffer, setEmailOffer] = useState<{ id: string; secret: string; recipient: string } | null>(null)
     const [emailSent, setEmailSent] = useState(false)
     const [selected, setSelected] = useState('')
     const [guardian, setGuardian] = useState('')
     const [confirmed, setConfirmed] = useState(false)
+    const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -60,9 +65,11 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         const scope = workspace?.scopes[Number(scopeIndex)]
         if (!scope || !declaration || !expiry) return
         setIssued(''); setEmailOffer(null); setEmailSent(false)
-        void mutate(() => supabase.rpc('issue_club_registration_link', {
+        void mutate(() => supabase.rpc('issue_club_registration_with_eligibility', {
             p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
-            p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic),
+            p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic && mode === 'youth'),
+            p_registration_mode: mode, p_minimum_age: minimumAge === '' ? null : Number(minimumAge),
+            p_maximum_age: maximumAge === '' ? null : Number(maximumAge), p_age_cutoff: cutoff || null,
         }), data => {
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
@@ -118,8 +125,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
                     <label>Individual invitation email (optional)<input className={input} type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
                 </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label>Registration type<select className={input} value={mode} onChange={e => setMode(e.target.value)}>
+                        <option value="youth">Youth with guardian</option><option value="adult">Adult self-registration</option>
+                    </select></label>
+                    <label>Age cutoff date<input type="date" className={input} required={Boolean(minimumAge || maximumAge)} value={cutoff} onChange={e => setCutoff(e.target.value)} /></label>
+                    <label>Minimum age (optional)<input type="number" min={mode === 'adult' ? 18 : 0} max="110" className={input} value={minimumAge} onChange={e => setMinimumAge(e.target.value)} /></label>
+                    <label>Maximum age (optional)<input type="number" min="0" max="110" className={input} value={maximumAge} onChange={e => setMaximumAge(e.target.value)} /></label>
+                </div>
                 <p className="text-sm text-slate-300">Leave email empty for a reusable team link. Team links always require club review.</p>
-                {email && <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
+                {email && mode === 'youth' && <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
                     Authorise automatic registration if the invited guardian already has a verified link and all safeguarding checks pass.
                 </label>}
                 <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy}>Create link</button>
@@ -151,12 +166,12 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
             </section>
             <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
                 {workspace.submissions.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
-                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false) }}>
-                    {row.player_first_name} {row.player_last_name} · {row.team} · {row.approved_at ? 'Registered' : 'Awaiting review'}
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false); setDecisionReason('') }}>
+                    {row.player_first_name} {row.player_last_name} · {row.team} · {row.approved_at ? 'Registered' : row.review_state === 'rejected' ? 'Rejected' : row.review_state === 'correction_requested' ? 'Corrections requested' : 'Awaiting review'}
                 </button>)}
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
                     <h4 className="font-bold">{application.player_first_name} {application.player_last_name}</h4>
-                    <p>Date of birth {application.date_of_birth} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
+                    <p>{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     <p>{application.guardian_name} · {application.relationship_type} · {application.verified_email} · {application.guardian_mobile}</p>
                     <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                     <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
@@ -170,7 +185,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         link.click()
                         setTimeout(() => URL.revokeObjectURL(url), 1000)
                     }}>Download private photograph</button>}
-                    {!application.approved_at && <>
+                    {application.review_reason && <p>Review reason: {application.review_reason}</p>}
+                    {!application.approved_at && !application.review_state && <>
                         {Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
                             <select className={input} value={guardian} onChange={e => setGuardian(e.target.value)}>
                                 <option value="">Select existing guardian</option>
@@ -182,6 +198,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             onClick={() => void mutate(() => supabase.rpc('approve_club_registration', {
                                 p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
                             }))}>Approve and register player</button>
+                        <label className="block">Review reason
+                            <textarea className={input} maxLength={500} value={decisionReason} onChange={e => setDecisionReason(e.target.value)} />
+                        </label>
+                        {(['correction_requested', 'rejected'] as const).map(decision => <button key={decision} type="button"
+                            className={action} disabled={busy || !decisionReason.trim()} onClick={() => {
+                                const label = decision === 'rejected' ? 'Reject this application?' : 'Record a correction request?'
+                                if (confirm(label)) void mutate(() => supabase.rpc('record_club_registration_review', {
+                                    p_org: organisationId, p_submission: application.id, p_decision: decision, p_reason: decisionReason,
+                                }))
+                            }}>{decision === 'rejected' ? 'Reject application' : 'Request correction'}</button>)}
                     </>}
                 </div>}
             </section>

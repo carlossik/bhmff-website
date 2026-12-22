@@ -1,9 +1,12 @@
+import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { RegistrationPhoto } from './RegistrationPhoto'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 
 type RegistrationContext = {
     club: string; team: string; season: string; declarationId: string
     declarationVersion: string; declarationText: string
+    registrationMode?: 'adult' | 'youth'; ageCutoff?: string | null; minimumAge?: number | null; maximumAge?: number | null
 }
 const steps = ['Player', 'Parent / Guardian', 'Permissions', 'Review and sign']
 const field = 'mt-1 block w-full rounded-lg border border-white/25 bg-[#102017] px-3 py-2 text-white [color-scheme:dark]'
@@ -67,6 +70,9 @@ function RegistrationFlow({ secret }: { secret: string }) {
         return () => { active = false }
     }, [secret, sessionRevision])
 
+    const adult = context?.registrationMode === 'adult'
+    const requiresDob = !adult || context?.minimumAge != null || context?.maximumAge != null
+
     function change<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
         setDraft(current => ({ ...current, [key]: value }))
     }
@@ -80,7 +86,29 @@ function RegistrationFlow({ secret }: { secret: string }) {
     async function next(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!context || busy || submitting.current) return
+        if (step === 0) {
+            const birth = new Date(draft.dob + 'T00:00:00')
+            const today = new Date()
+            const adultCutoff = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate())
+            if (!draft.first.trim() || !draft.last.trim()) { setError('Enter the player’s first and last names.'); return }
+            if ((requiresDob || draft.dob) && (!Number.isFinite(birth.getTime()) || birth > today ||
+                (adult ? birth > adultCutoff : birth <= adultCutoff))) {
+                setError(adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.'); return
+            }
+            if (context.ageCutoff && draft.dob) {
+                const cutoff = new Date(context.ageCutoff + 'T00:00:00')
+                let age = cutoff.getFullYear() - birth.getFullYear()
+                if (new Date(cutoff.getFullYear(), birth.getMonth(), birth.getDate()) > cutoff) age--
+                if ((context.minimumAge != null && age < context.minimumAge) || (context.maximumAge != null && age > context.maximumAge)) {
+                    setError('This player does not meet the team’s age eligibility.'); return
+                }
+            }
+        }
+        if (step === 1 && ((!adult && !draft.guardian.trim()) || !validGuardianPhone(draft.mobile))) {
+            setError(adult ? 'Enter a valid mobile number.' : 'Enter the parent or guardian’s name and a valid mobile number.'); return
+        }
         if (step < steps.length - 1) { goTo(step + 1); return }
+        if (!draft.signature.trim()) { setError('Enter your full name as your signature.'); return }
         submitting.current = true
         setBusy(true)
         setError('')
@@ -97,8 +125,8 @@ function RegistrationFlow({ secret }: { secret: string }) {
             }
             const { data, error: failure } = await supabase.rpc('submit_club_registration', {
                 p_secret: secret, p_request: request, p_declaration: context.declarationId,
-                p_first: draft.first, p_last: draft.last, p_dob: draft.dob, p_guardian: draft.guardian,
-                p_mobile: draft.mobile, p_relationship: draft.relationship, p_signature: draft.signature,
+                p_first: draft.first, p_last: draft.last, p_dob: draft.dob || null, p_guardian: adult ? draft.first.trim() + ' ' + draft.last.trim() : draft.guardian,
+                p_mobile: draft.mobile, p_relationship: adult ? 'self' : draft.relationship, p_signature: draft.signature,
                 p_authority: draft.authority, p_email_consent: draft.email, p_whatsapp_consent: draft.whatsapp,
                 p_publicity: draft.publicity,
             })
@@ -147,29 +175,21 @@ function RegistrationFlow({ secret }: { secret: string }) {
             </section>}
             {context && !receipt && <form className="space-y-4" onSubmit={next}>
                 <progress className="w-full accent-lime-300" max={steps.length} value={step + 1} aria-label="Registration progress" />
-                <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Step {step + 1} of {steps.length} · {steps[step]}</h2>
+                <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Step {step + 1} of {steps.length} · {adult && step === 1 ? 'Player contact' : steps[step]}</h2>
                 {step === 0 && <div className="space-y-3">
                     <label className="block">First name<input className={field} required maxLength={100} value={draft.first} onChange={e => change('first', e.target.value)} /></label>
                     <label className="block">Last name<input className={field} required maxLength={100} value={draft.last} onChange={e => change('last', e.target.value)} /></label>
-                    <label className="block">Date of birth<input className={field} type="date" required value={draft.dob} onChange={e => change('dob', e.target.value)} /></label>
-                    <label className="block">Private player photograph (optional)
-                        <input className={field} type="file" accept="image/jpeg,.jpg,.jpeg" disabled={busy || photoUploaded} onChange={event => {
-                            const file = event.target.files?.[0] ?? null
-                            if (file && file.size > 5 * 1024 * 1024) { setError('Choose a JPEG photo smaller than 5 MB.'); event.target.value = ''; setPhoto(null) }
-                            else { setPhoto(file); setError('') }
-                        }} />
-                    </label>
-                    <p className="text-sm text-slate-300">{photo ? photo.name : 'Only authorised club staff can access a submitted photo.'}</p>
-                    {photo && !photoUploaded && <button type="button" className="text-lime-300" onClick={() => setPhoto(null)}>Remove selected photo</button>}
+                    <label className="block">Date of birth{!requiresDob && ' (optional)'}<input className={field} type="date" required={requiresDob} value={draft.dob} onChange={e => change('dob', e.target.value)} /></label>
+                    <RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || photoUploaded} />
                 </div>}
                 {step === 1 && <div className="space-y-3">
-                    <label className="block">Guardian full name<input className={field} required maxLength={160} value={draft.guardian} onChange={e => change('guardian', e.target.value)} /></label>
+                    {!adult && <label className="block">Guardian full name<input className={field} required maxLength={160} value={draft.guardian} onChange={e => change('guardian', e.target.value)} /></label>}
                     <label className="block">Mobile number<input className={field} type="tel" required value={draft.mobile} onChange={e => change('mobile', e.target.value)} /></label>
-                    <label className="block">Relationship to player<select className={field} required value={draft.relationship} onChange={e => change('relationship', e.target.value)}>
+                    {!adult && <label className="block">Relationship to player<select className={field} required value={draft.relationship} onChange={e => change('relationship', e.target.value)}>
                         <option value="">Select relationship</option>
                         <option value="mother">Mother</option><option value="father">Father</option><option value="parent">Parent</option>
                         <option value="legal guardian">Legal guardian</option><option value="other">Other authorised adult</option>
-                    </select></label>
+                    </select></label>}
                     <p className="text-sm text-slate-300">We use the verified email on your signed-in account.</p>
                 </div>}
                 {step === 2 && <div className="space-y-3">
@@ -183,13 +203,13 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 </div>}
                 {step === 3 && <div className="space-y-3">
                     <p>{draft.first} {draft.last} · {draft.dob}</p>
-                    <p>{draft.guardian} · {draft.relationship} · {draft.mobile}</p>
+                    <p>{adult ? 'Adult self-registration' : draft.guardian + ' · ' + draft.relationship} · {draft.mobile}</p>
                     <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
                         <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
                         <p className="mt-2 text-sm text-slate-300">The submission time is recorded when you sign.</p>
                     </section>
-                    <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> I am authorised to register this child and confirm the details are accurate.</label>
+                    <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> {adult ? 'I am at least 18, am registering myself and confirm these details are accurate.' : 'I am authorised to register this child and confirm the details are accurate.'}</label>
                     <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
                 </div>}
                 <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
