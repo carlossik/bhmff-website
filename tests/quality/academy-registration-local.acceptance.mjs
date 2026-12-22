@@ -104,7 +104,7 @@ try {
         if (withPhoto) await page.getByRole('button',{name:'Use cropped photograph'}).click()
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByLabel('Guardian full name').fill('Synthetic Test Guardian')
-        await page.getByLabel('Mobile number').fill('07700 900197')
+        await page.getByRole('textbox',{name:'Mobile number *',exact:true}).fill('07700 900197')
         await page.getByLabel('Relationship to player').selectOption('parent')
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByRole('button',{name:'Continue'}).click()
@@ -184,6 +184,14 @@ try {
     assert.equal((await guardian.client.rpc('submit_club_registration',restricted)).error?.code,'22023')
     assert.equal((await guardian.client.rpc('submit_club_registration',{...restricted,p_dob:'2001-01-01'})).error?.code,'22023')
     assert.ok(await rpc(guardian.client,'submit_club_registration',{...restricted,p_dob:'1985-01-01'}))
+    const contactOptions = {...restricted,p_dob:'1985-01-01',p_first:'Another Veteran',p_request:randomUUID(),
+        p_alternative_whatsapp:'07700 900188',p_preferred_channel:'whatsapp'}
+    const separateApplicant = await account('preferences')
+    const changed = await rpc(separateApplicant.client,'submit_club_registration',contactOptions)
+    const snapshot = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
+    const application = snapshot.submissions.find(row=>row.id===changed)
+    assert.equal(application.preferred_channel,'whatsapp')
+    assert.equal(application.alternative_whatsapp,'+447700900188')
     console.log('Additional local acceptance passed: camera fallback, correction request, rejection, adult without DOB, youth denial and veterans cutoff.')
     console.log('Signed-in local Academy acceptance passed: club review, individual auto-enrolment, duplicate protection, verified sibling reuse, private photo, cross-tenant denial.')
 } finally {

@@ -6,7 +6,7 @@ type Declaration = { id: string; version: string }
 type Link = { id: string; team: string; season: string; expires_at: string; revoked_at: string | null; used_at: string | null; individual: boolean }
 type Submission = {
     id: string; player_first_name: string; player_last_name: string; team: string; submitted_at: string
-    approved_at: string | null; review_state: 'rejected' | 'correction_requested' | null; review_reason: string | null; guardian_name: string; date_of_birth: string | null; relationship_type: string
+    approved_at: string | null; review_state: 'rejected' | 'correction_requested' | null; review_reason: string | null; guardian_name: string; alternative_whatsapp: string | null; preferred_channel: string; date_of_birth: string | null; relationship_type: string
     verified_email: string; photo_path: string | null; guardian_mobile: string; signature_name: string; version: string
     email_consent: boolean; whatsapp_consent: boolean; publicity_permission: boolean
     guardian_matches: { id: string; name: string }[] | null
@@ -173,6 +173,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     <h4 className="font-bold">{application.player_first_name} {application.player_last_name}</h4>
                     <p>{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     <p>{application.guardian_name} · {application.relationship_type} · {application.verified_email} · {application.guardian_mobile}</p>
+                    <p>Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
+                        {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
                     <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                     <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
                     {application.photo_path && <button type="button" className={action} onClick={async () => {

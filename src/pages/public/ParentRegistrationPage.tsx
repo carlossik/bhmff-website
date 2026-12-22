@@ -1,4 +1,4 @@
-import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
 import { RegistrationPhoto } from './RegistrationPhoto'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabaseClient'
@@ -44,6 +44,9 @@ function RegistrationFlow({ secret }: { secret: string }) {
     const [sessionRevision, setSessionRevision] = useState(0)
     const [receipt, setReceipt] = useState('')
     const [registered, setRegistered] = useState(false)
+    const [whatsappNumber, setWhatsAppNumber] = useState('')
+    const [sharedMobile, setSharedMobile] = useState(true)
+    const [preference, setPreference] = useState<GuardianPreference>('none')
     const [photo, setPhoto] = useState<File | null>(null)
     const [photoUploaded, setPhotoUploaded] = useState(false)
     const heading = useRef<HTMLHeadingElement>(null)
@@ -107,6 +110,9 @@ function RegistrationFlow({ secret }: { secret: string }) {
         if (step === 1 && ((!adult && !draft.guardian.trim()) || !validGuardianPhone(draft.mobile))) {
             setError(adult ? 'Enter a valid mobile number.' : 'Enter the parent or guardian’s name and a valid mobile number.'); return
         }
+        if (step === 1 && !sharedMobile && !validGuardianPhone(whatsappNumber)) {
+            setError('Enter a valid alternative WhatsApp number.'); return
+        }
         if (step < steps.length - 1) { goTo(step + 1); return }
         if (!draft.signature.trim()) { setError('Enter your full name as your signature.'); return }
         submitting.current = true
@@ -128,7 +134,8 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 p_first: draft.first, p_last: draft.last, p_dob: draft.dob || null, p_guardian: adult ? draft.first.trim() + ' ' + draft.last.trim() : draft.guardian,
                 p_mobile: draft.mobile, p_relationship: adult ? 'self' : draft.relationship, p_signature: draft.signature,
                 p_authority: draft.authority, p_email_consent: draft.email, p_whatsapp_consent: draft.whatsapp,
-                p_publicity: draft.publicity,
+                p_publicity: draft.publicity, p_preferred_channel: preference,
+                p_alternative_whatsapp: sharedMobile ? null : whatsappNumber,
             })
             if (failure || !data) {
                 setError(failure?.code === '22023' || failure?.code === '23505'
@@ -184,7 +191,10 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 </div>}
                 {step === 1 && <div className="space-y-3">
                     {!adult && <label className="block">Guardian full name<input className={field} required maxLength={160} value={draft.guardian} onChange={e => change('guardian', e.target.value)} /></label>}
-                    <label className="block">Mobile number<input className={field} type="tel" required value={draft.mobile} onChange={e => change('mobile', e.target.value)} /></label>
+                    <GuardianPhoneFields mobile={draft.mobile} whatsapp={whatsappNumber} initialShared={sharedMobile} onSharedChange={setSharedMobile}
+                        setMobile={value => { change('mobile', value); if (sharedMobile) change('whatsapp', false) }}
+                        setWhatsApp={value => { setWhatsAppNumber(value); change('whatsapp', false) }} />
+                    <GuardianPreferences value={preference} change={setPreference} />
                     {!adult && <label className="block">Relationship to player<select className={field} required value={draft.relationship} onChange={e => change('relationship', e.target.value)}>
                         <option value="">Select relationship</option>
                         <option value="mother">Mother</option><option value="father">Father</option><option value="parent">Parent</option>

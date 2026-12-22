@@ -67,10 +67,10 @@ export function GuardianPreferences({ value, change, disabled }: {
     </fieldset>
 }
 
-export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled, onSharedChange }: {
-    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean; onSharedChange?: (value: boolean) => void
+export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled, onSharedChange, initialShared }: {
+    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean; onSharedChange?: (value: boolean) => void; initialShared?: boolean
 }) {
-    const [shared, setShared] = useState(!whatsapp || whatsapp === mobile)
+    const [shared, setShared] = useState(initialShared ?? (!whatsapp || whatsapp === mobile))
     return <div className="space-y-2">
         <label className="block">Mobile number *
             <input required type="tel" className={field} value={mobile} disabled={disabled} onChange={event => { setMobile(event.target.value); if (shared && whatsapp) setWhatsApp('') }} />
