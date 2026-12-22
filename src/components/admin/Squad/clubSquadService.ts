@@ -217,11 +217,11 @@ export const clubSquadService = {
     },
 
     async guardianStatuses(organisationId: string, teamId: string, seasonId: string) {
-        const { data, error } = await supabase.rpc('list_squad_guardian_statuses', {
+        const { data, error } = await supabase.rpc('get_squad_guardian_summaries', {
             p_org: organisationId, p_team: teamId, p_season: seasonId,
         })
         throwSupabaseError(error, 'Failed to load guardian statuses')
-        return (data ?? []) as { player_id: string; guardian_status: 'matched' | 'required' | 'pending' | 'direct' }[]
+        return (data ?? []) as { player_id: string; guardian_status: 'linked' | 'required' | 'contact_required' | 'direct'; guardian_name: string | null }[]
     },
 
     async listGuardianMatches(organisationId: string, teamId: string, playerId?: string) {

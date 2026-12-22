@@ -1,5 +1,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
+export function normaliseGuardianPhone(input: string) {
+    const compact = input.trim().replace(/[\s().-]/g, '')
+    if (/^0[1-9][0-9]{9}$/.test(compact)) return '+44' + compact.slice(1)
+    if (compact.startsWith('00')) return '+' + compact.slice(2)
+    if (compact.startsWith('+440')) return '+44' + compact.slice(4)
+    if (/^44[1-9][0-9]{9}$/.test(compact)) return '+' + compact
+    return compact
+}
+
+export const validGuardianPhone = (value: string) => /^\+[1-9][0-9]{7,14}$/.test(normaliseGuardianPhone(value))
+
 export type GuardianPreference = 'email' | 'whatsapp' | 'none'
 export type GuardianDraft = {
     contact_id: string; name: string; relationship: string; email: string; phone: string; whatsapp: string
@@ -33,7 +44,7 @@ export function GuardianDialog({ title, player, onClose, footer, children }: {
     </dialog>
 }
 
-export const guardianSaveStyle = 'rounded-lg bg-lime-300 px-4 py-2 font-semibold text-[#102017] disabled:opacity-50'
+export const guardianSaveStyle = 'rounded-lg bg-lime-300 px-4 py-2 font-semibold text-[#102017] disabled:bg-[#36443c] disabled:text-[#b7c4bc]'
 
 export function GuardianPreferences({ value, change, disabled }: {
     value: GuardianPreference; change: (value: GuardianPreference) => void; disabled?: boolean
@@ -49,20 +60,20 @@ export function GuardianPreferences({ value, change, disabled }: {
     </fieldset>
 }
 
-export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled }: {
-    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean
+export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled, onSharedChange }: {
+    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean; onSharedChange?: (value: boolean) => void
 }) {
     const [shared, setShared] = useState(!whatsapp || whatsapp === mobile)
     return <div className="space-y-2">
-        <label className="block">Mobile number
-            <input type="tel" className={field} value={mobile} disabled={disabled} onChange={event => { setMobile(event.target.value); if (shared && whatsapp) setWhatsApp('') }} />
+        <label className="block">Mobile number *
+            <input required type="tel" className={field} value={mobile} disabled={disabled} onChange={event => { setMobile(event.target.value); if (shared && whatsapp) setWhatsApp('') }} />
         </label>
         <label className="flex items-center gap-2"><input type="checkbox" className="accent-lime-300" checked={shared} disabled={disabled}
-            onChange={event => { setShared(event.target.checked); setWhatsApp(event.target.checked ? '' : whatsapp) }} />
+            onChange={event => { setShared(event.target.checked); onSharedChange?.(event.target.checked); setWhatsApp(event.target.checked ? '' : whatsapp) }} />
             Use this mobile number for WhatsApp
         </label>
-        {!shared && <label className="block">WhatsApp number
-            <input type="tel" className={field} value={whatsapp} disabled={disabled} onChange={event => setWhatsApp(event.target.value)} />
+        {!shared && <label className="block">Alternative WhatsApp number
+            <input required type="tel" className={field} value={whatsapp} disabled={disabled} onChange={event => setWhatsApp(event.target.value)} />
         </label>}
     </div>
 }
@@ -73,6 +84,7 @@ export function GuardianRegistrationDialog({ initial, choices, player, onClose, 
 }) {
     const [draft, setDraft] = useState(initial)
     const [error, setError] = useState('')
+    const [shared, setShared] = useState(!initial.whatsapp || initial.phone === initial.whatsapp)
     const id = useId()
     function change<K extends keyof GuardianDraft>(key: K, value: GuardianDraft[K]) {
         setDraft(current => ({
@@ -85,11 +97,11 @@ export function GuardianRegistrationDialog({ initial, choices, player, onClose, 
         footer={<button type="submit" form={id} className={guardianSaveStyle}>Save Guardian Details</button>}>
         <form id={id} className="space-y-4 text-sm" onSubmit={event => {
             event.preventDefault()
-            if (!draft.contact_id && ![draft.email,draft.phone,draft.whatsapp].some(value => value.trim())) {
-                setError('Enter an email address, mobile number or WhatsApp number.')
+            if (!draft.contact_id && (!validGuardianPhone(draft.phone) || (!shared && !validGuardianPhone(draft.whatsapp)))) {
+                setError('Enter a valid mobile number and, if selected, a valid alternative WhatsApp number.')
                 return
             }
-            onSave(draft)
+            onSave(draft.contact_id ? draft : { ...draft, phone: normaliseGuardianPhone(draft.phone), whatsapp: shared ? draft.whatsapp && normaliseGuardianPhone(draft.whatsapp) : normaliseGuardianPhone(draft.whatsapp) })
         }}>
             {error && <p role="alert" className="text-red-300">{error}</p>}
             <label className="block">Existing guardian
@@ -108,7 +120,7 @@ export function GuardianRegistrationDialog({ initial, choices, player, onClose, 
                 <label className="block">Full name<input required className={field} value={draft.name} onChange={event => change('name', event.target.value)} /></label>
                 <label className="block">Email address<input type="email" className={field} value={draft.email} onChange={event => change('email', event.target.value)} /></label>
                 <GuardianPhoneFields mobile={draft.phone} whatsapp={draft.whatsapp}
-                    setMobile={value => change('phone', value)} setWhatsApp={value => change('whatsapp', value)} />
+                    onSharedChange={setShared} setMobile={value => change('phone', value)} setWhatsApp={value => change('whatsapp', value)} />
                 <GuardianPreferences value={draft.preference} change={value => change('preference', value)} />
                 <fieldset className="space-y-2 border-t border-white/10 pt-3">
                     <legend className="font-semibold">Communication permissions</legend>

@@ -1626,10 +1626,11 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                         </strong>
 
                                                         <span className="text-xs text-slate-500">
-                                                            {member
-                                                                .player
-                                                                .email ??
-                                                                'No email'}
+                                                            {(() => {
+                                                                const guardian = guardianStatuses.find(row => row.player_id === member.player.id)
+                                                                if (guardian?.guardian_name) return 'Parent / Guardian: ' + guardian.guardian_name
+                                                                return guardian?.guardian_status === 'direct' ? member.player.email : null
+                                                            })()}
                                                         </span>
                                                     </div>
                                                 </div>
@@ -1694,12 +1695,12 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                 </button>
                                                 {(() => {
                                                     const current = guardianStatuses.find(row => row.player_id === member.player.id)?.guardian_status
-                                                    const label = current === 'matched' ? 'Verified' : current === 'required' ? 'Guardian required'
-                                                        : current === 'pending' ? 'Pending verification' : current === 'direct' ? 'Direct contact' : 'Status unavailable'
+                                                    const label = current === 'linked' ? 'Guardian linked' : current === 'required' ? 'Guardian required'
+                                                        : current === 'contact_required' ? 'Contact details required' : current === 'direct' ? 'Direct contact' : 'Status unavailable'
                                                     return <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                        <StatusBadge theme="dark" status={current === 'matched' ? 'confirmed' : current === 'required' ? 'failed' : current === 'pending' ? 'pending' : 'unknown'} label={label} />
+                                                        <StatusBadge theme="dark" status={current === 'linked' ? 'confirmed' : current === 'required' ? 'failed' : current === 'contact_required' ? 'pending' : 'unknown'} label={label} />
                                                         {current && current !== 'direct' && <button type="button" className="text-xs font-semibold text-lime-300"
-                                                            onClick={() => setGuardianPlayer(member)}>{current === 'matched' || current === 'pending' ? 'Manage Parent / Guardian' : 'Add Parent / Guardian'}</button>}
+                                                            onClick={() => setGuardianPlayer(member)}>{current === 'linked' || current === 'contact_required' ? 'Manage Parent / Guardian' : 'Add Parent / Guardian'}</button>}
                                                     </div>
                                                 })()}
                                             </td>
