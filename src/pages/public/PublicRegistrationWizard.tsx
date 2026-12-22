@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { Check, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
 import { RegistrationAddressFields, emptyRegistrationAddress, validRegistrationAddress } from './RegistrationAddressFields'
 import { RegistrationPhoto } from './RegistrationPhoto'
+import './registrationWizard.css'
 
 export type PublicRegistrationContext = {
     club: string; team: string; season: string; ageGroup?: string; crest?: string
@@ -22,15 +23,15 @@ const mediaLabels = {
 }
 const conditions = ['Asthma', 'Diabetes', 'Severe allergies', 'Epilepsy', 'Heart condition', 'Previous serious injury', 'Medication needs', 'Other']
 const emptyContact = { name: '', relationship: '', phone: '', email: '' }
-const field = 'mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-950'
+const field = 'mt-1 block min-h-11 w-full rounded-xl border border-[var(--registration-pending)] bg-[var(--registration-input)] px-3 py-2 text-[var(--registration-text)]'
 const primary = 'min-h-12 rounded-xl bg-[var(--registration-accent)] px-5 py-2 font-semibold text-[var(--registration-action-text)] disabled:opacity-50'
-const panel = 'rounded-2xl border border-slate-200 bg-slate-50 p-4'
+const panel = 'rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-card)] p-4'
 const emailValid = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && email.trim().length <= 254
 const contactValid = (contact: typeof emptyContact) => contact.name.trim() && contact.relationship.trim() &&
     validGuardianPhone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
 
 function brandColour(value?: string) {
-    return value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#183457'
+    return value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#a3e635'
 }
 
 function actionText(colour: string) {
@@ -46,9 +47,6 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [receipt, setReceipt] = useState('')
-    const [verificationCode, setVerificationCode] = useState('')
-    const [verificationMessage, setVerificationMessage] = useState('')
-    const [emailVerified, setEmailVerified] = useState(false)
     const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [sameAddress, setSameAddress] = useState(true)
@@ -202,85 +200,60 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         }
     }
 
-    async function verifyEmail(confirmCode: boolean) {
-        if (inFlight.current || !receipt || emailVerified) return
-        inFlight.current = true
-        setBusy(true)
-        setVerificationMessage('')
-        try {
-            if (confirmCode) {
-                const result = await supabase.rpc('verify_public_registration_email', {
-                    p_secret: secret, p_request: request.current, p_submission: receipt, p_code: verificationCode.trim(),
-                })
-                if (result.error || !result.data) {
-                    setVerificationMessage('The code could not be verified. Check it or request a new code.')
-                    return
-                }
-                setEmailVerified(true)
-                setVerificationCode('')
-                setVerificationMessage('Email verified. The club will still review your application.')
-            } else {
-                const result = await supabase.functions.invoke('public-registration-verification', {
-                    body: { secret, requestId: request.current, submissionId: receipt },
-                })
-                setVerificationMessage(result.error
-                    ? 'A verification email is not available right now. Your application is still saved.'
-                    : 'Check the email address entered on your application for a verification code.')
-            }
-        } catch {
-            setVerificationMessage('Verification is unavailable right now. Your application is still saved.')
-        } finally {
-            inFlight.current = false
-            setBusy(false)
-        }
-    }
-
-    return <main className="min-h-screen bg-slate-100 px-3 py-4 text-slate-950 sm:p-6"
+    return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
         style={{ '--registration-accent': accent, '--registration-action-text': actionText(accent), '--registration-border': secondaryColour } as CSSProperties}>
-        <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-white p-4 shadow-sm sm:p-6">
-            <header className="space-y-2 border-b border-slate-200 pb-5 text-center">
-                {crest ? <img src={crest} referrerPolicy="no-referrer" alt="" className="mx-auto h-20 w-20 object-contain" />
-                    : <div className={primary + ' mx-auto grid h-20 w-20 place-items-center !rounded-full'}><ShieldCheck className="h-8 w-8" /></div>}
-                <h1 className="text-2xl! font-bold! normal-case! text-slate-950!">{context.club}</h1>
-                <p className="font-semibold">Player Registration</p>
-                <p className="text-sm text-slate-700">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}</p>
+        <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-[var(--registration-surface)] p-4 shadow-sm sm:p-6">
+            <header className={'border-b border-[var(--registration-pending)] pb-5 ' +
+                (step < 0 ? 'space-y-2 text-center' : 'flex items-center gap-3')}>
+                {crest ? <img src={crest} referrerPolicy="no-referrer" alt="" className={step < 0 ? 'mx-auto h-20 w-20 object-contain' : 'h-12 w-12 shrink-0 object-contain'} />
+                    : <div className={step < 0 ? primary + ' mx-auto grid h-20 w-20 place-items-center !rounded-full'
+                        : 'grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--registration-card)] text-[var(--registration-progress-accent)]'}>
+                        <ShieldCheck className={step < 0 ? 'h-8 w-8' : 'h-6 w-6'} />
+                    </div>}
+                <div className="space-y-1">
+                    <h1 className={(step < 0 ? 'text-2xl!' : 'text-lg!') + ' font-bold! normal-case! text-[var(--registration-text)]!'}>{context.club}</h1>
+                    <p className={step < 0 ? 'font-semibold' : 'text-sm text-[var(--registration-text)]'}>{step < 0 ? 'Player Registration' : 'Club player registration'}</p>
+                    <p className="text-sm text-[var(--registration-progress-muted)]">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}</p>
+                </div>
             </header>
             {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
             {receipt ? <section className="space-y-3" aria-label="Submission receipt">
-                <h2 className="text-xl! font-bold! normal-case! text-slate-950!">Application submitted</h2>
+                <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>
                 <p>Thank you for registering with {context.club}. The club will review your application and contact you about the next steps.</p>
-                <p className="break-all text-sm text-slate-700">Application reference {receipt}</p>
-                {contact.email && !emailVerified && <form className={panel + ' space-y-3'} onSubmit={event => {
-                    event.preventDefault()
-                    void verifyEmail(true)
-                }}>
-                    <h3 className="font-semibold! text-slate-950!">Verify your email</h3>
-                    <button type="button" className="rounded-lg border border-slate-300 px-3 py-2" disabled={busy}
-                        onClick={() => void verifyEmail(false)}>Request verification code</button>
-                    <label className="block">Verification code
-                        <input className={field} autoComplete="one-time-code" spellCheck={false} maxLength={48}
-                            pattern="[A-Fa-f0-9]{48}" required value={verificationCode} onChange={event => setVerificationCode(event.target.value)} />
-                    </label>
-                    <button className={primary} disabled={busy}>Verify email</button>
-                </form>}
-                {verificationMessage && <p role="status">{verificationMessage}</p>}
+                <p className="break-all text-sm text-[var(--registration-progress-muted)]">Application reference {receipt}</p>
             </section> : step < 0 ? <section className="space-y-4">
-                <h2 className="text-xl! font-semibold! normal-case! text-slate-950!">Welcome to {context.club}</h2>
+                <h2 className="text-xl! font-semibold! normal-case! text-[var(--registration-text)]!">Welcome to {context.club}</h2>
                 <p>Complete this form to send the club a player registration application.</p>
-                <div className={panel}><h3 className="font-semibold! normal-case! text-slate-950!">Before you begin</h3>
+                <div className={panel}><h3 className="font-semibold! normal-case! text-[var(--registration-text)]!">Before you begin</h3>
                     <ul className="mt-2 list-inside list-disc space-y-2 text-sm">
                         {['Player details and photograph', 'Applicant contact details', 'Emergency contact information',
                             'Relevant medical information', 'Photography and media permissions'].map(value => <li key={value}>{value}</li>)}
                     </ul>
                 </div>
                 <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>
-                <p className="text-center text-sm text-slate-700">No account required to complete this form.</p>
+                <p className="text-center text-sm text-[var(--registration-progress-muted)]">No account required to complete this form.</p>
             </section> : <form className="space-y-4" onSubmit={advance}>
-                <p className="text-sm text-slate-700">Step {step + 1} of {stages.length}</p>
-                <div className="flex gap-1" role="progressbar" aria-label="Registration progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={step + 1}>
-                    {stages.map((stage, index) => <div key={stage} className={'h-1.5 flex-1 rounded-full ' + (index <= step ? 'bg-[var(--registration-accent)]' : 'bg-slate-200')} />)}
+                <div className="space-y-3" aria-label="Registration progress">
+                    <div className="flex justify-between font-semibold"><span>Registration progress</span><span className="text-[var(--registration-progress-accent)]">{step + 1} of {stages.length}</span></div>
+                    <div className="h-2 rounded-full bg-[var(--registration-pending)]" role="progressbar" aria-label="Registration progress"
+                        aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={step + 1}>
+                        <div className="h-full rounded-full bg-[var(--registration-progress-accent)]" style={{ width: ((step + 1) / stages.length * 100) + '%' }} />
+                    </div>
+                    <ol className="space-y-2">
+                        {stages.map((stage, index) => <li key={stage} aria-current={index === step ? 'step' : undefined}
+                            className={'flex min-h-11 items-center gap-3 rounded-xl p-2 ' + (index === step ? 'bg-[var(--registration-current-card)]' : 'bg-[var(--registration-card)]')}>
+                            <span className={'grid h-8 w-8 shrink-0 place-items-center rounded-full ' +
+                                (index < step ? 'bg-[#166534] text-white' : index === step ? 'bg-[var(--registration-progress-accent)] text-[var(--registration-progress-ink)]' : 'bg-[var(--registration-pending)] text-[var(--registration-progress-muted)]')}>
+                                {index < step ? <Check size={16} aria-hidden="true" /> : index + 1}
+                            </span>
+                            <span className="flex-1 text-sm">{index === 1 && !adult ? 'Parent / guardian' : stage}</span>
+                            <span className={'text-xs ' + (index < step ? 'text-[var(--registration-completed)]' : index === step ? 'text-[var(--registration-progress-accent)]' : 'text-[var(--registration-progress-muted)]')}>
+                                {index < step ? 'Completed' : index === step ? 'In progress' : 'Pending'}
+                            </span>
+                        </li>)}
+                    </ol>
                 </div>
-                <h2 ref={focus} tabIndex={-1} className="text-xl! font-bold! normal-case! text-slate-950!">{step === 1 && !adult ? 'Parent or guardian details' : stages[step]}</h2>
+                <h2 ref={focus} tabIndex={-1} className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">{step === 1 && !adult ? 'Parent or guardian details' : stages[step]}</h2>
                 <fieldset disabled={busy} className="min-w-0 space-y-4">
                 {step === 0 && <>
                     <div className={panel}><RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || uploaded} /></div>
@@ -338,18 +311,24 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                         <label className="block">Medical details and precautions<textarea className={field} required maxLength={2000} value={medical.details} onChange={e => setMedical({ ...medical, details: e.target.value })} /></label>
                         <label className="block">Medication or emergency instructions<textarea className={field} maxLength={2000} value={medical.instructions} onChange={e => setMedical({ ...medical, instructions: e.target.value })} /></label>
                     </>}
-                    <p className="text-sm text-slate-700">Confidential information with restricted access.</p>
+                    <p className="text-sm text-[var(--registration-progress-muted)]">Confidential information with restricted access.</p>
                 </>}
-                {step === 4 && <>
-                    {(Object.keys(mediaLabels) as (keyof typeof mediaLabels)[]).map(key => <fieldset key={key} className={panel}>
-                        <legend className="font-semibold">{mediaLabels[key]}</legend>
-                        <div className="flex flex-wrap gap-4">
-                            {[true, false].map(value => <label key={String(value)} className="flex items-center gap-2"><input type="radio" name={key} checked={media[key] === value}
-                                onChange={() => setMedia({ ...media, [key]: value })} />{value ? 'I consent' : 'I do not consent'}</label>)}
+                {step === 4 && <section className={panel + ' space-y-3'} aria-label="Media permission choices">
+                    <p>Please select your preferences for how the club may use photographs and videos.</p>
+                    {(Object.keys(mediaLabels) as (keyof typeof mediaLabels)[]).map(key => <div key={key}
+                        role="group" aria-label={mediaLabels[key]} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                        <span>{mediaLabels[key]}</span>
+                        <div className="flex gap-2">
+                            {[true, false].map(value => <label key={String(value)} className={'flex min-h-9 cursor-pointer items-center rounded-lg border px-2.5 focus-within:outline focus-within:outline-2 ' +
+                                (media[key] === value ? 'border-[var(--registration-progress-accent)] bg-[var(--registration-current-card)]' : 'border-[var(--registration-pending)]')}>
+                                <input className="sr-only" type="radio" name={key} aria-label={value ? 'I consent' : 'I do not consent'}
+                                    checked={media[key] === value} onChange={() => setMedia({ ...media, [key]: value })} />
+                                <span>{value ? 'Yes' : 'No'}</span>
+                            </label>)}
                         </div>
-                    </fieldset>)}
-                    <p className="text-sm text-slate-700">{Object.keys(media).length} of 5 permissions answered. Refusing publicity will not prevent registration.</p>
-                </>}
+                    </div>)}
+                    <p className="text-sm text-[var(--registration-progress-muted)]">{Object.keys(media).length} of 5 permissions answered. Refusing publicity will not prevent registration.</p>
+                </section>}
                 {step === 5 && <>
                     {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="h-24 w-24 rounded-xl object-cover" />}
                     <p className={panel}>{player.first} {player.last} · {context.team}{photo && ' · Photograph attached'}</p>
@@ -359,7 +338,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     {stages.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
                         <span>{label}</span><button type="button" className="underline" onClick={() => navigate(index)} aria-label={'Edit ' + label}>Edit</button>
                     </div>)}
-                    <section className={panel}><h3 className="font-semibold! text-slate-950!">Registration declaration · {context.declarationVersion}</h3>
+                    <section className={panel}><h3 className="font-semibold! text-[var(--registration-text)]!">Registration declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
                     </section>
                     <label className="flex gap-2"><input type="checkbox" required checked={authority} onChange={e => setAuthority(e.target.checked)} />
@@ -369,10 +348,10 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 </fieldset>
                 <div className="flex gap-3">
                     <button type="button" className="min-h-12 rounded-xl border border-slate-300 px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
-                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit registration' : 'Continue'}</button>
+                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit registration' : step === 4 ? 'Continue to review' : 'Continue'}</button>
                 </div>
             </form>}
-            <footer className="border-t border-slate-200 pt-4 text-center text-sm text-slate-700">Secure player registration · Powered by TournamentHQ</footer>
+            <footer className="border-t border-slate-200 pt-4 text-center text-sm text-[var(--registration-progress-muted)]">Secure player registration · Powered by TournamentHQ</footer>
         </div>
     </main>
 }

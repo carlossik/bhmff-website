@@ -1,0 +1,113 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { supabase } from '../../../lib/supabaseClient'
+import { RegistrationAddressFields, type RegistrationAddress } from '../../../pages/public/RegistrationAddressFields'
+
+type Contact = { name: string; relationship: string; phone: string; email?: string }
+type Correction = {
+    first: string; last: string; dob: string; guardian: string; relationship: string; email: string; mobile: string; whatsapp: string
+    playerAddress?: RegistrationAddress; guardianAddress?: RegistrationAddress
+    emergencyPrimary?: Contact; emergencySecondary?: Contact
+}
+const field = 'mt-1 block w-full rounded-lg border border-[#304335] bg-[#14241a] px-3 py-2 text-[#f5f7f5]'
+
+export function StaffRegistrationCorrection({ organisationId, submissionId, initial, onCancel, onSaved }: {
+    organisationId: string; submissionId: string; initial: Correction; onCancel: () => void; onSaved: () => void
+}) {
+    const [draft, setDraft] = useState(initial)
+    const [original, setOriginal] = useState(initial)
+    const [reason, setReason] = useState('')
+    const [confirmation, setConfirmation] = useState('')
+    const [loading, setLoading] = useState(true)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    useEffect(() => {
+        let active = true
+        const args = { p_org: organisationId, p_submission: submissionId }
+        void Promise.all([supabase.rpc('get_public_registration_address_review', args),
+            supabase.rpc('get_public_registration_review', args)]).then(([address, review]) => {
+            if (!active) return
+            const scope = { ...initial, playerAddress: address.data?.player, guardianAddress: address.data?.guardian,
+                emergencyPrimary: review.data?.emergencyPrimary, emergencySecondary: review.data?.emergencySecondary }
+            setDraft(scope)
+            setOriginal(scope)
+        }).finally(() => { if (active) setLoading(false) })
+        return () => { active = false }
+    }, [organisationId, submissionId])
+
+    const fields = [
+        ['first', 'First name'], ['last', 'Last name'], ['dob', 'Date of birth'],
+        ['guardian', 'Guardian name'], ['email', 'Email address'], ['mobile', 'Telephone'], ['whatsapp', 'Alternative WhatsApp number'],
+    ] as const
+    const patch = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
+        value !== undefined && JSON.stringify(value) !== JSON.stringify(original[key as keyof Correction])))
+    const canSave = Object.keys(patch).length > 0 && Boolean(reason.trim() && confirmation) && !busy && !loading
+
+    async function save(event: FormEvent) {
+        event.preventDefault()
+        if (!canSave) return
+        setBusy(true)
+        setError('')
+        try {
+            const { error: failure } = await supabase.rpc('correct_staff_reviewed_registration', {
+                p_org: organisationId, p_submission: submissionId, p_changes: patch, p_reason: reason.trim(), p_confirmed_via: confirmation,
+            })
+            if (failure) {
+                setError(['42501','22023','23505'].includes(failure.code) ? failure.message : 'Could not save the correction. Check the fields and retry.')
+                return
+            }
+            onSaved()
+        } finally { setBusy(false) }
+    }
+
+    return <form className="space-y-4 rounded-2xl border border-[#304335] bg-[#17291c] p-4" onSubmit={event => void save(event)}>
+        <h5 className="font-bold">Edit application</h5>
+        <p className="text-sm text-[#aabcaf]">Use details confirmed by the applicant. The submitted signature, medical declaration and media permissions are preserved.</p>
+        <fieldset disabled={busy || loading} className="grid gap-3 sm:grid-cols-2">
+            {fields.map(([key, label]) => <label key={key}>{label}
+                <input className={field} type={key === 'dob' ? 'date' : key === 'email' ? 'email' : key === 'mobile' || key === 'whatsapp' ? 'tel' : 'text'}
+                    required={key === 'first' || key === 'last' || key === 'guardian'} value={draft[key]}
+                    onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+            </label>)}
+            {draft.relationship !== 'self' && <label>Relationship to player<select className={field} value={draft.relationship}
+                onChange={event => setDraft({ ...draft, relationship: event.target.value })}>
+                {['mother','father','parent','legal guardian','other'].map(value => <option key={value}>{value}</option>)}
+            </select></label>}
+        </fieldset>
+        {(['playerAddress','guardianAddress'] as const).map(key => {
+            const address = draft[key]
+            return address ? <details key={key} className="rounded-xl bg-[#14241a] p-3">
+                <summary>{key === 'playerAddress' ? 'Player residential address' : 'Guardian residential address'}</summary>
+                <RegistrationAddressFields label="Residential address" field={field} address={address}
+                    onChange={value => setDraft({ ...draft, [key]: value })} />
+            </details> : null
+        })}
+        {(['emergencyPrimary','emergencySecondary'] as const).map(key => {
+            const contact = draft[key]
+            return contact ? <details key={key} className="rounded-xl bg-[#14241a] p-3">
+                <summary>{key === 'emergencyPrimary' ? 'Primary emergency contact' : 'Secondary emergency contact'}</summary>
+                <div className="grid gap-3 pt-2 sm:grid-cols-2">
+                    {(['name','relationship','phone','email'] as const).map(property => <label key={property}>
+                        {{ name: 'Name', relationship: 'Relationship', phone: 'Telephone', email: 'Email' }[property]}
+                        <input className={field} value={contact[property] ?? ''}
+                            onChange={event => setDraft({ ...draft, [key]: { ...contact, [property]: event.target.value } })} />
+                    </label>)}
+                </div>
+            </details> : null
+        })}
+        <label className="block">How the guardian confirmed the change
+            <select className={field} required value={confirmation} onChange={event => setConfirmation(event.target.value)}>
+                <option value="">Select confirmation method</option><option value="telephone">Telephone</option>
+                <option value="in_person">In person</option><option value="written">Written confirmation</option>
+            </select>
+        </label>
+        <label className="block">Reason for correction<textarea className={field} required maxLength={500}
+            value={reason} onChange={event => setReason(event.target.value)} /></label>
+        {error && <p role="alert" className="text-[#fca5a5]">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+            <button className="rounded-lg border border-[#304335] px-4 py-2" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+            <button className="rounded-lg bg-[#a3e635] px-4 py-2 font-semibold text-[#142018] disabled:opacity-50" disabled={!canSave}>
+                {busy ? 'Saving…' : 'Save correction'}
+            </button>
+        </div>
+    </form>
+}

@@ -1,3 +1,6 @@
+import { StaffRegistrationCorrection } from './StaffRegistrationCorrection'
+import { Check } from 'lucide-react'
+import '../../../pages/public/registrationWizard.css'
 import { PublicRegistrationReview } from './PublicRegistrationReview'
 import { useEffect, useState, type FormEvent } from 'react'
 import { PrivateRegistrationPhoto } from './PrivateRegistrationPhoto'
@@ -16,6 +19,7 @@ type Submission = {
     guardian_conflict?: boolean
     guardian_matches: { id: string; name: string }[] | null
 }
+type GuardianCandidate = { contact_id: string; display_name: string; owner_team: string; email_matches: boolean; phone_matches: boolean; active_relationships: number; email: string | null; phone: string | null }
 type Workspace = { scopes: Scope[]; declarations: Declaration[]; links: Link[]; submissions: Submission[] }
 const input = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] p-2 text-white [color-scheme:dark]'
 const action = 'rounded-lg border border-white/25 px-3 py-2 font-semibold disabled:opacity-50'
@@ -42,8 +46,13 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [issued, setIssued] = useState('')
     const [emailOffer, setEmailOffer] = useState<{ id: string; secret: string; recipient: string } | null>(null)
     const [emailSent, setEmailSent] = useState(false)
+    const [editingApplication, setEditingApplication] = useState(false)
     const [selected, setSelected] = useState('')
     const [guardian, setGuardian] = useState('')
+    const [candidates, setCandidates] = useState<GuardianCandidate[] | null>(null)
+    const [resolution, setResolution] = useState<'retain' | 'update' | 'separate' | ''>('')
+    const [resolutionReason, setResolutionReason] = useState('')
+    const [candidateError, setCandidateError] = useState(false)
     const [confirmed, setConfirmed] = useState(false)
     const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
@@ -109,11 +118,40 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         })
     }
     const application = workspace?.submissions.find(item => item.id === selected)
+    const manualReview = Boolean(application?.public_unverified)
+    useEffect(() => {
+        let current = true
+        setCandidates(null)
+        setCandidateError(false)
+        setResolution('')
+        setResolutionReason('')
+        if (selected && manualReview) void supabase.rpc('staff_registration_guardian_options', {
+            p_org: organisationId, p_submission: selected,
+        }).then(({ data, error: failure }) => {
+            if (current) {
+                setCandidateError(Boolean(failure))
+                if (!failure) setCandidates(data ?? [])
+            }
+        })
+        return () => { current = false }
+    }, [organisationId, selected, manualReview])
+    const requiresResolution = Boolean(candidates?.length)
+    const approvalBlocker = busy ? 'A registration change is being saved.'
+        : manualReview && candidateError ? 'Guardian matching is unavailable. Reopen this application and retry.'
+        : manualReview && !candidates ? 'Checking for existing guardians.'
+        : manualReview && requiresResolution && !resolution ? 'Resolve the possible family match.'
+        : manualReview && (resolution === 'retain' || resolution === 'update') && !guardian ? 'Select the guardian to link.'
+        : manualReview && resolution && !resolutionReason.trim() ? 'Record how you confirmed the guardian decision.'
+        : !manualReview && (application?.guardian_conflict || application?.guardian_matches?.length) && !guardian ? 'Select the verified guardian or request a correction.'
+        : editingApplication ? 'Save or cancel the application correction.'
+        : !confirmed ? 'Confirm that you reviewed guardian authority, contact details and possible duplicates.'
+        : ''
+
     const submissions = workspace?.submissions ?? []
     const statusOf = (row: Submission) => row.approved_at ? 'Approved' : row.review_state === 'rejected' ? 'Rejected'
-        : row.review_state === 'correction_requested' ? 'Correction required' : row.public_unverified ? 'Awaiting verification' : 'Awaiting review'
+        : row.review_state === 'correction_requested' ? 'Correction required' : 'Awaiting review'
     const tabs = ['Applications', 'Registration links', 'Settings', 'Declarations']
-    const statuses = ['Awaiting review', 'Awaiting verification', 'Approved', 'Correction required', 'Rejected']
+    const statuses = ['Awaiting review', 'Approved', 'Correction required', 'Rejected']
     const filtered = submissions.filter(row =>
         (!teamFilter || row.team === teamFilter) && (!statusFilter || statusOf(row) === statusFilter) &&
         (!search.trim() || [row.player_first_name + ' ' + row.player_last_name, row.guardian_name]
@@ -224,21 +262,54 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 </div>}
                 {!application && !filtered.length && <p className="p-3 text-slate-300">No applications match these filters.</p>}
                 {!application && filtered.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
-                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false); setDecisionReason(''); setCorrectionLink('') }}>
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingApplication(false); setGuardian(''); setConfirmed(false); setDecisionReason(''); setCorrectionLink('') }}>
                     <strong className="block">{row.player_first_name} {row.player_last_name}</strong>
                     <span className="mr-2 text-sm text-slate-300">{row.team}</span>
                     <StatusBadge status={row.approved_at ? 'approved' : row.review_state === 'rejected' ? 'rejected' : 'pending'} label={statusOf(row)} />
                 </button>)}
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
                     <button type="button" className="text-sm text-lime-300 underline" onClick={() => setSelected('')}>Back to applications</button>
-                    <h4 className="font-bold">{application.player_first_name} {application.player_last_name}</h4>
-                    <p>{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
-                    <p>{application.guardian_name} · {application.relationship_type} · {application.applicant_email || application.verified_email} · {application.guardian_mobile}</p>
-                    <p>Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
-                        {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
-                    <p>Signed by {application.signature_name} · Declaration {application.version}</p>
-                    <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
-                    {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
+                    <h4 className="text-xl font-bold">Application review</h4>
+                    <ol aria-label="Application progress" className="registration-review-progress grid grid-cols-4 gap-2 text-center text-xs">
+                        {['Submitted', 'Under review', 'Approved', 'Added to Squad'].map((label, index) => {
+                            const current = application.approved_at ? 3 : application.review_state ? -1 : 1
+                            const complete = index < current || Boolean(application.approved_at)
+                            const active = index === current && !application.approved_at
+                            return <li key={label} aria-current={active ? 'step' : undefined} className="space-y-2">
+                                <span className={'mx-auto grid h-8 w-8 place-items-center rounded-full ' + (complete
+                                    ? 'bg-[#166534] text-white' : active ? 'bg-[#a3e635] text-[#142018]' : 'bg-[#304335] text-[#aabcaf]')}>
+                                    {complete ? <Check size={16} aria-hidden="true" /> : index + 1}
+                                </span>
+                                <span className={complete ? 'text-[#86efac]' : active ? 'text-[#a3e635]' : 'text-[#aabcaf]'}>
+                                    {label}<span className="sr-only"> {complete ? 'completed' : active ? 'in progress' : 'pending'}</span>
+                                </span>
+                            </li>
+                        })}
+                    </ol>
+                    {application.approved_at && <div className="rounded-xl bg-[#17291c] p-4 text-[#86efac]" role="status">
+                        <strong>Player successfully registered</strong>
+                        <p>{application.player_first_name} {application.player_last_name} has been added to the Squad.</p>
+                    </div>}
+                    <header className="flex items-center gap-4 rounded-xl bg-[#17291c] p-4">
+                        {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
+                        <div className="min-w-0">
+                            <h4 className="text-lg font-bold">{application.player_first_name} {application.player_last_name}</h4>
+                            <p className="text-[#aabcaf]">{application.team}</p>
+                            <p className="text-sm">{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'}</p>
+                        </div>
+                    </header>
+                    <section className="space-y-1 rounded-xl bg-[#17291c] p-4">
+                        <h5 className="font-bold">Parent / guardian</h5>
+                        <p>{application.guardian_name} · {application.relationship_type}</p>
+                        <p className="break-words">{application.applicant_email || application.verified_email} · {application.guardian_mobile}</p>
+                        <p className="text-sm text-[#aabcaf]">Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
+                            {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
+                    </section>
+                    <details className="space-y-1 rounded-xl bg-[#17291c] p-4">
+                        <summary className="cursor-pointer font-bold">Signed declaration</summary>
+                        <p>Signed by {application.signature_name} · Declaration {application.version}</p>
+                        <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
+                    </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
                         <button type="button" className={action} disabled={busy} onClick={() => {
                             setCorrectionLink('')
@@ -251,25 +322,84 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             <input className={input} readOnly value={correctionLink} onFocus={event => event.target.select()} />
                         </label>}
                     </div>}
+                    {manualReview && !application.approved_at && application.review_state !== 'rejected' && (editingApplication
+                        ? <StaffRegistrationCorrection key={application.id} organisationId={organisationId} submissionId={application.id}
+                            initial={{ first: application.player_first_name, last: application.player_last_name, dob: application.date_of_birth ?? '',
+                                guardian: application.guardian_name, relationship: application.relationship_type, email: application.applicant_email ?? '',
+                                mobile: application.guardian_mobile ?? '', whatsapp: application.alternative_whatsapp ?? '' }}
+                            onCancel={() => setEditingApplication(false)} onSaved={() => {
+                                setEditingApplication(false); setConfirmed(false); setGuardian(''); setResolution(''); setResolutionReason('')
+                                setCandidates(null)
+                                void load()
+                                void supabase.rpc('staff_registration_guardian_options',{p_org:organisationId,p_submission:application.id})
+                                    .then(({data,error: failure})=>{setCandidateError(Boolean(failure));setCandidates(failure ? null : data ?? [])})
+                            }} />
+                        : <button type="button" className={action} onClick={() => setEditingApplication(true)}>Edit application</button>)}
                     {application.public_unverified && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} />}
                     {application.public_unverified && <PublicRegistrationReview key={application.id} organisationId={organisationId} submissionId={application.id} />}
-                    {application.public_unverified && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">Public application. Verify contact details and authority before approval. The applicant’s contact information has not yet been verified.</p>}
+
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
                     {!application.approved_at && !application.review_state && <>
-                        {application.guardian_conflict && !application.guardian_matches?.length && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">
+                        {!manualReview && application.guardian_conflict && !application.guardian_matches?.length && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">
                             These contact details overlap an existing guardian but are not eligible for reuse. If the wrong account was used, issue a fresh link to the correct applicant. Otherwise, request a correction before approving.
                         </p>}
-                        {Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
+                        {!manualReview && Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
                             <select className={input} value={guardian} onChange={e => setGuardian(e.target.value)}>
                                 <option value="">Select existing guardian</option>
                                 {application.guardian_matches?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                             </select>
                         </label>}
-                        <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
-                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || application.public_unverified || Boolean((application.guardian_conflict || application.guardian_matches?.length) && !guardian)}
-                            onClick={() => void mutate(() => supabase.rpc('approve_club_registration', {
-                                p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
-                            }))}>Approve and register player</button>
+                        {manualReview && requiresResolution && <section className="space-y-4 rounded-2xl border border-[#304335] bg-[#17291c] p-4">
+                            <div><h5 className="font-bold text-[#fde68a]">Possible family match</h5>
+                            <p>Confirm guardian identity and authority using the details available to the club.</p></div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-2 rounded-xl bg-[#14241a] p-3">
+                                    <h6 className="font-semibold">Existing record</h6>
+                                    {candidates?.map(candidate => <label key={candidate.contact_id} className="flex gap-2">
+                                        <input type="radio" name="guardian-record" checked={guardian === candidate.contact_id}
+                                            onChange={() => { setGuardian(candidate.contact_id); setResolution('retain') }} />
+                                        <span><strong className="block">{candidate.display_name}</strong>
+                                            <span className="block text-sm">{candidate.owner_team} · {candidate.active_relationships} active player links</span>
+                                            <span className="block break-all text-sm">{candidate.email || 'Email not supplied'}</span>
+                                            <span className="block text-sm">{candidate.phone || 'Telephone not supplied'}</span>
+                                            <span className="text-sm">{candidate.email_matches ? 'Email matches' : 'Email differs or is missing'} · {candidate.phone_matches ? 'Telephone matches' : 'Telephone differs or is missing'}</span>
+                                        </span></label>)}
+                                </div>
+                                <div className="space-y-2 rounded-xl bg-[#14241a] p-3">
+                                    <h6 className="font-semibold">New application</h6>
+                                    <p>{application.guardian_name}</p>
+                                    <p>{application.applicant_email || 'Email not supplied'}</p>
+                                    <p>{application.guardian_mobile || 'Telephone not supplied'}</p>
+                                </div>
+                            </div>
+                            <fieldset className="space-y-2"><legend className="font-semibold">Select a resolution</legend>
+                                <label className="flex gap-2"><input type="radio" name="guardian-resolution" checked={resolution === 'retain'} onChange={() => setResolution('retain')} /> Link to existing guardian and retain details</label>
+                                <label className="flex gap-2"><input type="radio" name="guardian-resolution" checked={resolution === 'update'} onChange={() => setResolution('update')} /> Link and update confirmed guardian details</label>
+                                {resolution === 'update' && <p className="text-sm text-[#fde68a]">This updates the shared record for all linked children. Changed destinations require fresh communications consent and verification.</p>}
+                                <label className="flex gap-2"><input type="radio" name="guardian-resolution" checked={resolution === 'separate'} onChange={() => { setResolution('separate'); setGuardian('') }} /> Create a separate guardian</label>
+                            </fieldset>
+                            <label className="block">Reason for this decision
+                                <textarea className={input} maxLength={500} value={resolutionReason} onChange={event => setResolutionReason(event.target.value)} />
+                            </label>
+                        </section>}
+                        <section className="space-y-3 rounded-2xl border border-[#304335] bg-[#17291c] p-4">
+                            <h5 className="font-bold">{approvalBlocker ? 'Registration readiness' : 'Ready to register player'}</h5>
+                            <ul className="space-y-1 text-sm">
+                                <li className="text-[#86efac]">✓ Player information submitted</li>
+                                <li className="text-[#86efac]">✓ Signed declaration recorded</li>
+                                <li className={approvalBlocker ? 'text-[#fde68a]' : 'text-[#86efac]'}>
+                                    {approvalBlocker || '✓ Guardian and application review confirmed'}
+                                </li>
+                            </ul>
+                            <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
+                            <button type="button" className={action + ' bg-[#a3e635] text-[#142018]'} disabled={Boolean(approvalBlocker)}
+                                onClick={() => void mutate(() => manualReview ? supabase.rpc('approve_staff_reviewed_registration', {
+                                    p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
+                                    p_resolution: resolution || 'new', p_reason: resolutionReason || null, p_confirmed: confirmed,
+                                }) : supabase.rpc('approve_club_registration', {
+                                    p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
+                                }))}>Approve and register player</button>
+                        </section>
                         <label className="block">Review reason
                             <textarea className={input} maxLength={500} value={decisionReason} onChange={e => setDecisionReason(e.target.value)} />
                         </label>

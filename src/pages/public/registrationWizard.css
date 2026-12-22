@@ -1,0 +1,40 @@
+.registration-wizard {
+    --registration-page: #f2f4f2;
+    --registration-surface: #ffffff;
+    --registration-card: #f1f5f2;
+    --registration-input: #ffffff;
+    --registration-current-card: #eaf4dc;
+    --registration-progress-accent: #365314;
+    --registration-completed: #166534;
+    --registration-pending: #cbd5cb;
+    --registration-text: #142018;
+    --registration-progress-muted: #475569;
+    --registration-progress-ink: #ffffff;
+    background: var(--registration-page);
+    color: var(--registration-text);
+}
+
+@media (prefers-color-scheme: dark) {
+    .registration-wizard {
+        --registration-page: #0b140e;
+        --registration-surface: #0b140e;
+        --registration-card: #17291c;
+        --registration-input: #14241a;
+        --registration-current-card: #253a17;
+        --registration-progress-accent: #a3e635;
+        --registration-completed: #86efac;
+        --registration-pending: #304335;
+        --registration-text: #f5f7f5;
+        --registration-progress-muted: #aabcaf;
+        --registration-progress-ink: #142018;
+        color-scheme: dark;
+    }
+}
+
+.registration-review-progress {
+    --review-completed: #166534;
+    --review-success: #86efac;
+    --review-current: #a3e635;
+    --review-pending: #304335;
+    --review-ink: #142018;
+}
