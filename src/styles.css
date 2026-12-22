@@ -3734,3 +3734,20 @@
     background-color: #10190f;
     color: #ffffff;
 }
+
+/* Shared primary actions are unlayered because existing admin button rules are unlayered. */
+button.thq-action-primary {
+    background: var(--thq-action-primary-bg, #bef264);
+    color: var(--thq-action-primary-fg, #102017);
+}
+button.thq-action-primary:disabled,
+button.thq-action-primary:disabled:hover {
+    background: var(--thq-action-disabled-bg, #36443c);
+    color: var(--thq-action-disabled-fg, #d0dad3);
+    cursor: not-allowed;
+    opacity: 1;
+}
+button.thq-action-primary:focus-visible {
+    outline: 2px solid var(--thq-focus, #bef264);
+    outline-offset: 3px;
+}
