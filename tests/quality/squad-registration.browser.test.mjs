@@ -95,10 +95,10 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
             const errors = []
             page.on('pageerror', error => errors.push(error.stack ?? error.message))
             await page.goto(`http://127.0.0.1:${port}/squad-registration-fixture?team=${mode}`)
-            await page.getByText(mode === 'youth' ? 'Guardian matched' : 'Direct contact', { exact: true }).waitFor()
-            assert.equal(await page.getByRole('button', { name: 'Manage guardian', exact: true }).count(), mode === 'youth' ? 1 : 0)
+            await page.getByText(mode === 'youth' ? 'Verified' : 'Direct contact', { exact: true }).waitFor()
+            assert.equal(await page.getByRole('button', { name: 'Manage Parent / Guardian', exact: true }).count(), mode === 'youth' ? 1 : 0)
             if (mode === 'youth') {
-                await page.getByRole('button', { name: 'Manage guardian', exact: true }).click()
+                await page.getByRole('button', { name: 'Manage Parent / Guardian', exact: true }).click()
                 const dialog = page.getByRole('dialog', { name: 'Manage Parent / Guardian' })
                 const email = dialog.getByRole('textbox', { name: 'Guardian email' })
                 await email.waitFor()
@@ -143,24 +143,38 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 await page.keyboard.press('Escape')
                 await dialog.waitFor({ state: 'hidden' })
             }
-            const nextError = mode === 'youth' ? page.waitForEvent('pageerror', { timeout: 0 }) : null
             await page.getByRole('button', { name: 'Add Player', exact: true }).click()
-            if (nextError) await Promise.race([
-                page.getByRole('option', { name: /Synthetic guardian/ }).waitFor({ state: 'attached' }),
-                nextError.then(error => { throw new Error(error.stack ?? error.message) }),
-            ])
-            await page.waitForFunction(() => document.body.textContent.includes('Age classification') || !document.body.textContent.includes('Fixture shell'))
-            assert.deepEqual(errors, [], errors.join('\n'))
             const section = page.getByRole('region', { name: 'Player age and communications' })
             if (mode === 'youth') {
-                await section.getByRole('heading', { name: 'Parent or guardian' }).waitFor()
-                assert.equal(await section.getByLabel('Full name').getAttribute('required'), '')
+                await section.getByRole('heading', { name: 'Parent / Guardian' }).waitFor()
                 assert.equal(await section.getByLabel('Age classification').inputValue(), 'minor')
+                await section.getByRole('button', { name: 'Add Parent / Guardian', exact: false }).click()
+                const registration = page.getByRole('dialog', { name: 'Add Parent / Guardian' })
+                const shared = registration.getByLabel('Use this mobile number for WhatsApp')
+                assert.equal(await shared.isChecked(), true)
+                if (process.env.GUARDIAN_FIXTURE_SCREENSHOT) {
+                    await registration.screenshot({ path: process.env.GUARDIAN_FIXTURE_SCREENSHOT.replace('WIDTH', 'registration-' + width) })
+                }
+                assert.equal(await registration.getByRole('textbox', { name: 'WhatsApp number', exact: true }).count(), 0)
+                await shared.uncheck()
+                await registration.getByRole('textbox', { name: 'WhatsApp number', exact: true }).fill('+447700900123')
+                await registration.getByRole('radio', { name: 'WhatsApp', exact: true }).check()
+                await registration.getByLabel('Relationship to player').selectOption('father')
+                await registration.getByLabel('Existing guardian').selectOption('guardian')
+                await registration.getByLabel('I verified this adult is authorised to respond for this player.').check()
+                await registration.getByRole('button', { name: 'Save Guardian Details' }).click()
+                await registration.waitFor({ state: 'hidden' })
+                await section.getByText('Synthetic guardian', { exact: true }).waitFor()
+                await section.getByRole('button', { name: 'Edit guardian details' }).click()
+                assert.equal(await registration.getByLabel('Existing guardian').inputValue(), 'guardian')
+                await registration.getByRole('button', { name: 'Cancel' }).click()
+                await registration.waitFor({ state: 'hidden' })
             } else {
                 await section.getByLabel('Age classification').selectOption('adult')
                 await section.getByText('Agreed to receive operational email').waitFor()
-                assert.equal(await section.getByRole('heading', { name: 'Parent or guardian' }).count(), 0)
+                assert.equal(await section.getByRole('heading', { name: 'Parent / Guardian' }).count(), 0)
             }
+            assert.deepEqual(errors, [], errors.join('\n'))
             await page.getByRole('button', { name: 'Cancel', exact: true }).click()
             await page.getByTitle('Edit player', { exact: true }).click()
             await page.getByRole('heading', { name: 'Edit Player', exact: true }).waitFor()

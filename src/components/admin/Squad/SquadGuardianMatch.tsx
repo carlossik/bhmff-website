@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
+import { GuardianDialog, GuardianPhoneFields, GuardianPreferences, guardianSaveStyle } from './GuardianDialog'
 
 type Guardian = { contact_id: string; display_name: string; destination_hint: string; linked: boolean; has_relationship: boolean; relationship_label: string | null; is_primary: boolean }
 
@@ -27,11 +28,11 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
         || details.phone_e164 !== original.phone_e164 || details.whatsapp_e164 !== original.whatsapp_e164)
     const guardian = guardians?.find(item => item.contact_id === selected)
 
-    const dialog = useRef<HTMLDialogElement>(null)
+
     const initialLoad = useRef(false)
 
     useEffect(() => {
-        dialog.current?.showModal()
+
         if (!initialLoad.current) {
             initialLoad.current = true
             void load(true)
@@ -157,7 +158,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
     }
 
     const relationshipField = <label className="block">Relationship to player
-        <select className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2" value={relationship}
+        <select className="mt-1 block w-full rounded border border-white/20 bg-[#102017] p-2 [color-scheme:dark]" value={relationship}
             disabled={busy} onChange={event => setRelationship(event.target.value)}>
             <option value="">Select relationship</option>
             <option value="mother">Mother</option><option value="father">Father</option>
@@ -166,7 +167,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
         </select>
     </label>
     const replaceField = <label className="block">Replace a linked guardian (optional)
-        <select className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2" value={replace}
+        <select className="mt-1 block w-full rounded border border-white/20 bg-[#102017] p-2 [color-scheme:dark]" value={replace}
             disabled={busy} onChange={event => setReplace(event.target.value)}>
             <option value="">Keep all current guardians</option>
             {guardians?.filter(item => item.contact_id !== selected && (item.has_relationship || item.linked)).map(item =>
@@ -178,16 +179,10 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
         I verified this adult is authorised to respond for this player.
     </label>
     return (
-        <dialog ref={dialog} aria-labelledby="guardian-management-heading" onClose={onClose}
-            className="m-auto w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-[#101a14] p-0 text-white backdrop:bg-black/70">
-            <div className="flex max-h-[90dvh] flex-col"> <header className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-4 sm:px-6">
-                <div>
-                    <h3 id="guardian-management-heading" className="text-xl font-bold">Manage Parent / Guardian</h3>
-                    <p className="text-sm text-slate-300">{playerName}</p>
-                </div>
-                <button type="button" autoFocus onClick={() => dialog.current?.close()}>Close</button>
-            </header>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6">
+        <GuardianDialog title="Manage Parent / Guardian" player={playerName} onClose={onClose}
+            footer={details && <button type="button" className={guardianSaveStyle}
+                disabled={busy || (adding && (!confirmed || !relationship)) || (!!destinationChanged && !destinationsConfirmed)}
+                onClick={() => void saveDetails()}>Save Guardian Details</button>}>
             {guardians === null ? (
                 busy ? <p role="status">Loading guardians…</p> :
                     <button type="button" className="text-lime-300" onClick={() => void load(true)}>Retry loading guardians</button>
@@ -211,7 +206,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
                             }}>Edit details<span className="sr-only"> for {item.display_name}</span></button>
                         </li>)}
                     </ul> : <p className="text-slate-300">No verified guardians are linked to this player.</p>}                    <label className="block">Existing team guardian
-                        <select className="mt-1 block w-full rounded border border-white/20 bg-slate-900 p-2" value={selected} disabled={busy}
+                        <select className="mt-1 block w-full rounded border border-white/20 bg-[#102017] p-2 [color-scheme:dark]" value={selected} disabled={busy}
                             onChange={event => { setAdding(false); setSelected(event.target.value); setRelationship(''); setReplace(''); setConfirmed(false); setNotice(''); setDetails(null); setOriginal(null) }}>
                             <option value="">Select guardian</option>
                             {guardians.map(item => <option key={item.contact_id} value={item.contact_id}>
@@ -236,21 +231,26 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
                         <h4 className="font-bold">{adding ? 'New guardian' : 'Guardian contact details'}</h4>
                         {adding && <>{relationshipField}{authorityField}{replaceField}</>}
                         <p>Contact details are shared across linked children. Each child’s permission to respond is managed separately.</p>
-                        {([['display_name','Guardian full name','text'],['email','Guardian email','email'],
-                            ['phone_e164','Guardian mobile','tel'],['whatsapp_e164','Guardian WhatsApp number','tel']] as const).map(([key,label,type]) =>
+                        {([['display_name','Guardian full name','text'],['email','Guardian email','email']] as const).map(([key,label,type]) =>
                             <label key={key} className="block">{label}<input className="mt-1 block w-full rounded border border-white/15 bg-[#102017] p-2"
                                 type={type} value={details[key] ?? ''} disabled={busy} onChange={event => {
                                     const value = event.target.value
                                     setDestinationsConfirmed(false)
                                     setDetails(current => current ? { ...current, [key]: value,
                                         ...(key === 'email' ? { operational_email_enabled: false } : {}),
-                                        ...(key === 'phone_e164' || key === 'whatsapp_e164' ? { operational_whatsapp_enabled: false } : {}),
                                     } : null)
                                 }} /></label>)}
-                        <label className="block">Preferred contact method <select value={details.squad_contact_preference ?? 'none'} disabled={busy}
-                            onChange={event => setDetails(current => current ? { ...current, squad_contact_preference: event.target.value as GuardianDetails['squad_contact_preference'] } : null)}>
-                            <option value="none">No preference</option><option value="email">Email</option><option value="whatsapp">WhatsApp</option>
-                        </select></label>
+                        <GuardianPhoneFields key={selected || 'new'} mobile={details.phone_e164 ?? ''} whatsapp={details.whatsapp_e164 ?? ''}
+                            disabled={busy} setMobile={value => {
+                                setDestinationsConfirmed(false)
+                                setDetails(current => current && { ...current, phone_e164: value, operational_whatsapp_enabled: Boolean(current.whatsapp_e164 && current.operational_whatsapp_enabled) })
+                            }} setWhatsApp={value => {
+                                setDestinationsConfirmed(false)
+                                setDetails(current => current && { ...current, whatsapp_e164: value, operational_whatsapp_enabled: false })
+                            }} />
+                        <GuardianPreferences value={details.squad_contact_preference ?? 'none'} disabled={busy}
+                            change={value => setDetails(current => current && { ...current, squad_contact_preference: value })} />
+                        <h4 className="border-t border-white/10 pt-3 font-semibold">Communication permissions</h4>
                         <label className="block"><input type="checkbox" checked={details.operational_email_enabled} disabled={busy}
                             onChange={event => setDetails(current => current ? { ...current, operational_email_enabled: event.target.checked } : null)} /> Agreed to receive operational email</label>
                         <label className="block"><input type="checkbox" checked={details.operational_whatsapp_enabled} disabled={busy}
@@ -261,15 +261,6 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
                 </div>
             )}
             {notice && <p className="mt-3 text-sm" role="alert">{notice}</p>}
-            </div>
-            <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 p-4 sm:px-6">
-                <button type="button" className="rounded-lg border border-white/20 px-4 py-2" disabled={busy}
-                    onClick={() => dialog.current?.close()}>Cancel</button>
-                {details && <button type="button" className="rounded-lg bg-lime-300 px-4 py-2 font-semibold text-[#102017] disabled:opacity-50"
-                    disabled={busy || (adding && (!confirmed || !relationship)) || (!!destinationChanged && !destinationsConfirmed)}
-                    onClick={() => void saveDetails()}>Save Guardian Details</button>}
-            </footer>
-            </div>
-        </dialog>
+        </GuardianDialog>
     )
 }
