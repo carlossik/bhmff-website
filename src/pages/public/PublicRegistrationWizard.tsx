@@ -1,0 +1,306 @@
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { ShieldCheck } from 'lucide-react'
+import { supabase } from '../../lib/supabaseClient'
+import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { RegistrationPhoto } from './RegistrationPhoto'
+
+export type PublicRegistrationContext = {
+    club: string; team: string; season: string; ageGroup?: string; crest?: string
+    primaryColour?: string; secondaryColour?: string; individual: boolean
+    registrationMode: 'youth' | 'adult'; declarationId: string; declarationVersion: string
+    declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
+}
+
+const stages = ['Player details', 'Contact details', 'Emergency contacts', 'Medical information', 'Media permissions', 'Review and sign']
+const mediaLabels = {
+    website: 'Club website and match reports',
+    social: 'Social media publications',
+    highlights: 'Match photographs and video highlights',
+    livestream: 'Public livestreams',
+    promotion: 'Promotional and marketing materials',
+}
+const conditions = ['Asthma', 'Diabetes', 'Severe allergies', 'Epilepsy', 'Heart condition', 'Previous serious injury', 'Medication needs', 'Other']
+const emptyContact = { name: '', relationship: '', phone: '', email: '' }
+const field = 'mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-950'
+const primary = 'min-h-12 rounded-xl bg-[var(--registration-accent)] px-5 py-2 font-semibold text-[var(--registration-action-text)] disabled:opacity-50'
+const panel = 'rounded-2xl border border-slate-200 bg-slate-50 p-4'
+const emailValid = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && email.trim().length <= 254
+const contactValid = (contact: typeof emptyContact) => contact.name.trim() && contact.relationship.trim() &&
+    validGuardianPhone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
+
+function brandColour(value?: string) {
+    return value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#183457'
+}
+
+function actionText(colour: string) {
+    const components = [1, 3, 5].map(offset => {
+        const value = parseInt(colour.slice(offset, offset + 2), 16) / 255
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+    return components[0] * 0.2126 + components[1] * 0.7152 + components[2] * 0.0722 > 0.179 ? '#000000' : '#ffffff'
+}
+
+export function PublicRegistrationWizard({ context, secret }: { context: PublicRegistrationContext; secret: string }) {
+    const [step, setStep] = useState(-1)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [receipt, setReceipt] = useState('')
+    const [player, setPlayer] = useState({ first: '', last: '', dob: '' })
+    const [contact, setContact] = useState(emptyContact)
+    const [preference, setPreference] = useState('none')
+    const [alternative, setAlternative] = useState('')
+    const [shareMobile, setShareMobile] = useState(true)
+    const [emailConsent, setEmailConsent] = useState(false)
+    const [whatsAppConsent, setWhatsAppConsent] = useState(false)
+    const [reuse, setReuse] = useState(context.registrationMode === 'youth')
+    const [emergency, setEmergency] = useState(emptyContact)
+    const [additional, setAdditional] = useState(false)
+    const [secondary, setSecondary] = useState(emptyContact)
+    const [medical, setMedical] = useState({ choice: '', categories: [] as string[], details: '', instructions: '' })
+    const [media, setMedia] = useState<Partial<Record<keyof typeof mediaLabels, boolean>>>({})
+    const [authority, setAuthority] = useState(false)
+    const [signature, setSignature] = useState('')
+    const [photo, setPhoto] = useState<File | null>(null)
+    const [photoPreview, setPhotoPreview] = useState('')
+    const [uploaded, setUploaded] = useState(false)
+    const inFlight = useRef(false)
+    const request = useRef(crypto.randomUUID())
+    const focus = useRef<HTMLHeadingElement>(null)
+    const adult = context.registrationMode === 'adult'
+    const dateRequired = !adult || context.minimumAge != null || context.maximumAge != null
+    const crest = context.crest && /^https:\/\//i.test(context.crest) ? context.crest : ''
+    const accent = brandColour(context.primaryColour)
+    const secondaryColour = brandColour(context.secondaryColour ?? accent)
+    const emergencyPrimary = reuse ? contact : emergency
+
+    useEffect(() => {
+        const previous = document.title
+        document.title = context.club + ' | Player Registration'
+        return () => { document.title = previous }
+    }, [context.club])
+
+    useEffect(() => {
+        if (!photo) { setPhotoPreview(''); return }
+        const url = URL.createObjectURL(photo)
+        setPhotoPreview(url)
+        return () => URL.revokeObjectURL(url)
+    }, [photo])
+
+    function navigate(destination: number) {
+        setError('')
+        setStep(destination)
+        requestAnimationFrame(() => focus.current?.focus())
+    }
+
+    function contactFields(value: typeof emptyContact, change: (next: typeof emptyContact) => void, label: string) {
+        return <>
+            <label className="block">{label} full name<input className={field} required maxLength={160} value={value.name} onChange={e => change({ ...value, name: e.target.value })} /></label>
+            <label className="block">Relationship to player<input className={field} required maxLength={80} value={value.relationship} onChange={e => change({ ...value, relationship: e.target.value })} /></label>
+            <label className="block">Emergency telephone<input className={field} required type="tel" maxLength={30} value={value.phone} onChange={e => change({ ...value, phone: e.target.value })} /></label>
+            <label className="block">Emergency email (optional)<input className={field} type="email" maxLength={254} value={value.email} onChange={e => change({ ...value, email: e.target.value })} /></label>
+        </>
+    }
+
+    async function advance(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        if (inFlight.current) return
+        if (step === 0 && (!player.first.trim() || !player.last.trim() || (dateRequired && !player.dob))) {
+            setError('Complete the player details.')
+            return
+        }
+        if (step === 0 && player.dob) {
+            const birth = new Date(player.dob + 'T00:00:00')
+            const today = new Date()
+            const adultCutoff = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate())
+            if (birth > today || (adult ? birth > adultCutoff : birth <= adultCutoff)) {
+                setError(adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.')
+                return
+            }
+            if (context.ageCutoff) {
+                const cutoff = new Date(context.ageCutoff + 'T00:00:00')
+                const birthday = new Date(cutoff.getFullYear(), birth.getMonth(), birth.getDate())
+                const age = cutoff.getFullYear() - birth.getFullYear() - Number(birthday > cutoff)
+                if (birth > cutoff || (context.minimumAge != null && age < context.minimumAge) ||
+                    (context.maximumAge != null && age > context.maximumAge)) {
+                    setError('The player does not meet the age requirements for this team.')
+                    return
+                }
+            }
+        }
+        if (step === 1) {
+            const hasEmail = emailValid(contact.email)
+            const hasPhone = validGuardianPhone(contact.phone)
+            const hasWhatsApp = validGuardianPhone(shareMobile ? contact.phone : alternative)
+            if ((contact.email.trim() && !hasEmail) || (contact.phone.trim() && !hasPhone) ||
+                (!shareMobile && !hasWhatsApp) || (!adult && (!contact.name.trim() || !contact.relationship)) ||
+                (preference === 'email' && !hasEmail) || (preference === 'telephone' && !hasPhone) ||
+                (preference === 'whatsapp' && !hasWhatsApp) || (preference === 'none' && !hasEmail && !hasPhone)) {
+                setError('Enter valid contact details for the selected contact method.')
+                return
+            }
+        }
+        if (step === 2 && (!contactValid(emergencyPrimary) || (additional && !contactValid(secondary)))) {
+            setError('Enter a name, relationship and valid telephone number for each emergency contact.')
+            return
+        }
+        if (step === 3 && (!medical.choice || (medical.choice === 'conditions' && !medical.details.trim()))) {
+            setError('Complete the medical declaration and relevant precautions.')
+            return
+        }
+        if (step === 4 && Object.keys(media).length !== Object.keys(mediaLabels).length) {
+            setError('Choose yes or no for every media permission.')
+            return
+        }
+        if (step < 5) { navigate(step + 1); return }
+        if (!authority || !signature.trim()) { setError('Confirm the declaration and enter your signature.'); return }
+
+        inFlight.current = true
+        setBusy(true)
+        setError('')
+        try {
+            if (photo && !uploaded) {
+                const { error: photoError } = await supabase.functions.invoke('club-registration-photo', {
+                    body: photo, headers: {
+                        'x-registration-link': secret, 'x-registration-request': request.current, 'x-registration-public': 'true',
+                    },
+                })
+                if (photoError) { setError('The private photograph could not be uploaded. Try again or remove it.'); return }
+                setUploaded(true)
+            }
+            const { data, error: failure } = await supabase.rpc('submit_public_club_registration', {
+                p_secret: secret, p_request: request.current, p_declaration: context.declarationId,
+                p_first: player.first, p_last: player.last, p_dob: player.dob || null,
+                p_guardian: adult ? player.first.trim() + ' ' + player.last.trim() : contact.name,
+                p_applicant_email: contact.email, p_mobile: contact.phone, p_relationship: adult ? 'self' : contact.relationship,
+                p_signature: signature, p_authority: authority, p_email_consent: emailConsent, p_whatsapp_consent: whatsAppConsent,
+                p_publicity: false, p_preferred_channel: preference, p_alternative_whatsapp: shareMobile ? null : alternative,
+                p_details: {
+                    emergencyPrimary, emergencySecondary: additional ? secondary : null,
+                    medical, media, includePhoto: uploaded || Boolean(photo),
+                },
+            })
+            if (failure || !data) { setError(failure?.message || 'The application could not be submitted. Please retry.'); return }
+            setReceipt(data)
+        } catch {
+            setError('The application service is temporarily unavailable. Please retry.')
+        } finally {
+            inFlight.current = false
+            setBusy(false)
+        }
+    }
+
+    return <main className="min-h-screen bg-slate-100 px-3 py-4 text-slate-950 sm:p-6"
+        style={{ '--registration-accent': accent, '--registration-action-text': actionText(accent), '--registration-border': secondaryColour } as CSSProperties}>
+        <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-white p-4 shadow-sm sm:p-6">
+            <header className="space-y-2 border-b border-slate-200 pb-5 text-center">
+                {crest ? <img src={crest} referrerPolicy="no-referrer" alt="" className="mx-auto h-20 w-20 object-contain" />
+                    : <div className={primary + ' mx-auto grid h-20 w-20 place-items-center !rounded-full'}><ShieldCheck className="h-8 w-8" /></div>}
+                <h1 className="text-2xl! font-bold! normal-case! text-slate-950!">{context.club}</h1>
+                <p className="font-semibold">Player Registration</p>
+                <p className="text-sm text-slate-700">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}</p>
+            </header>
+            {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
+            {receipt ? <section className="space-y-3" aria-label="Submission receipt">
+                <h2 className="text-xl! font-bold! normal-case! text-slate-950!">Application submitted</h2>
+                <p>Thank you for registering with {context.club}. The club will review your application and contact you about the next steps.</p>
+                <p className="break-all text-sm text-slate-700">Application reference {receipt}</p>
+            </section> : step < 0 ? <section className="space-y-4">
+                <h2 className="text-xl! font-semibold! normal-case! text-slate-950!">Welcome to {context.club}</h2>
+                <p>Complete this form to send the club a player registration application.</p>
+                <div className={panel}><h3 className="font-semibold! normal-case! text-slate-950!">Before you begin</h3>
+                    <ul className="mt-2 list-inside list-disc space-y-2 text-sm">
+                        {['Player details and photograph', 'Applicant contact details', 'Emergency contact information',
+                            'Relevant medical information', 'Photography and media permissions'].map(value => <li key={value}>{value}</li>)}
+                    </ul>
+                </div>
+                <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>
+                <p className="text-center text-sm text-slate-700">No account required to complete this form.</p>
+            </section> : <form className="space-y-4" onSubmit={advance}>
+                <p className="text-sm text-slate-700">Step {step + 1} of {stages.length}</p>
+                <div className="flex gap-1" role="progressbar" aria-label="Registration progress" aria-valuemin={0} aria-valuemax={6} aria-valuenow={step + 1}>
+                    {stages.map((stage, index) => <div key={stage} className={'h-1.5 flex-1 rounded-full ' + (index <= step ? 'bg-[var(--registration-accent)]' : 'bg-slate-200')} />)}
+                </div>
+                <h2 ref={focus} tabIndex={-1} className="text-xl! font-bold! normal-case! text-slate-950!">{step === 1 && !adult ? 'Parent or guardian details' : stages[step]}</h2>
+                <fieldset disabled={busy} className="min-w-0 space-y-4">
+                {step === 0 && <>
+                    <div className={panel}><RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || uploaded} /></div>
+                    <label className="block">First name<input className={field} required maxLength={100} value={player.first} onChange={e => setPlayer({ ...player, first: e.target.value })} /></label>
+                    <label className="block">Last name<input className={field} required maxLength={100} value={player.last} onChange={e => setPlayer({ ...player, last: e.target.value })} /></label>
+                    <label className="block">Date of birth{!dateRequired && ' (optional)'}<input className={field} type="date" required={dateRequired} max={new Date().toISOString().slice(0, 10)} value={player.dob} onChange={e => setPlayer({ ...player, dob: e.target.value })} /></label>
+                </>}
+                {step === 1 && <>
+                    {!adult && <>
+                        <label className="block">Parent or guardian full name<input className={field} required maxLength={160} value={contact.name} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
+                        <label className="block">Relationship to player<select className={field} required value={contact.relationship} onChange={e => setContact({ ...contact, relationship: e.target.value })}>
+                            <option value="">Select relationship</option>
+                            {['mother', 'father', 'parent', 'legal guardian', 'other'].map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
+                        </select></label>
+                    </>}
+                    <fieldset className="space-y-2"><legend className="font-semibold">Preferred contact method</legend>
+                        {Object.entries({ email: 'Email', whatsapp: 'WhatsApp', telephone: 'Telephone', none: 'No preference' }).map(([value, label]) =>
+                            <label key={value} className="flex min-h-10 items-center gap-2"><input type="radio" name="contact-method" checked={preference === value} onChange={() => setPreference(value)} />{label}</label>)}
+                    </fieldset>
+                    <label className="block">Email address<input className={field} type="email" required={preference === 'email'} maxLength={254} value={contact.email} onChange={e => setContact({ ...contact, email: e.target.value })} /></label>
+                    <label className="block">Mobile or telephone<input className={field} type="tel" required={preference === 'telephone' || preference === 'whatsapp' && shareMobile} maxLength={30} value={contact.phone} onChange={e => setContact({ ...contact, phone: e.target.value })} /></label>
+                    <label className="flex gap-2"><input type="checkbox" checked={shareMobile} onChange={e => setShareMobile(e.target.checked)} />Use this mobile number for WhatsApp</label>
+                    {!shareMobile && <label className="block">Alternative WhatsApp number<input className={field} type="tel" required maxLength={30} value={alternative} onChange={e => setAlternative(e.target.value)} /></label>}
+                    <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
+                    <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
+                    <p className={panel}>The club will review and verify applicant details before approval.</p>
+                </>}
+                {step === 2 && <>
+                    {!adult && <label className="flex gap-2"><input type="checkbox" checked={reuse} onChange={e => setReuse(e.target.checked)} />Use registering parent or guardian</label>}
+                    {reuse ? <p className={panel}>The guardian details will be reused. A valid telephone number is required.</p>
+                        : <div className={panel + ' space-y-3'}>{contactFields(emergency, setEmergency, 'Primary contact')}</div>}
+                    <label className="flex gap-2"><input type="checkbox" checked={additional} onChange={e => setAdditional(e.target.checked)} />Add a secondary emergency contact</label>
+                    {additional && <div className={panel + ' space-y-3'}>{contactFields(secondary, setSecondary, 'Secondary contact')}</div>}
+                </>}
+                {step === 3 && <>
+                    <p className={panel}>Provide information relevant to safe participation and emergency response.</p>
+                    <fieldset className="space-y-3"><legend className="font-semibold">Are there relevant medical conditions or allergies?</legend>
+                        {Object.entries({ none: 'No known relevant conditions', conditions: 'Yes', private: 'I prefer to discuss this privately' }).map(([value, label]) =>
+                            <label className="flex gap-2" key={value}><input type="radio" name="medical-choice" checked={medical.choice === value} onChange={() => setMedical({ choice: value, categories: [], details: '', instructions: '' })} />{label}</label>)}
+                    </fieldset>
+                    {medical.choice === 'conditions' && <>
+                        <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2"><legend className="font-semibold">Relevant conditions</legend>
+                            {conditions.map(value => <label className="flex gap-2" key={value}><input type="checkbox" checked={medical.categories.includes(value)}
+                                onChange={e => setMedical({ ...medical, categories: e.target.checked ? [...medical.categories, value] : medical.categories.filter(condition => condition !== value) })} />{value}</label>)}
+                        </fieldset>
+                        <label className="block">Medical details and precautions<textarea className={field} required maxLength={2000} value={medical.details} onChange={e => setMedical({ ...medical, details: e.target.value })} /></label>
+                        <label className="block">Medication or emergency instructions<textarea className={field} maxLength={2000} value={medical.instructions} onChange={e => setMedical({ ...medical, instructions: e.target.value })} /></label>
+                    </>}
+                    <p className="text-sm text-slate-700">Confidential information with restricted access.</p>
+                </>}
+                {step === 4 && <>
+                    {(Object.keys(mediaLabels) as (keyof typeof mediaLabels)[]).map(key => <fieldset key={key} className={panel}>
+                        <legend className="font-semibold">{mediaLabels[key]}</legend>
+                        <div className="flex flex-wrap gap-4">
+                            {[true, false].map(value => <label key={String(value)} className="flex items-center gap-2"><input type="radio" name={key} checked={media[key] === value}
+                                onChange={() => setMedia({ ...media, [key]: value })} />{value ? 'I consent' : 'I do not consent'}</label>)}
+                        </div>
+                    </fieldset>)}
+                    <p className="text-sm text-slate-700">{Object.keys(media).length} of 5 permissions answered. Refusing publicity will not prevent registration.</p>
+                </>}
+                {step === 5 && <>
+                    {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="h-24 w-24 rounded-xl object-cover" />}
+                    <p className={panel}>{player.first} {player.last} · {context.team}{photo && ' · Photograph attached'}</p>
+                    {stages.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
+                        <span>{label}</span><button type="button" className="underline" onClick={() => navigate(index)} aria-label={'Edit ' + label}>Edit</button>
+                    </div>)}
+                    <section className={panel}><h3 className="font-semibold! text-slate-950!">Registration declaration · {context.declarationVersion}</h3>
+                        <p className="whitespace-pre-wrap">{context.declarationText}</p>
+                    </section>
+                    <label className="flex gap-2"><input type="checkbox" required checked={authority} onChange={e => setAuthority(e.target.checked)} />
+                        {adult ? 'I am at least 18 and confirm I am registering myself.' : 'I confirm I am authorised to register this player and the details provided are accurate.'}</label>
+                    <label className="block">Electronic signature<input className={field} required maxLength={160} value={signature} onChange={e => setSignature(e.target.value)} /></label>
+                </>}
+                </fieldset>
+                <div className="flex gap-3">
+                    <button type="button" className="min-h-12 rounded-xl border border-slate-300 px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
+                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit registration' : 'Continue'}</button>
+                </div>
+            </form>}
+            <footer className="border-t border-slate-200 pt-4 text-center text-sm text-slate-700">Secure player registration · Powered by TournamentHQ</footer>
+        </div>
+    </main>
+}

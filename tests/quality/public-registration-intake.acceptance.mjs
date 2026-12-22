@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { createClient } from '@supabase/supabase-js'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+const url = 'http://127.0.0.1:57321'
+const db = 'supabase_db_thq-academy-registration-uat'
+const publicKey = process.env.VITE_SUPABASE_ANON_KEY
+const adminKey = process.env.THQ_LOCAL_TEST_SERVICE_KEY
+if (process.env.VITE_SUPABASE_URL !== url || !publicKey || !adminKey) {
+    throw new Error('Run only against the isolated loopback Academy registration stack.')
+}
+const client = key => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+const service = client(adminKey)
+const suffix = randomUUID().slice(0, 8)
+const pass = 'Synthetic-' + randomUUID()
+const iso = id => {
+    assert.match(id, /^[a-f0-9-]{36}$/)
+    return "'" + id + "'"
+}
+function sql(text) {
+    return execFileSync('docker', ['exec', db, 'psql', '-U', 'postgres', '-d', 'postgres', '-Atq', '-v', 'ON_ERROR_STOP=1', '-c', text], { encoding: 'utf8' }).trim()
+}
+async function account(label) {
+    const email = `academy-uat-${label}-${suffix}@example.invalid`
+    const { data, error } = await service.auth.admin.createUser({ email, password: pass, email_confirm: true })
+    if (error) throw new Error('Local synthetic account provisioning failed: ' + error.message)
+    const enrolled = client(publicKey)
+    const signed = await enrolled.auth.signInWithPassword({ email, password: pass })
+    if (signed.error) throw signed.error
+    return { id: data.user.id, email, client: enrolled }
+}
+async function rpc(user, name, params) {
+    const result = await user.rpc(name, params)
+    if (result.error) throw new Error(name + ' failed: ' + result.error.message)
+    return result.data
+}
+
+const [staff, guardian, other] = await Promise.all(['staff','guardian','other'].map(account))
+const org = randomUUID(), rival = randomUUID(), team = randomUUID(), adultTeam = randomUUID(), season = randomUUID()
+sql(`begin;
+select set_config('request.jwt.claim.role','service_role',true);
+insert into public.organisations(id,name,slug,organisation_type,status,subscription_status,subscription_plan,enabled_modules)
+values (${iso(org)},'Synthetic Academy FC','academy-${suffix}','club','active','active','professional',array['Squad','Calendar','Communications']),
+(${iso(rival)},'Synthetic other club','other-${suffix}','club','active','active','professional',array['Squad','Calendar','Communications']);
+insert into public.profiles(id,active) values (${iso(staff.id)},true),(${iso(other.id)},true)
+on conflict(id) do update set active=true;
+insert into public.organisation_memberships(organisation_id,user_id,role,active) values
+(${iso(org)},${iso(staff.id)},'super_admin',true),(${iso(rival)},${iso(other.id)},'super_admin',true);
+insert into public.teams(id,organisation_id,name,age_group) values(${iso(team)},${iso(org)},'Test Team A','U15'),(${iso(adultTeam)},${iso(org)},'Synthetic Veterans','Veterans');
+insert into public.club_seasons(id,organisation_id,name,season_label,status) values
+(${iso(season)},${iso(org)},'Synthetic season','2026/27','active');
+insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(season)},${iso(team)}),(${iso(org)},${iso(season)},${iso(adultTeam)});
+commit;`)
+await assert.rejects(() => rpc(staff.client,'list_club_registration_workspace',{p_org:org}), /unavailable/)
+sql(`insert into public.club_registration_pilot(organisation_id,enabled) values(${iso(org)},true)
+on conflict(singleton) do update set organisation_id=excluded.organisation_id,enabled=excluded.enabled`)
+await assert.rejects(() => rpc(other.client,'list_club_registration_workspace',{p_org:rival}), /unavailable/)
+const declaration = await rpc(staff.client,'add_club_registration_declaration',{
+    p_org:org,p_version:'Draft Academy UAT',p_text:'Synthetic acceptance declaration only.',
+})
+const issue = async (email, automatic) => (await rpc(staff.client,'issue_club_registration_link',{
+    p_org:org,p_team:team,p_season:season,p_declaration:declaration,p_expires_at:new Date(Date.now()+3600000).toISOString(),
+    p_invite_email:email,p_auto_register:automatic,
+}))[0]
+const reusable = await issue(null, false)
+const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+const reviewPreview = {
+    name: 'registration-review-preview',
+    resolveId(id) { if (id === 'virtual:registration-review-preview') return id },
+    load(id) {
+        if (id === 'virtual:registration-review-preview') return [
+            "import {createElement} from 'react'",
+            "import {createRoot} from 'react-dom/client'",
+            "import '/src/styles.css'",
+            "import {ClubRegistrations} from '/src/components/admin/Registrations/ClubRegistrations.tsx'",
+            "createRoot(document.getElementById('root')).render(createElement(ClubRegistrations,{organisationId:" + JSON.stringify(org) + "}))",
+        ].join('\n')
+    },
+    configureServer(vite) {
+        vite.middlewares.use('/__registration_review_preview', async (_request, response) => {
+            response.setHeader('Content-Type', 'text/html')
+            response.end(await vite.transformIndexHtml('/__registration_review_preview', '<!doctype html><head></head><main id="root" class="mx-auto max-w-4xl bg-[#0b140e] p-6"></main><script type="module" src="/@id/virtual:registration-review-preview"></script>'))
+        })
+    },
+}
+const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error', plugins: [reviewPreview] })
+try {
+    await server.listen()
+    const app = 'http://127.0.0.1:' + server.httpServer.address().port
+    const firstContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    const secondContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const staffSession = (await staff.client.auth.getSession()).data.session
+    assert.ok(staffSession)
+    await firstContext.addInitScript(session => {
+        if (!localStorage.getItem('sb-127-auth-token')) localStorage.setItem('sb-127-auth-token', JSON.stringify(session))
+    }, staffSession)
+    const enter = async (context, name, email) => {
+        const page = await context.newPage()
+        await page.goto(app + '/register/player#token=' + reusable.secret)
+        await page.getByRole('heading', { name: 'Synthetic Academy FC', exact: true }).waitFor()
+        assert.equal(await page.getByRole('button', { name: 'Sign in', exact: true }).count(), 0)
+        const visualDirectory = process.env.THQ_PUBLIC_REGISTRATION_VISUALS
+        const capture = async label => {
+            if (visualDirectory && name === 'First') await page.screenshot({ path: visualDirectory + '/' + label + '.png', fullPage: true })
+        }
+        await capture('registration-welcome')
+        const originalSession = await page.evaluate(() => localStorage.getItem('sb-127-auth-token'))
+        await page.getByRole('button', { name: 'Start registration' }).click()
+        await capture('registration-1-player')
+        await page.getByLabel('First name').fill(name)
+        await page.getByLabel('Last name').fill('Fictional')
+        await page.getByLabel('Date of birth').fill('2013-04-03')
+        const next = () => page.getByRole('button', { name: 'Continue', exact: true }).click()
+        await next()
+        await capture('registration-2-contact')
+        await page.getByLabel('Parent or guardian full name').fill('Fictional Guardian')
+        await page.getByLabel('Relationship to player').selectOption('parent')
+        await page.getByRole('radio', { name: 'Email', exact: true }).check()
+        assert.equal(await page.getByLabel('Email address').inputValue(), '')
+        await page.getByLabel('Email address').fill(email)
+        await page.getByLabel('Mobile or telephone').fill('07700 900321')
+        await next()
+        await page.getByRole('heading', { name: 'Emergency contacts' }).waitFor()
+        await capture('registration-3-emergency')
+        await next()
+        await capture('registration-4-medical')
+        await page.getByRole('radio', { name: 'No known relevant conditions' }).check()
+        await next()
+        await capture('registration-5-media')
+        for (const radio of await page.getByRole('radio', { name: 'I do not consent', exact: true }).all()) await radio.check()
+        await next()
+        await capture('registration-6-review')
+        await page.getByLabel(/I confirm I am authorised/).check()
+        await page.getByLabel('Electronic signature').fill('Fictional Guardian')
+        const submission = page.waitForRequest(request => request.url().endsWith('/rpc/submit_public_club_registration'))
+        await page.getByRole('button', { name: 'Submit registration' }).click()
+        const payload = (await submission).postDataJSON()
+        await page.getByRole('heading', { name: 'Application submitted' }).waitFor()
+        assert.equal(await page.evaluate(() => localStorage.getItem('sb-127-auth-token')), originalSession)
+        assert.ok(originalSession === null || JSON.parse(originalSession).user.id === staff.id)
+        return payload
+    }
+    const firstPayload = await enter(firstContext, 'First', 'first-public-' + suffix + '@example.invalid')
+    const secondPayload = await enter(secondContext, 'Second', 'second-public-' + suffix + '@example.invalid')
+    const workspace = await rpc(staff.client, 'list_club_registration_workspace', { p_org: org })
+    const submissions = workspace.submissions.filter(row => row.public_unverified)
+    assert.equal(submissions.length, 2)
+    assert.equal(submissions.every(row => row.verified_email === null && row.applicant_email !== staff.email && row.approved_at === null), true)
+    assert.equal((await staff.client.rpc('approve_club_registration', { p_org: org, p_submission: submissions[0].id })).error?.code, '42501')
+    const details = await rpc(staff.client, 'get_public_registration_review', { p_org: org, p_submission: submissions[0].id })
+    assert.equal(details.media.promotion, false)
+    assert.equal('medical' in details, false)
+    assert.equal(await rpc(other.client, 'get_public_registration_review', { p_org: org, p_submission: submissions[0].id }), null)
+    const browserReview = await firstContext.newPage()
+    await browserReview.goto(app + '/__registration_review_preview')
+    await browserReview.getByRole('navigation', { name: 'Registration sections' }).waitFor()
+    if (process.env.THQ_PUBLIC_REGISTRATION_VISUALS) await browserReview.screenshot({
+        path: process.env.THQ_PUBLIC_REGISTRATION_VISUALS + '/registration-admin-dashboard.png', fullPage: true,
+    })
+    await browserReview.getByRole('button', { name: /First Fictional/ }).click()
+    await browserReview.getByText('Emergency contacts', { exact: true }).waitFor()
+    if (process.env.THQ_PUBLIC_REGISTRATION_VISUALS) await browserReview.screenshot({
+        path: process.env.THQ_PUBLIC_REGISTRATION_VISUALS + '/registration-admin-review.png', fullPage: true,
+    })
+    const anon = client(publicKey)
+    const reservationArgs = { p_secret: reusable.secret, p_request: randomUUID() }
+    assert.equal((await anon.rpc('reserve_public_registration_photo', reservationArgs)).error?.code, '42501')
+    const privatePath = await rpc(service, 'reserve_public_registration_photo', reservationArgs)
+    assert.equal(await rpc(service, 'reserve_public_registration_photo', reservationArgs), privatePath)
+    assert.equal((await anon.storage.from('club-registration-photos').download(privatePath)).error !== null, true)
+    const replay = await rpc(anon, 'submit_public_club_registration', firstPayload)
+    assert.ok(submissions.some(row => row.id === replay))
+    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_request: randomUUID() })).error?.code, '23505')
+    assert.equal((await anon.rpc('submit_public_club_registration', { ...secondPayload, p_request: randomUUID(), p_first: 'Third', p_details: {} })).error?.code, '22023')
+    assert.equal((await anon.from('club_registration_submissions').select('*')).error?.code, '42501')
+    assert.equal((await other.client.rpc('list_club_registration_workspace', { p_org: org })).error?.code, '42501')
+    const individual = await issue(guardian.email, true)
+    assert.equal((await rpc(anon, 'get_public_registration_context', { p_secret: individual.secret })).declarationId, null)
+    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_secret: individual.secret })).error?.code, '42501')
+    await rpc(staff.client, 'revoke_club_registration_link', { p_org: org, p_link: reusable.link_id })
+    assert.equal(await rpc(anon, 'get_public_registration_context', { p_secret: reusable.secret }), null)
+    const rivalTeam = randomUUID(), rivalSeason = randomUUID()
+    sql(`begin;
+    select set_config('request.jwt.claim.role','service_role',true);
+    update public.organisations set name='Fictional Riverside FC',primary_colour='#8b245f' where id=${iso(rival)};
+    insert into public.teams(id,organisation_id,name,age_group) values(${iso(rivalTeam)},${iso(rival)},'Riverside Youth','U16');
+    insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(rivalSeason)},${iso(rival)},'Synthetic season','2027/28','active');
+    insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(rival)},${iso(rivalSeason)},${iso(rivalTeam)});
+    update public.club_registration_pilot set organisation_id=${iso(rival)};
+    commit;`)
+    const rivalDeclaration = await rpc(other.client,'add_club_registration_declaration',{
+        p_org:rival,p_version:'Draft Riverside UAT',p_text:'Synthetic acceptance declaration only.',
+    })
+    const [rivalLink] = await rpc(other.client,'issue_club_registration_link',{
+        p_org:rival,p_team:rivalTeam,p_season:rivalSeason,p_declaration:rivalDeclaration,p_expires_at:new Date(Date.now()+3600000).toISOString(),
+        p_invite_email:null,p_auto_register:false,
+    })
+    const alternateClub = await secondContext.newPage()
+    await alternateClub.goto(app + '/register/player?organisation=' + org + '#token=' + rivalLink.secret)
+    await alternateClub.getByRole('heading', { name: 'Fictional Riverside FC', exact: true }).waitFor()
+    await alternateClub.getByText('Riverside Youth · U16 · 2027/28').waitFor()
+    if (process.env.THQ_PUBLIC_REGISTRATION_VISUALS) await alternateClub.screenshot({
+        path: process.env.THQ_PUBLIC_REGISTRATION_VISUALS + '/registration-alternative-club.png', fullPage: true,
+    })
+    console.log('Public intake passed: mobile and desktop, two applicants on one link, administrator session preserved, unverified review hold, idempotency, duplicate and tenant denial, individual-link isolation and revocation.')
+} finally {
+    await browser.close()
+    await server.close()
+}

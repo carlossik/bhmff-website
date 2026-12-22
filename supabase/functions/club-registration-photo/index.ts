@@ -5,7 +5,7 @@ import { createAdminClient } from '../_shared/auth.ts'
 const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-registration-link, x-registration-request',
+    'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-registration-link, x-registration-request, x-registration-public',
     'Cache-Control': 'no-store',
 }
 const limit = 5 * 1024 * 1024
@@ -24,7 +24,11 @@ Deno.serve(async request => {
         const userClient = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
             global: { headers: { Authorization: bearer } }, auth: { persistSession: false, autoRefreshToken: false },
         })
-        const { data: path, error } = await userClient.rpc('reserve_club_registration_photo', { p_secret: secret, p_request: attempt })
+        const isPublic = request.headers.get('x-registration-public') === 'true'
+        const args = { p_secret: secret, p_request: attempt }
+        const { data: path, error } = isPublic
+            ? await createAdminClient().rpc('reserve_public_registration_photo', args)
+            : await userClient.rpc('reserve_club_registration_photo', args)
         if (error || typeof path !== 'string') return answer(403, 'This registration cannot accept a photograph.')
         const buffer = new Uint8Array(limit)
         const reader = request.body.getReader()

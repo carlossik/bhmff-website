@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { PrivateRegistrationPhoto } from './PrivateRegistrationPhoto'
+import { StatusBadge } from '../../ui/StatusBadge'
 import { supabase } from '../../../lib/supabaseClient'
 
 type Scope = { teamId: string; seasonId: string; label: string }
@@ -9,6 +11,7 @@ type Submission = {
     approved_at: string | null; review_state: 'rejected' | 'correction_requested' | null; review_reason: string | null; guardian_name: string; alternative_whatsapp: string | null; preferred_channel: string; date_of_birth: string | null; relationship_type: string
     verified_email: string; photo_path: string | null; guardian_mobile: string; signature_name: string; version: string
     email_consent: boolean; whatsapp_consent: boolean; publicity_permission: boolean
+    public_unverified?: boolean; applicant_email?: string | null
     guardian_conflict?: boolean
     guardian_matches: { id: string; name: string }[] | null
 }
@@ -17,6 +20,10 @@ const input = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] 
 const action = 'rounded-lg border border-white/25 px-3 py-2 font-semibold disabled:opacity-50'
 
 export function ClubRegistrations({ organisationId }: { organisationId: string }) {
+    const [section, setSection] = useState('Applications')
+    const [search, setSearch] = useState('')
+    const [teamFilter, setTeamFilter] = useState('')
+    const [statusFilter, setStatusFilter] = useState('')
     const [workspace, setWorkspace] = useState<Workspace | null>(null)
     const [approvalDefault, setApprovalDefault] = useState<'review' | 'verified_individual'>('review')
     const [correctionLink, setCorrectionLink] = useState('')
@@ -101,11 +108,33 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         })
     }
     const application = workspace?.submissions.find(item => item.id === selected)
+    const submissions = workspace?.submissions ?? []
+    const statusOf = (row: Submission) => row.approved_at ? 'Approved' : row.review_state === 'rejected' ? 'Rejected'
+        : row.review_state === 'correction_requested' ? 'Correction required' : row.public_unverified ? 'Awaiting verification' : 'Awaiting review'
+    const tabs = ['Applications', 'Registration links', 'Settings', 'Declarations']
+    const statuses = ['Awaiting review', 'Awaiting verification', 'Approved', 'Correction required', 'Rejected']
+    const filtered = submissions.filter(row =>
+        (!teamFilter || row.team === teamFilter) && (!statusFilter || statusOf(row) === statusFilter) &&
+        (!search.trim() || [row.player_first_name + ' ' + row.player_last_name, row.guardian_name]
+            .some(value => value.toLowerCase().includes(search.trim().toLowerCase()))))
     return <section className="space-y-5 text-white">
-        <header><h2 className="text-2xl font-bold">Registrations</h2><p className="text-slate-300">Create links and review player applications for this club.</p></header>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-2xl font-bold">Registrations</h2><p className="text-slate-300">Manage player applications and registration links.</p></div>
+            <button type="button" className={action + ' bg-lime-300 text-[#102017]'} onClick={() => { setSelected(''); setSection('Registration links') }}>Create link</button>
+        </header>
         {error && <p role="alert" className="text-red-200">{error}</p>}
         {!workspace ? <p role="status">Loading registrations…</p> : <>
-            <form className="space-y-2 rounded-xl border border-white/20 p-4" onSubmit={event => {
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Recent application counts">
+                {['Recent applications', 'Awaiting review', 'Approved', 'Correction required'].map(label => <div key={label} className="rounded-2xl bg-[#17291c] p-3">
+                    <p className="text-sm text-slate-200">{label}</p>
+                    <strong className="text-2xl">{label === 'Recent applications' ? submissions.length : submissions.filter(row => statusOf(row) === label).length}</strong>
+                </div>)}
+            </div>
+            <nav className="flex flex-wrap gap-2" aria-label="Registration sections">
+                {tabs.map(tab => <button type="button" key={tab} className={action + (section === tab ? ' bg-lime-300 text-[#102017]' : '')}
+                    aria-pressed={section === tab} onClick={() => { setSelected(''); setSection(tab) }}>{tab}</button>)}
+            </nav>
+            {section === 'Settings' && <form className="space-y-2 rounded-xl border border-white/20 p-4" onSubmit={event => {
                 event.preventDefault()
                 void mutate(() => supabase.rpc('club_registration_approval_default', { p_org: organisationId, p_policy: approvalDefault }))
             }}>
@@ -117,8 +146,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 </label>
                 <p className="text-sm text-slate-300">Reusable team links and first-time or unmatched guardians require staff review.</p>
                 <button className={action} disabled={busy}>Save approval default</button>
-            </form>
-            <details className="rounded-xl border border-white/20 p-4">
+            </form>}
+            {section === 'Declarations' && <details open className="rounded-xl border border-white/20 p-4">
                 <summary className="font-bold">Add a declaration version</summary>
                 <form className="mt-3 space-y-3" onSubmit={event => {
                     event.preventDefault()
@@ -128,8 +157,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     <label className="block">Declaration text<textarea className={input} required maxLength={12000} value={wording} onChange={e => setWording(e.target.value)} /></label>
                     <button className={action} disabled={busy}>Save draft declaration</button>
                 </form>
-            </details>
-            <form onSubmit={issue} className="space-y-3 rounded-xl border border-white/20 p-4">
+            </details>}
+            {section === 'Registration links' && <><form onSubmit={issue} className="space-y-3 rounded-xl border border-white/20 p-4">
                 <h3 className="font-bold">Create registration link</h3>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label>Team and season<select className={input} required value={scopeIndex} onChange={e => setScopeIndex(e.target.value)}>
@@ -181,22 +210,35 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         if (confirm('Revoke this registration link?')) void mutate(() => supabase.rpc('revoke_club_registration_link', { p_org: organisationId, p_link: link.id }))
                     }}>Revoke</button>}
                 </div>)}
-            </section>
-            <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
-                {workspace.submissions.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
+            </section></>}
+            {section === 'Applications' && <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
+                {!application && <div className="grid gap-2 sm:grid-cols-3">
+                    <input className={input} aria-label="Search player or guardian" placeholder="Search player or guardian…" value={search} onChange={e => setSearch(e.target.value)} />
+                    <select className={input} aria-label="Team filter" value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
+                        <option value="">All teams</option>{[...new Set(submissions.map(row => row.team))].map(team => <option key={team}>{team}</option>)}
+                    </select>
+                    <select className={input} aria-label="Status filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                        <option value="">All statuses</option>{statuses.map(status => <option key={status}>{status}</option>)}
+                    </select>
+                </div>}
+                {!application && !filtered.length && <p className="p-3 text-slate-300">No applications match these filters.</p>}
+                {!application && filtered.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
                     aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false); setDecisionReason(''); setCorrectionLink('') }}>
-                    {row.player_first_name} {row.player_last_name} · {row.team} · {row.approved_at ? 'Registered' : row.review_state === 'rejected' ? 'Rejected' : row.review_state === 'correction_requested' ? 'Corrections requested' : 'Awaiting review'}
+                    <strong className="block">{row.player_first_name} {row.player_last_name}</strong>
+                    <span className="mr-2 text-sm text-slate-300">{row.team}</span>
+                    <StatusBadge status={row.approved_at ? 'approved' : row.review_state === 'rejected' ? 'rejected' : 'pending'} label={statusOf(row)} />
                 </button>)}
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
+                    <button type="button" className="text-sm text-lime-300 underline" onClick={() => setSelected('')}>Back to applications</button>
                     <h4 className="font-bold">{application.player_first_name} {application.player_last_name}</h4>
                     <p>{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
-                    <p>{application.guardian_name} · {application.relationship_type} · {application.verified_email} · {application.guardian_mobile}</p>
+                    <p>{application.guardian_name} · {application.relationship_type} · {application.applicant_email || application.verified_email} · {application.guardian_mobile}</p>
                     <p>Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
                         {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
                     <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                     <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
                     {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
-                    {application.review_state === 'correction_requested' && <div className="space-y-2">
+                    {application.review_state === 'correction_requested' && !application.public_unverified && <div className="space-y-2">
                         <button type="button" className={action} disabled={busy} onClick={() => {
                             setCorrectionLink('')
                             void mutate(() => supabase.rpc('issue_club_registration_correction', { p_org: organisationId, p_submission: application.id }), data => {
@@ -208,6 +250,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             <input className={input} readOnly value={correctionLink} onFocus={event => event.target.select()} />
                         </label>}
                     </div>}
+                    {application.public_unverified && <PublicRegistrationReview key={application.id} organisationId={organisationId} submissionId={application.id} />}
+                    {application.public_unverified && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">Public application. Verify contact details and authority before approval. The applicant’s contact information has not yet been verified.</p>}
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
                     {!application.approved_at && !application.review_state && <>
                         {application.guardian_conflict && !application.guardian_matches?.length && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">
@@ -220,7 +264,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             </select>
                         </label>}
                         <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
-                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || Boolean((application.guardian_conflict || application.guardian_matches?.length) && !guardian)}
+                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || application.public_unverified || Boolean((application.guardian_conflict || application.guardian_matches?.length) && !guardian)}
                             onClick={() => void mutate(() => supabase.rpc('approve_club_registration', {
                                 p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
                             }))}>Approve and register player</button>
@@ -236,36 +280,54 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             }}>{decision === 'rejected' ? 'Reject application' : 'Request correction'}</button>)}
                     </>}
                 </div>}
-            </section>
+            </section>}
         </>}
     </section>
 }
 
-function PrivateRegistrationPhoto({ path }: { path: string }) {
-    const [source, setSource] = useState('')
-    const [failed, setFailed] = useState(false)
+
+type PublicReviewContact = { name: string; relationship: string; phone: string; email?: string }
+type PublicReviewDetails = {
+    emergencyPrimary: PublicReviewContact
+    emergencySecondary?: PublicReviewContact
+    media: Record<string, boolean>
+    permissionVersion: string
+    medicalReviewRequired: boolean
+}
+
+function PublicRegistrationReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
+    const [details, setDetails] = useState<PublicReviewDetails | null>(null)
+    const [finished, setFinished] = useState(false)
     useEffect(() => {
         let active = true
-        let objectUrl = ''
-        void supabase.storage.from('club-registration-photos').download(path).then(({ data, error }) => {
-            if (!active) return
-            if (error || !data) { setFailed(true); return }
-            objectUrl = URL.createObjectURL(data)
-            setSource(objectUrl)
-        }).catch(() => { if (active) setFailed(true) })
-        return () => {
-            active = false
-            if (objectUrl) URL.revokeObjectURL(objectUrl)
-        }
-    }, [path])
-
-    if (failed) return <p role="status">The private photograph could not be loaded.</p>
-    if (!source) return <p role="status">Loading private photograph…</p>
-    return <figure className="space-y-2">
-        <img src={source} alt="Private player photograph" className="h-28 w-28 rounded-xl object-cover" />
-        <details>
-            <summary className="cursor-pointer text-lime-300">Enlarge photograph</summary>
-            <img src={source} alt="Enlarged private player photograph" className="mt-2 max-h-[70vh] max-w-full rounded-xl object-contain" />
+        void supabase.rpc('get_public_registration_review', { p_org: organisationId, p_submission: submissionId })
+            .then(({ data }) => {
+                if (active) { setDetails(data); setFinished(true) }
+            }, () => { if (active) setFinished(true) })
+        return () => { active = false }
+    }, [organisationId, submissionId])
+    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summary…'}</p>
+    const labels: Record<string, string> = {
+        website: 'Club website and match reports', social: 'Social media publications',
+        highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
+        promotion: 'Promotional and marketing materials',
+    }
+    return <div className="space-y-3">
+        <details className="rounded-xl bg-[#17291c] p-3">
+            <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
+            {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <p key={index} className="mt-2 break-words">
+                {index === 0 ? 'Primary' : 'Secondary'} · {contact.name} · {contact.relationship} · {contact.phone}{contact.email && ' · ' + contact.email}
+            </p>)}
         </details>
-    </figure>
+        <p className="rounded-xl bg-[#17291c] p-3">{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : 'Medical declaration recorded.'}</p>
+        <details className="rounded-xl bg-[#17291c] p-3">
+            <summary className="cursor-pointer font-semibold">Media permissions</summary>
+            <dl className="mt-2 space-y-2">
+                {Object.entries(labels).map(([key, label]) => <div key={key} className="flex flex-wrap justify-between gap-2">
+                    <dt>{label}</dt><dd>{details.media[key] ? 'Permitted' : 'Not permitted'}</dd>
+                </div>)}
+            </dl>
+            <p className="mt-2 text-sm text-slate-300">Permission version {details.permissionVersion}</p>
+        </details>
+    </div>
 }

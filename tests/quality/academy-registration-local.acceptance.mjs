@@ -65,7 +65,7 @@ const issue = async (email, automatic) => (await rpc(staff.client,'issue_club_re
     p_org:org,p_team:team,p_season:season,p_declaration:declaration,p_expires_at:new Date(Date.now()+3600000).toISOString(),
     p_invite_email:email,p_auto_register:automatic,
 }))[0]
-const reusable = await issue(null,false)
+const staffReviewedInvitation = await issue(guardian.email,false)
 const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
 const server = await createServer({ server:{ host:'127.0.0.1', port:0 }, logLevel:'error' })
 try {
@@ -123,7 +123,7 @@ try {
         return { payload:(await request).postDataJSON(), text:await receipt.innerText() }
     }
 
-    const reviewed = await submit(reusable,'Review',true)
+    const reviewed = await submit(staffReviewedInvitation,'Review',true)
     assert.match(reviewed.text,/Application submitted/)
     const mismatchedIdentity = await guardian.client.rpc('submit_club_registration_with_identity', {
         ...reviewed.payload, p_applicant_email: other.email,
@@ -131,7 +131,7 @@ try {
     assert.equal(mismatchedIdentity.error?.code, '42501')
     const submission = await rpc(guardian.client, 'submit_club_registration_with_identity', reviewed.payload)
     const duplicate = await guardian.client.rpc('submit_club_registration_with_identity',{...reviewed.payload,p_request:randomUUID()})
-    assert.equal(duplicate.error?.code,'23505')
+    assert.equal(duplicate.error?.code,'42501')
     let inbox = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
     const item = inbox.submissions.find(entry => entry.id===submission)
     assert.equal(item.approved_at,null)
@@ -149,6 +149,9 @@ try {
     const member = await rpc(staff.client,'approve_club_registration',{p_org:org,p_submission:submission})
     assert.equal(await rpc(staff.client,'approve_club_registration',{p_org:org,p_submission:submission}),member)
 
+    const squadRegistration = await rpc(staff.client,'get_squad_digital_registration',{p_org:org,p_member:member})
+    assert.equal(squadRegistration.photoPath,item.photo_path)
+    assert.equal(await rpc(other.client,'get_squad_digital_registration',{p_org:org,p_member:member}),null)
     const individual = await issue(guardian.email,true)
     assert.equal(await rpc(other.client,'get_club_registration_context',{p_secret:individual.secret}),null)
     const automatic = await submit(individual,'Sibling',false)

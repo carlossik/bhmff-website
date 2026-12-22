@@ -1,4 +1,5 @@
 import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { PublicRegistrationWizard, type PublicRegistrationContext } from './PublicRegistrationWizard'
 import { RegistrationPhoto } from './RegistrationPhoto'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabaseClient'
@@ -34,10 +35,36 @@ export function ParentRegistrationPage() {
         window.addEventListener('hashchange', switchRegistration)
         return () => window.removeEventListener('hashchange', switchRegistration)
     }, [])
-    return <RegistrationFlow key={secret} secret={secret} />
+    return <RegistrationEntry key={secret} secret={secret} />
 }
 
-function RegistrationFlow({ secret }: { secret: string }) {
+function RegistrationEntry({ secret }: { secret: string }) {
+    const [context, setContext] = useState<PublicRegistrationContext | null>(null)
+    const [loading, setLoading] = useState(true)
+    useEffect(() => {
+        let active = true
+        if (new URLSearchParams(location.hash.slice(1)).has('token')) {
+            history.replaceState(history.state, '', location.pathname + location.search)
+        }
+        async function open() {
+            try {
+                if (!/^[a-f0-9]{64}$/.test(secret)) return
+                const { data } = await supabase.rpc('get_public_registration_context', { p_secret: secret })
+                if (active) setContext(data)
+            } finally {
+                if (active) setLoading(false)
+            }
+        }
+        void open()
+        return () => { active = false }
+    }, [secret])
+    if (loading) return <main className="p-6" role="status">Checking registration link…</main>
+    if (!context) return <main className="p-6"><h1 className="text-xl font-bold">Registration link unavailable</h1><p>Ask the club for a current link.</p></main>
+    if (!context.individual) return <PublicRegistrationWizard context={context} secret={secret} />
+    return <RegistrationFlow secret={secret} branding={context} />
+}
+
+function RegistrationFlow({ secret, branding }: { secret: string; branding: PublicRegistrationContext }) {
     const [request] = useState(() => crypto.randomUUID())
     const [context, setContext] = useState<RegistrationContext | null>(null)
     const [draft, setDraft] = useState(initial)
@@ -240,10 +267,12 @@ function RegistrationFlow({ secret }: { secret: string }) {
 
     return <main className="min-h-screen bg-[#07130e] p-4 text-white sm:p-8">
         <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-white/20 bg-[#0c1b14] p-5 sm:p-8">
-            <header>
-                <p className="text-lg font-extrabold">Tournament<span className="text-lime-300">HQ</span></p>
-                <h1 className="text-2xl font-bold">Register a player</h1>
-                {context && <p className="text-slate-200">{context.club} · {context.team} · {context.season}</p>}
+            <header className="space-y-2 text-center">
+                {branding.crest && /^https:\/\//i.test(branding.crest) &&
+                    <img src={branding.crest} alt="" referrerPolicy="no-referrer" className="mx-auto h-16 w-16 object-contain" />}
+                <h1 className="text-2xl font-bold">{branding.club}</h1>
+                <p className="text-lg font-semibold">Player Registration</p>
+                <p className="text-slate-200">{branding.team} · {branding.season}</p>
             </header>
             {error && <p role="alert" className="rounded-lg border border-red-400/30 p-3 text-red-200">{error}</p>}
             {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
@@ -329,6 +358,7 @@ function RegistrationFlow({ secret }: { secret: string }) {
                     <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
                 </footer>
             </form>}
+            <p className="text-center text-sm text-slate-300">Powered by TournamentHQ</p>
         </section>
     </main>
 }

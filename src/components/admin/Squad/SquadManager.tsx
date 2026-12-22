@@ -1,3 +1,4 @@
+import { SquadRegistrationSummary } from './SquadRegistrationSummary'
 import { StatusBadge } from '../../ui/StatusBadge'
 import { SquadGuardianMatch } from './SquadGuardianMatch'
 import { GuardianRegistrationDialog, emptyGuardian, type GuardianDraft } from './GuardianDialog'
@@ -1703,6 +1704,9 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                             onClick={() => setGuardianPlayer(member)}>{current === 'linked' || current === 'contact_required' ? 'Manage Parent / Guardian' : 'Add Parent / Guardian'}</button>}
                                                     </div>
                                                 })()}
+                                                {organisationId && import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' &&
+                                                    (!import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID || organisationId === import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID) &&
+                                                    <SquadRegistrationSummary key={member.id} organisationId={organisationId} memberId={member.id} />}
                                             </td>
                                         </tr>
                                     ),
