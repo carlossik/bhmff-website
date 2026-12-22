@@ -1,0 +1,63 @@
+import { createAdminClient } from '../_shared/auth.ts'
+import { getProviderStatuses, sendWithProvider } from '../_shared/communicationsProviders.ts'
+import { corsHeaders, jsonResponse } from '../_shared/http.ts'
+
+const respond = (error: string, status: number) => jsonResponse({ error }, status)
+
+async function readRequest(request: Request) {
+    if (!request.body) return null
+    const reader = request.body.getReader()
+    const buffer = new Uint8Array(1024)
+    let length = 0
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (length + value.length > buffer.length) return null
+            buffer.set(value, length)
+            length += value.length
+        }
+        return JSON.parse(new TextDecoder().decode(buffer.subarray(0, length)))
+    } catch {
+        return null
+    } finally {
+        await reader.cancel().catch(() => {})
+        reader.releaseLock()
+    }
+}
+
+Deno.serve(async request => {
+    if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+    if (request.method !== 'POST') return respond('Method not allowed.', 405)
+    const pilotMailbox = Deno.env.get('THQ_PUBLIC_REGISTRATION_VERIFICATION_EMAIL_RECIPIENT')?.trim().toLowerCase()
+    if (!pilotMailbox || Deno.env.get('THQ_PUBLIC_REGISTRATION_VERIFICATION_EMAIL_ENABLED') !== 'true' ||
+        !getProviderStatuses().some(provider => provider.channel === 'email' && provider.provider === 'resend' &&
+            provider.configured && !provider.dryRun)) {
+        return respond('Verification email is currently unavailable. Your application is still saved.', 503)
+    }
+    const input = await readRequest(request)
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+    if (typeof input?.secret !== 'string' || !/^[0-9a-f]{64}$/.test(input.secret) ||
+        typeof input.requestId !== 'string' || !uuid.test(input.requestId) ||
+        typeof input.submissionId !== 'string' || !uuid.test(input.submissionId)) {
+        return respond('This registration cannot request email verification.', 400)
+    }
+    try {
+        const { data, error } = await createAdminClient().rpc('issue_public_registration_email_challenge', {
+            p_secret: input.secret, p_request: input.requestId, p_submission: input.submissionId,
+        })
+        if (error || !data || data.destination !== pilotMailbox) return respond('A verification code cannot be requested now. Check the link or try later.', 409)
+        const response = await sendWithProvider({
+            channel: 'email', recipientName: 'Registration applicant', email: data.destination, phone: null,
+            subject: 'Verify your registration email',
+            body: 'Enter this code in the registration page that requested it. It expires in 30 minutes.\n\n' + data.code +
+                '\n\nIf you did not request the code, you can ignore this email.',
+            senderName: 'TournamentHQ', replyToEmail: null, providerTemplateRef: null, variables: {},
+            idempotencyKey: 'public-registration-verification/' + data.id,
+        })
+        if (response.provider !== 'resend' || !response.providerMessageId) return respond('Email delivery could not be confirmed.', 502)
+        return jsonResponse({ sent: true }, 200)
+    } catch {
+        return respond('Verification email is temporarily unavailable.', 503)
+    }
+})

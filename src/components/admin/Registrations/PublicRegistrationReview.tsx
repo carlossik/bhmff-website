@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react'
+import { supabase } from '../../../lib/supabaseClient'
+
+type PublicReviewContact = { name: string; relationship: string; phone: string; email?: string }
+type PublicReviewDetails = {
+    emergencyPrimary: PublicReviewContact
+    emergencySecondary?: PublicReviewContact
+    media: Record<string, boolean>
+    permissionVersion: string
+    withdrawnMedia: string[]
+    medicalReviewRequired: boolean
+}
+
+export function PublicRegistrationReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
+    const [details, setDetails] = useState<PublicReviewDetails | null>(null)
+    const [finished, setFinished] = useState(false)
+    const [medical, setMedical] = useState<{ medical: { choice: string; details?: string; instructions?: string; conditions?: string[] }; participationClearance: string } | null>(null)
+    const [permission, setPermission] = useState('')
+    const [reason, setReason] = useState('')
+    const [actionMessage, setActionMessage] = useState('')
+    const [busy, setBusy] = useState(false)
+
+    async function reviewMedical(clearance?: string) {
+        setActionMessage('')
+        setBusy(true)
+        try {
+            const { data, error } = await supabase.rpc('review_registration_safeguarding', {
+                p_org: organisationId, p_submission: submissionId, p_clearance: clearance ?? null,
+            })
+            if (error || !data) {
+                setMedical(null)
+                setActionMessage('Restricted medical review is unavailable. Confirm your safeguarding role and team access.')
+                return
+            }
+            setMedical(data)
+        } finally { setBusy(false) }
+    }
+
+    async function withdrawPermission() {
+        if (!details || !permission || !reason.trim()) return
+        setActionMessage('')
+        setBusy(true)
+        try {
+            const { error } = await supabase.rpc('withdraw_registration_media_permission', {
+                p_org: organisationId, p_submission: submissionId, p_permission: permission, p_reason: reason,
+            })
+            if (error) { setActionMessage(error.message); return }
+            setDetails({ ...details, media: { ...details.media, [permission]: false }, withdrawnMedia: [...details.withdrawnMedia, permission] })
+            setPermission('')
+            setReason('')
+            setActionMessage('Withdrawal recorded. Review previously published media for this permission and arrange removal where appropriate.')
+        } finally { setBusy(false) }
+    }
+    useEffect(() => {
+        let active = true
+        void supabase.rpc('get_public_registration_review', { p_org: organisationId, p_submission: submissionId })
+            .then(({ data }) => {
+                if (active) { setDetails(data); setFinished(true) }
+            }, () => { if (active) setFinished(true) })
+        return () => { active = false }
+    }, [organisationId, submissionId])
+    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summary…'}</p>
+    const labels: Record<string, string> = {
+        website: 'Club website and match reports', social: 'Social media publications',
+        highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
+        promotion: 'Promotional and marketing materials',
+    }
+    return <div className="space-y-3">
+        <details className="rounded-xl bg-[#17291c] p-3">
+            <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
+            {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <p key={index} className="mt-2 break-words">
+                {index === 0 ? 'Primary' : 'Secondary'} · {contact.name} · {contact.relationship} · {contact.phone}{contact.email && ' · ' + contact.email}
+            </p>)}
+        </details>
+        <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
+            <p>{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : 'Medical declaration recorded.'}</p>
+            <button type="button" disabled={busy} className="font-semibold text-lime-300"
+                aria-expanded={Boolean(medical)} onClick={() => medical ? setMedical(null) : void reviewMedical()}>
+                {medical ? 'Close medical declaration' : 'Open restricted medical declaration'}
+            </button>
+            {medical && <div className="space-y-2 break-words">
+                <p>Declaration · {{ none: 'No known relevant conditions', conditions: 'Relevant conditions declared', private: 'Prefers to discuss privately' }[medical.medical.choice]}</p>
+                {Array.isArray(medical.medical.conditions) && <p>{medical.medical.conditions.join(', ')}</p>}
+                {medical.medical.details && <p>{medical.medical.details}</p>}
+                {medical.medical.instructions && <p>{medical.medical.instructions}</p>}
+                <p>Participation clearance · {medical.participationClearance}</p>
+                <div className="flex flex-wrap gap-3">
+                    <button type="button" disabled={busy || medical.participationClearance === 'cleared'} onClick={() => void reviewMedical('cleared')}>Mark cleared</button>
+                    <button type="button" disabled={busy || medical.participationClearance === 'hold'} onClick={() => void reviewMedical('hold')}>Place on hold</button>
+                </div>
+            </div>}
+        </section>
+        <details className="rounded-xl bg-[#17291c] p-3">
+            <summary className="cursor-pointer font-semibold">Media permissions</summary>
+            <dl className="mt-2 space-y-2">
+                {Object.entries(labels).map(([key, label]) => <div key={key} className="flex flex-wrap justify-between gap-2">
+                    <dt>{label}</dt><dd>{details.withdrawnMedia.includes(key) ? 'Withdrawn' : details.media[key] ? 'Permitted' : 'Not permitted'}</dd>
+                </div>)}
+            </dl>
+            <p className="mt-2 text-sm text-slate-300">Permission version {details.permissionVersion}</p>
+            {Object.values(details.media).some(Boolean) && <div className="mt-3 space-y-2">
+                <label className="block">Permission to withdraw
+                    <select className="mt-1 block w-full rounded-md border border-white/20 bg-[#101b14] p-2" value={permission} onChange={event => setPermission(event.target.value)}>
+                        <option value="">Select a permission</option>
+                        {Object.entries(labels).filter(([key]) => details.media[key]).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                </label>
+                {permission && <>
+                    <label className="block">How the withdrawal request was confirmed
+                        <textarea maxLength={500} value={reason} onChange={event => setReason(event.target.value)} className="mt-1 block w-full rounded-md border border-white/20 bg-transparent p-2" />
+                    </label>
+                    <button type="button" className="font-semibold text-lime-300" disabled={busy || !reason.trim()} onClick={() => void withdrawPermission()}>Record withdrawal</button>
+                </>}
+            </div>}
+        </details>
+        {actionMessage && <p role="status">{actionMessage}</p>}
+    </div>
+}

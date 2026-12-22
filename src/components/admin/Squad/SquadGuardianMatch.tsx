@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { SquadResidentialAddresses } from './SquadResidentialAddresses'
 import { supabase } from '../../../lib/supabaseClient'
 import { GuardianDialog, GuardianPhoneFields, GuardianPreferences, guardianSaveStyle, normaliseGuardianPhone, validGuardianPhone } from './GuardianDialog'
 
@@ -10,8 +11,8 @@ type GuardianDetails = {
     operational_email_enabled: boolean; operational_whatsapp_enabled: boolean
 }
 
-export function SquadGuardianMatch({ organisationId, teamId, playerId, playerName, onClose, onChanged }: {
-    organisationId: string; teamId: string; playerId: string; playerName: string; onClose: () => void; onChanged?: () => void
+export function SquadGuardianMatch({ organisationId, teamId, playerId, playerName, addressMemberId, onClose, onChanged }: {
+    organisationId: string; teamId: string; playerId: string; playerName: string; addressMemberId?: string; onClose: () => void; onChanged?: () => void
 }) {
     const [guardians, setGuardians] = useState<Guardian[] | null>(null)
     const [selected, setSelected] = useState('')
@@ -306,6 +307,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
                     </section>}
                 </div>
             )}
+            {addressMemberId && <SquadResidentialAddresses organisationId={organisationId} memberId={addressMemberId} />}
             {notice && <p className="mt-3 text-sm" role="alert">{notice}</p>}
         </GuardianDialog>
     )

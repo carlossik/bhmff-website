@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { RegistrationAddressFields, emptyRegistrationAddress, validRegistrationAddress } from './RegistrationAddressFields'
 import { RegistrationPhoto } from './RegistrationPhoto'
 
 export type PublicRegistrationContext = {
     club: string; team: string; season: string; ageGroup?: string; crest?: string
-    primaryColour?: string; secondaryColour?: string; individual: boolean
+    primaryColour?: string; secondaryColour?: string; country?: string; individual: boolean
     registrationMode: 'youth' | 'adult'; declarationId: string; declarationVersion: string
     declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
 }
@@ -45,6 +46,12 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [receipt, setReceipt] = useState('')
+    const [verificationCode, setVerificationCode] = useState('')
+    const [verificationMessage, setVerificationMessage] = useState('')
+    const [emailVerified, setEmailVerified] = useState(false)
+    const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
+    const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
+    const [sameAddress, setSameAddress] = useState(true)
     const [player, setPlayer] = useState({ first: '', last: '', dob: '' })
     const [contact, setContact] = useState(emptyContact)
     const [preference, setPreference] = useState('none')
@@ -106,6 +113,11 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         if (inFlight.current) return
         if (step === 0 && (!player.first.trim() || !player.last.trim() || (dateRequired && !player.dob))) {
             setError('Complete the player details.')
+            return
+        }
+        if ((step === 0 && !validRegistrationAddress(playerAddress)) ||
+            (step === 1 && !adult && !sameAddress && !validRegistrationAddress(guardianAddress))) {
+            setError('Complete the residential address, including a valid postcode where required.')
             return
         }
         if (step === 0 && player.dob) {
@@ -176,6 +188,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 p_publicity: false, p_preferred_channel: preference, p_alternative_whatsapp: shareMobile ? null : alternative,
                 p_details: {
                     emergencyPrimary, emergencySecondary: additional ? secondary : null,
+                    playerAddress, guardianAddress: adult ? null : sameAddress ? playerAddress : guardianAddress,
                     medical, media, includePhoto: uploaded || Boolean(photo),
                 },
             })
@@ -183,6 +196,39 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             setReceipt(data)
         } catch {
             setError('The application service is temporarily unavailable. Please retry.')
+        } finally {
+            inFlight.current = false
+            setBusy(false)
+        }
+    }
+
+    async function verifyEmail(confirmCode: boolean) {
+        if (inFlight.current || !receipt || emailVerified) return
+        inFlight.current = true
+        setBusy(true)
+        setVerificationMessage('')
+        try {
+            if (confirmCode) {
+                const result = await supabase.rpc('verify_public_registration_email', {
+                    p_secret: secret, p_request: request.current, p_submission: receipt, p_code: verificationCode.trim(),
+                })
+                if (result.error || !result.data) {
+                    setVerificationMessage('The code could not be verified. Check it or request a new code.')
+                    return
+                }
+                setEmailVerified(true)
+                setVerificationCode('')
+                setVerificationMessage('Email verified. The club will still review your application.')
+            } else {
+                const result = await supabase.functions.invoke('public-registration-verification', {
+                    body: { secret, requestId: request.current, submissionId: receipt },
+                })
+                setVerificationMessage(result.error
+                    ? 'A verification email is not available right now. Your application is still saved.'
+                    : 'Check the email address entered on your application for a verification code.')
+            }
+        } catch {
+            setVerificationMessage('Verification is unavailable right now. Your application is still saved.')
         } finally {
             inFlight.current = false
             setBusy(false)
@@ -204,6 +250,20 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 <h2 className="text-xl! font-bold! normal-case! text-slate-950!">Application submitted</h2>
                 <p>Thank you for registering with {context.club}. The club will review your application and contact you about the next steps.</p>
                 <p className="break-all text-sm text-slate-700">Application reference {receipt}</p>
+                {contact.email && !emailVerified && <form className={panel + ' space-y-3'} onSubmit={event => {
+                    event.preventDefault()
+                    void verifyEmail(true)
+                }}>
+                    <h3 className="font-semibold! text-slate-950!">Verify your email</h3>
+                    <button type="button" className="rounded-lg border border-slate-300 px-3 py-2" disabled={busy}
+                        onClick={() => void verifyEmail(false)}>Request verification code</button>
+                    <label className="block">Verification code
+                        <input className={field} autoComplete="one-time-code" spellCheck={false} maxLength={48}
+                            pattern="[A-Fa-f0-9]{48}" required value={verificationCode} onChange={event => setVerificationCode(event.target.value)} />
+                    </label>
+                    <button className={primary} disabled={busy}>Verify email</button>
+                </form>}
+                {verificationMessage && <p role="status">{verificationMessage}</p>}
             </section> : step < 0 ? <section className="space-y-4">
                 <h2 className="text-xl! font-semibold! normal-case! text-slate-950!">Welcome to {context.club}</h2>
                 <p>Complete this form to send the club a player registration application.</p>
@@ -228,6 +288,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <label className="block">Last name<input className={field} required maxLength={100} value={player.last} onChange={e => setPlayer({ ...player, last: e.target.value })} /></label>
                     <label className="block">Date of birth{!dateRequired && ' (optional)'}<input className={field} type="date" required={dateRequired} max={new Date().toISOString().slice(0, 10)} value={player.dob} onChange={e => setPlayer({ ...player, dob: e.target.value })} /></label>
                 </>}
+                {step === 0 && <RegistrationAddressFields label="Player residential address" field={field} address={playerAddress} onChange={setPlayerAddress} />}
                 {step === 1 && <>
                     {!adult && <>
                         <label className="block">Parent or guardian full name<input className={field} required maxLength={160} value={contact.name} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
@@ -246,6 +307,14 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     {!shareMobile && <label className="block">Alternative WhatsApp number<input className={field} type="tel" required maxLength={30} value={alternative} onChange={e => setAlternative(e.target.value)} /></label>}
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
+                    {!adult && <fieldset className={panel + ' space-y-2'}>
+                        <legend className="font-semibold">Parent or guardian address</legend>
+                        <p>Do you live at the same address as the player?</p>
+                        {[true, false].map(value => <label className="flex gap-2" key={String(value)}>
+                            <input type="radio" name="same-address" checked={sameAddress === value} onChange={() => setSameAddress(value)} />{value ? 'Yes' : 'No'}
+                        </label>)}
+                    </fieldset>}
+                    {!adult && !sameAddress && <RegistrationAddressFields label="Guardian residential address" field={field} address={guardianAddress} onChange={setGuardianAddress} />}
                     <p className={panel}>The club will review and verify applicant details before approval.</p>
                 </>}
                 {step === 2 && <>
@@ -284,6 +353,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 {step === 5 && <>
                     {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="h-24 w-24 rounded-xl object-cover" />}
                     <p className={panel}>{player.first} {player.last} · {context.team}{photo && ' · Photograph attached'}</p>
+                    <p className={panel}>Player address · {playerAddress.line1}, {playerAddress.town} {playerAddress.postcode}, {playerAddress.country}
+                        {!adult && !sameAddress && <span className="block">Guardian address · {guardianAddress.line1}, {guardianAddress.town} {guardianAddress.postcode}, {guardianAddress.country}</span>}
+                    </p>
                     {stages.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
                         <span>{label}</span><button type="button" className="underline" onClick={() => navigate(index)} aria-label={'Edit ' + label}>Edit</button>
                     </div>)}

@@ -1,3 +1,4 @@
+import { PublicRegistrationReview } from './PublicRegistrationReview'
 import { useEffect, useState, type FormEvent } from 'react'
 import { PrivateRegistrationPhoto } from './PrivateRegistrationPhoto'
 import { StatusBadge } from '../../ui/StatusBadge'
@@ -238,7 +239,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                     <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
                     {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
-                    {application.review_state === 'correction_requested' && !application.public_unverified && <div className="space-y-2">
+                    {application.review_state === 'correction_requested' && <div className="space-y-2">
                         <button type="button" className={action} disabled={busy} onClick={() => {
                             setCorrectionLink('')
                             void mutate(() => supabase.rpc('issue_club_registration_correction', { p_org: organisationId, p_submission: application.id }), data => {
@@ -250,6 +251,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             <input className={input} readOnly value={correctionLink} onFocus={event => event.target.select()} />
                         </label>}
                     </div>}
+                    {application.public_unverified && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} />}
                     {application.public_unverified && <PublicRegistrationReview key={application.id} organisationId={organisationId} submissionId={application.id} />}
                     {application.public_unverified && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">Public application. Verify contact details and authority before approval. The applicant’s contact information has not yet been verified.</p>}
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
@@ -286,48 +288,35 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
 }
 
 
-type PublicReviewContact = { name: string; relationship: string; phone: string; email?: string }
-type PublicReviewDetails = {
-    emergencyPrimary: PublicReviewContact
-    emergencySecondary?: PublicReviewContact
-    media: Record<string, boolean>
-    permissionVersion: string
-    medicalReviewRequired: boolean
-}
+type AddressForReview = { line1: string; line2?: string; town: string; region?: string; postcode?: string; country: string }
 
-function PublicRegistrationReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
-    const [details, setDetails] = useState<PublicReviewDetails | null>(null)
-    const [finished, setFinished] = useState(false)
-    useEffect(() => {
-        let active = true
-        void supabase.rpc('get_public_registration_review', { p_org: organisationId, p_submission: submissionId })
-            .then(({ data }) => {
-                if (active) { setDetails(data); setFinished(true) }
-            }, () => { if (active) setFinished(true) })
-        return () => { active = false }
-    }, [organisationId, submissionId])
-    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summary…'}</p>
-    const labels: Record<string, string> = {
-        website: 'Club website and match reports', social: 'Social media publications',
-        highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
-        promotion: 'Promotional and marketing materials',
+function RegistrationAddressReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
+    const [review, setReview] = useState<{
+        player: AddressForReview; guardian?: AddressForReview;
+        comparisons: { contactId: string; name: string; matches: boolean }[]
+    } | null>(null)
+    const [message, setMessage] = useState('')
+    const [loading, setLoading] = useState(false)
+    const addressLine = (value: AddressForReview) => [value.line1, value.line2, value.town, value.region, value.postcode, value.country].filter(Boolean).join(', ')
+    async function open() {
+        if (review) { setReview(null); return }
+        setLoading(true)
+        try {
+            const { data, error } = await supabase.rpc('get_public_registration_address_review', { p_org: organisationId, p_submission: submissionId })
+            setMessage(error || !data ? 'Residential information is unavailable to your role.' : '')
+            setReview(data)
+        } finally { setLoading(false) }
     }
-    return <div className="space-y-3">
-        <details className="rounded-xl bg-[#17291c] p-3">
-            <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
-            {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <p key={index} className="mt-2 break-words">
-                {index === 0 ? 'Primary' : 'Secondary'} · {contact.name} · {contact.relationship} · {contact.phone}{contact.email && ' · ' + contact.email}
-            </p>)}
-        </details>
-        <p className="rounded-xl bg-[#17291c] p-3">{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : 'Medical declaration recorded.'}</p>
-        <details className="rounded-xl bg-[#17291c] p-3">
-            <summary className="cursor-pointer font-semibold">Media permissions</summary>
-            <dl className="mt-2 space-y-2">
-                {Object.entries(labels).map(([key, label]) => <div key={key} className="flex flex-wrap justify-between gap-2">
-                    <dt>{label}</dt><dd>{details.media[key] ? 'Permitted' : 'Not permitted'}</dd>
-                </div>)}
-            </dl>
-            <p className="mt-2 text-sm text-slate-300">Permission version {details.permissionVersion}</p>
-        </details>
-    </div>
+    return <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
+        <button type="button" disabled={loading} className="font-semibold text-lime-300" aria-expanded={Boolean(review)} onClick={() => void open()}>
+            {review ? 'Close residential address review' : 'Review residential addresses'}
+        </button>
+        {message && <p role="status">{message}</p>}
+        {review && <>
+            <p>Player · {addressLine(review.player)}</p>
+            {review.guardian && <p>Guardian · {addressLine(review.guardian)}</p>}
+            {review.comparisons.map(item => <p key={item.contactId}>{item.name} · {item.matches ? 'Address matches existing record' : 'Address differs from existing record'}</p>)}
+            <p className="text-sm text-slate-300">Address comparisons are supporting evidence. Approval preserves an existing guardian address.</p>
+        </>}
+    </section>
 }

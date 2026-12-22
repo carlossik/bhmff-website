@@ -2156,6 +2156,9 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 <SquadGuardianMatch key={organisationId + teamId + guardianPlayer.player.id}
                     organisationId={organisationId} teamId={teamId} playerId={guardianPlayer.player.id}
                     playerName={[guardianPlayer.player.first_name, guardianPlayer.player.last_name].filter(Boolean).join(' ')}
+                    addressMemberId={import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' &&
+                        (!import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID || organisationId === import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID)
+                        ? guardianPlayer.id : undefined}
                     onClose={() => setGuardianPlayer(null)} onChanged={() => void loadGuardianStatuses()} />
             )}
             <ConfirmDialog

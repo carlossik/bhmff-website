@@ -113,6 +113,9 @@ try {
         await page.getByLabel('First name').fill(name)
         await page.getByLabel('Last name').fill('Fictional')
         await page.getByLabel('Date of birth').fill('2013-04-03')
+        await page.getByLabel('Postcode', { exact: true }).fill('SW1A 1AA')
+        await page.getByLabel('Address line 1', { exact: true }).fill('12 Fictional Lane')
+        await page.getByLabel('Town or city', { exact: true }).fill('Fictional Town')
         const next = () => page.getByRole('button', { name: 'Continue', exact: true }).click()
         await next()
         await capture('registration-2-contact')
@@ -180,6 +183,96 @@ try {
     const individual = await issue(guardian.email, true)
     assert.equal((await rpc(anon, 'get_public_registration_context', { p_secret: individual.secret })).declarationId, null)
     assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_secret: individual.secret })).error?.code, '42501')
+    const first = submissions.find(row => row.player_first_name === 'First')
+    const second = submissions.find(row => row.player_first_name === 'Second')
+    const verify = async (link, payload, id) => {
+        const scope = { p_secret: link.secret, p_request: payload.p_request, p_submission: id }
+        assert.equal((await anon.rpc('issue_public_registration_email_challenge', scope)).error?.code, '42501')
+        const challenge = await rpc(service, 'issue_public_registration_email_challenge', scope)
+        assert.equal(challenge.destination, payload.p_applicant_email)
+        assert.equal(await rpc(anon,'verify_public_registration_email',{...scope,p_code:'0'.repeat(48)}),false)
+        assert.equal(await rpc(anon,'verify_public_registration_email',{...scope,p_request:randomUUID(),p_code:challenge.code}),false)
+        assert.equal(await rpc(anon,'verify_public_registration_email',{...scope,p_code:challenge.code}),true)
+        assert.equal(await rpc(anon,'verify_public_registration_email',{...scope,p_code:challenge.code}),false)
+    }
+    const approve = (submission, guardianId = null) => rpc(staff.client,'approve_verified_public_registration',{
+        p_org:org,p_submission:submission,p_existing_guardian:guardianId,p_authority_reviewed:true,
+    })
+    await verify(reusable,firstPayload,first.id)
+    const member = await approve(first.id)
+    assert.equal(await approve(first.id),member)
+    assert.deepEqual(await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:member}),[])
+    assert.equal((await staff.client.rpc('review_registration_safeguarding',{p_org:org,p_submission:first.id})).error?.code,'42501')
+    sql(`insert into public.club_residential_address_staff(organisation_id,user_id) values(${iso(org)},${iso(staff.id)});
+    insert into public.club_registration_safeguarding_staff(organisation_id,user_id) values(${iso(org)},${iso(staff.id)});`)
+    assert.equal((await rpc(staff.client,'review_registration_safeguarding',{p_org:org,p_submission:first.id,p_clearance:'hold'})).participationClearance,'hold')
+    assert.equal((await rpc(staff.client,'review_registration_safeguarding',{p_org:org,p_submission:first.id,p_clearance:'cleared'})).participationClearance,'cleared')
+    const firstAddresses = await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:member})
+    assert.equal(firstAddresses.length,2)
+    assert.ok(firstAddresses.every(row => row.address.line1==='12 Fictional Lane'))
+    assert.deepEqual(await rpc(other.client,'get_squad_residential_addresses',{p_org:org,p_member:member}),[])
+
+    const secondTeam = randomUUID(), secondSeason = randomUUID()
+    sql(`insert into public.teams(id,organisation_id,name,age_group) values(${iso(secondTeam)},${iso(org)},'Youth Team B','U12');
+    insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(secondSeason)},${iso(org)},'Synthetic next season','2027/28','active');
+    insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(secondSeason)},${iso(secondTeam)});`)
+    const [siblingLink] = await rpc(staff.client,'issue_club_registration_link',{
+        p_org:org,p_team:secondTeam,p_season:secondSeason,p_declaration:declaration,
+        p_expires_at:new Date(Date.now()+3600000).toISOString(),p_invite_email:null,p_auto_register:false,
+    })
+    const newAddress={...firstPayload.p_details.playerAddress,line1:'8 Fictional Avenue'}
+    const siblingPayload = {...firstPayload,p_secret:siblingLink.secret,p_request:randomUUID(),p_first:'Sibling',
+        p_dob:'2016-07-01',p_details:{...firstPayload.p_details,playerAddress:newAddress,guardianAddress:newAddress}}
+    const siblingReceipt = await rpc(anon,'submit_public_club_registration',siblingPayload)
+    const candidates = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:siblingReceipt})
+    assert.equal(candidates.length,1)
+    assert.equal(candidates[0].owner_team,'Test Team A')
+    assert.equal(candidates[0].applicant_email_verified,false)
+    assert.deepEqual(await rpc(other.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:siblingReceipt}),[])
+    assert.equal((await staff.client.rpc('approve_verified_public_registration',{
+        p_org:org,p_submission:siblingReceipt,p_existing_guardian:candidates[0].contact_id,p_authority_reviewed:true,
+    })).error?.code,'42501')
+    sql(`update public.club_registration_email_challenges set issued_at=now()-interval '3 minutes' where submission_id=${iso(first.id)};`)
+    await verify(siblingLink,siblingPayload,siblingReceipt)
+    const siblingMember = await approve(siblingReceipt,candidates[0].contact_id)
+    assert.notEqual(siblingMember,member)
+    const linked = await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:siblingMember})
+    assert.equal(linked.length,3)
+    assert.equal(linked.find(record=>record.subject_type==='guardian').address.line1,'12 Fictional Lane')
+    assert.equal(linked.find(record=>record.display_name==='Sibling Fictional').address.line1,'8 Fictional Avenue')
+    const selected = linked.filter(record => record.subject_type==='guardian' || record.display_name==='Sibling Fictional')
+        .map(({subject_type,subject_id})=>({subject_type,subject_id}))
+    const change = {p_org:org,p_member:siblingMember,p_subjects:selected,p_address:{...newAddress,line1:'15 Fictional Road'},
+        p_effective_on:new Date().toISOString().slice(0,10),p_reason:'Synthetic household move',p_confirmed:true}
+    assert.equal((await staff.client.rpc('change_squad_residential_addresses',{
+        ...change,p_subjects:[...selected,{subject_type:'player',subject_id:randomUUID()}],
+    })).error?.code,'42501')
+    assert.equal((await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:siblingMember}))
+        .find(record=>record.subject_type==='guardian').address.line1,'12 Fictional Lane')
+    assert.equal(await rpc(staff.client,'change_squad_residential_addresses',change),2)
+    const moved = await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:siblingMember})
+    assert.equal(moved.find(record=>record.display_name==='First Fictional').address.line1,'12 Fictional Lane')
+    assert.equal(moved.find(record=>record.display_name==='Sibling Fictional').address.line1,'15 Fictional Road')
+    assert.equal(moved.find(record=>record.subject_type==='guardian').address.line1,'15 Fictional Road')
+    assert.equal((await other.client.rpc('change_squad_residential_addresses',change)).error?.code,'42501')
+
+    await rpc(staff.client,'record_club_registration_review',{
+        p_org:org,p_submission:second.id,p_decision:'correction_requested',p_reason:'Synthetic address correction',
+    })
+    const [correction] = await rpc(staff.client,'issue_club_registration_correction',{p_org:org,p_submission:second.id})
+    const correctedPayload={...secondPayload,p_secret:correction.secret,p_request:randomUUID(),
+        p_details:{...secondPayload.p_details,playerAddress:{...newAddress,country:'IE',postcode:''},media:{...secondPayload.p_details.media,website:true}}}
+    const corrected = await rpc(anon,'submit_public_club_registration',correctedPayload)
+    assert.notEqual(corrected,second.id)
+    assert.equal(await rpc(anon,'submit_public_club_registration',correctedPayload),corrected)
+    assert.equal((await anon.rpc('submit_public_club_registration',{...correctedPayload,p_request:randomUUID()})).error?.code,'42501')
+    await rpc(staff.client,'withdraw_registration_media_permission',{
+        p_org:org,p_submission:corrected,p_permission:'website',p_reason:'Synthetic guardian request',
+    })
+    const withdrawn = await rpc(staff.client,'get_public_registration_review',{p_org:org,p_submission:corrected})
+    assert.equal(withdrawn.media.website,false)
+    assert.deepEqual(withdrawn.withdrawnMedia,['website'])
+
     await rpc(staff.client, 'revoke_club_registration_link', { p_org: org, p_link: reusable.link_id })
     assert.equal(await rpc(anon, 'get_public_registration_context', { p_secret: reusable.secret }), null)
     const rivalTeam = randomUUID(), rivalSeason = randomUUID()
