@@ -15,6 +15,9 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
     const [details, setDetails] = useState<PublicReviewDetails | null>(null)
     const [finished, setFinished] = useState(false)
     const [medical, setMedical] = useState<{ medical: { choice: string; details?: string; instructions?: string; conditions?: string[] }; participationClearance: string } | null>(null)
+    const [publicationKind, setPublicationKind] = useState('articles')
+    const [publicationId, setPublicationId] = useState('')
+    const [publicationUse, setPublicationUse] = useState('website')
     const [permission, setPermission] = useState('')
     const [reason, setReason] = useState('')
     const [actionMessage, setActionMessage] = useState('')
@@ -33,6 +36,19 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                 return
             }
             setMedical(data)
+        } finally { setBusy(false) }
+    }
+
+    async function linkPublication() {
+        setBusy(true)
+        setActionMessage('')
+        try {
+            const { error } = await supabase.rpc('link_registration_publication', {
+                p_org: organisationId, p_submission: submissionId, p_kind: publicationKind,
+                p_content: publicationId.trim(), p_permission: publicationUse,
+            })
+            setActionMessage(error ? error.message : 'Content linked. TournamentHQ checks the player’s permission before publication.')
+            if (!error) setPublicationId('')
         } finally { setBusy(false) }
     }
 
@@ -59,7 +75,7 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
             }, () => { if (active) setFinished(true) })
         return () => { active = false }
     }, [organisationId, submissionId])
-    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summary…'}</p>
+    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summaryâ€¦'}</p>
     const labels: Record<string, string> = {
         website: 'Club website and match reports', social: 'Social media publications',
         highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
@@ -69,7 +85,7 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
         <details className="rounded-xl bg-[#17291c] p-3">
             <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
             {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <p key={index} className="mt-2 break-words">
-                {index === 0 ? 'Primary' : 'Secondary'} · {contact.name} · {contact.relationship} · {contact.phone}{contact.email && ' · ' + contact.email}
+                {index === 0 ? 'Primary' : 'Secondary'} Â· {contact.name} Â· {contact.relationship} Â· {contact.phone}{contact.email && ' Â· ' + contact.email}
             </p>)}
         </details>
         <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
@@ -79,11 +95,11 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                 {medical ? 'Close medical declaration' : 'Open restricted medical declaration'}
             </button>
             {medical && <div className="space-y-2 break-words">
-                <p>Declaration · {{ none: 'No known relevant conditions', conditions: 'Relevant conditions declared', private: 'Prefers to discuss privately' }[medical.medical.choice]}</p>
+                <p>Declaration Â· {{ none: 'No known relevant conditions', conditions: 'Relevant conditions declared', private: 'Prefers to discuss privately' }[medical.medical.choice]}</p>
                 {Array.isArray(medical.medical.conditions) && <p>{medical.medical.conditions.join(', ')}</p>}
                 {medical.medical.details && <p>{medical.medical.details}</p>}
                 {medical.medical.instructions && <p>{medical.medical.instructions}</p>}
-                <p>Participation clearance · {medical.participationClearance}</p>
+                <p>Participation clearance Â· {medical.participationClearance}</p>
                 <div className="flex flex-wrap gap-3">
                     <button type="button" disabled={busy || medical.participationClearance === 'cleared'} onClick={() => void reviewMedical('cleared')}>Mark cleared</button>
                     <button type="button" disabled={busy || medical.participationClearance === 'hold'} onClick={() => void reviewMedical('hold')}>Place on hold</button>
@@ -98,6 +114,24 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                 </div>)}
             </dl>
             <p className="mt-2 text-sm text-slate-300">Permission version {details.permissionVersion}</p>
+            <details className="mt-3 space-y-2">
+                <summary className="cursor-pointer font-semibold">Link an identifiable player to published content</summary>
+                <label className="block">Content type
+                    <select className="ml-2 rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationKind} onChange={event => setPublicationKind(event.target.value)}>
+                        <option value="articles">Article</option><option value="media">Media item</option>
+                    </select>
+                </label>
+                <label className="block">TournamentHQ content ID
+                    <input className="mt-1 block w-full rounded-md border border-white/20 bg-transparent p-2" value={publicationId} onChange={event => setPublicationId(event.target.value)} />
+                </label>
+                <label className="block">Permission required
+                    <select className="mt-1 block w-full rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationUse} onChange={event => setPublicationUse(event.target.value)}>
+                        {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    </select>
+                </label>
+                <button type="button" disabled={busy || !/^[0-9a-f-]{36}$/i.test(publicationId.trim())} onClick={() => void linkPublication()} className="font-semibold text-lime-300">Link content</button>
+                <p className="text-sm text-slate-300">For externally published content or group photographs with unidentified players, review the item with the club’s safeguarding lead before use. Check published copies after a withdrawal.</p>
+            </details>
             {Object.values(details.media).some(Boolean) && <div className="mt-3 space-y-2">
                 <label className="block">Permission to withdraw
                     <select className="mt-1 block w-full rounded-md border border-white/20 bg-[#101b14] p-2" value={permission} onChange={event => setPermission(event.target.value)}>

@@ -76,7 +76,10 @@ const reviewPreview = {
             "import {createRoot} from 'react-dom/client'",
             "import '/src/styles.css'",
             "import {ClubRegistrations} from '/src/components/admin/Registrations/ClubRegistrations.tsx'",
-            "createRoot(document.getElementById('root')).render(createElement(ClubRegistrations,{organisationId:" + JSON.stringify(org) + "}))",
+            "import {SquadRegistrationSummary} from '/src/components/admin/Squad/SquadRegistrationSummary.tsx'",
+            "const memberId = new URLSearchParams(location.search).get('member')",
+            "if (memberId) createRoot(document.getElementById('root')).render(createElement(SquadRegistrationSummary,{organisationId:" + JSON.stringify(org) + ",memberId}))",
+            "else createRoot(document.getElementById('root')).render(createElement(ClubRegistrations,{organisationId:" + JSON.stringify(org) + "}))",
         ].join('\n')
     },
     configureServer(vite) {
@@ -110,6 +113,31 @@ try {
         const originalSession = await page.evaluate(() => localStorage.getItem('sb-127-auth-token'))
         await page.getByRole('button', { name: 'Start registration' }).click()
         await capture('registration-1-player')
+        if (name === 'First' && process.env.THQ_LOCAL_PHOTO_EDGE) {
+            const edge = new URL(process.env.THQ_LOCAL_PHOTO_EDGE)
+            assert.equal(edge.hostname, '127.0.0.1')
+            await page.route('**/functions/v1/club-registration-photo', async route => {
+                const request = route.request()
+                const response = await fetch(edge, {
+                    method: 'POST', body: request.postDataBuffer(),
+                    headers: Object.fromEntries(Object.entries(request.headers()).filter(([key]) =>
+                        ['authorization', 'apikey', 'content-type', 'x-registration-link', 'x-registration-request', 'x-registration-public'].includes(key))),
+                })
+                await route.fulfill({ status: response.status, contentType: 'application/json', body: await response.text() })
+            })
+            const image = await page.evaluate(() => {
+                const canvas = document.createElement('canvas')
+                canvas.width = canvas.height = 48
+                const drawing = canvas.getContext('2d')
+                drawing.fillStyle = '#314930'
+                drawing.fillRect(0, 0, 48, 48)
+                return canvas.toDataURL('image/jpeg').split(',')[1]
+            })
+            await page.locator('input[type=file]').first().setInputFiles({
+                name: 'synthetic-photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(image, 'base64'),
+            })
+            await page.getByRole('button', { name: 'Use cropped photograph' }).click()
+        }
         await page.getByLabel('First name').fill(name)
         await page.getByLabel('Last name').fill('Fictional')
         await page.getByLabel('Date of birth').fill('2013-04-03')
@@ -125,6 +153,7 @@ try {
         assert.equal(await page.getByLabel('Email address').inputValue(), '')
         await page.getByLabel('Email address').fill(email)
         await page.getByLabel('Mobile or telephone').fill('07700 900321')
+        if (name === 'First') await page.getByRole('checkbox', { name: 'I agree to receive operational email' }).check()
         await next()
         await page.getByRole('heading', { name: 'Emergency contacts' }).waitFor()
         await capture('registration-3-emergency')
@@ -134,6 +163,7 @@ try {
         await next()
         await capture('registration-5-media')
         for (const radio of await page.getByRole('radio', { name: 'I do not consent', exact: true }).all()) await radio.check()
+        if (name === 'First') await page.getByRole('radio', {name:'I consent',exact:true}).first().check()
         await next()
         await capture('registration-6-review')
         await page.getByLabel(/I confirm I am authorised/).check()
@@ -169,6 +199,25 @@ try {
         path: process.env.THQ_PUBLIC_REGISTRATION_VISUALS + '/registration-admin-review.png', fullPage: true,
     })
     const anon = client(publicKey)
+    if (process.env.THQ_LOCAL_PHOTO_EDGE) {
+        await browserReview.getByRole('img', { name: 'Private player photograph', exact: true }).waitFor()
+        const path = submissions.find(row => row.player_first_name === 'First').photo_path
+        assert.ok(path)
+        assert.ok((await other.client.storage.from('club-registration-photos').download(path)).error)
+        assert.ok((await anon.storage.from('club-registration-photos').download(path)).error)
+        assert.equal((await fetch(url + '/storage/v1/object/public/club-registration-photos/' + path)).ok, false)
+        const expired = await issue(null, false)
+        sql(`update public.club_registration_links set expires_at=now()-interval '1 minute' where id=${iso(expired.link_id)};`)
+        const expiredResponse = await fetch(process.env.THQ_LOCAL_PHOTO_EDGE, {
+            method: 'POST', body: 'synthetic invalid image',
+            headers: {
+                authorization: 'Bearer ' + publicKey, 'x-registration-link': expired.secret,
+                'x-registration-request': randomUUID(), 'x-registration-public': 'true',
+            },
+        })
+        assert.equal(expiredResponse.status, 403)
+    }
+
     const reservationArgs = { p_secret: reusable.secret, p_request: randomUUID() }
     assert.equal((await anon.rpc('reserve_public_registration_photo', reservationArgs)).error?.code, '42501')
     const privatePath = await rpc(service, 'reserve_public_registration_photo', reservationArgs)
@@ -176,7 +225,7 @@ try {
     assert.equal((await anon.storage.from('club-registration-photos').download(privatePath)).error !== null, true)
     const replay = await rpc(anon, 'submit_public_club_registration', firstPayload)
     assert.ok(submissions.some(row => row.id === replay))
-    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_request: randomUUID() })).error?.code, '23505')
+    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_request: randomUUID(), p_details:{...firstPayload.p_details,includePhoto:false} })).error?.code, '23505')
     assert.equal((await anon.rpc('submit_public_club_registration', { ...secondPayload, p_request: randomUUID(), p_first: 'Third', p_details: {} })).error?.code, '22023')
     assert.equal((await anon.from('club_registration_submissions').select('*')).error?.code, '42501')
     assert.equal((await other.client.rpc('list_club_registration_workspace', { p_org: org })).error?.code, '42501')
@@ -201,6 +250,21 @@ try {
     await verify(reusable,firstPayload,first.id)
     const member = await approve(first.id)
     assert.equal(await approve(first.id),member)
+    if (process.env.THQ_LOCAL_PHOTO_EDGE) {
+        const summary = await rpc(staff.client,'get_squad_digital_registration',{p_org:org,p_member:member})
+        assert.equal(summary.photoPath, first.photo_path)
+        const stored = await staff.client.storage.from('club-registration-photos').download(summary.photoPath)
+        assert.equal(stored.error, null)
+        assert.equal(stored.data.type, 'image/jpeg')
+        const squad = await firstContext.newPage()
+        await squad.goto(app + '/__registration_review_preview?member=' + member)
+        await squad.getByRole('button', {name: 'Registration details'}).click()
+        const image = squad.getByRole('img', {name: 'Private player photograph', exact:true})
+        await image.waitFor()
+        await image.evaluate(element => element.decode())
+
+        assert.equal(await rpc(other.client,'get_squad_digital_registration',{p_org:org,p_member:member}),null)
+    }
     assert.deepEqual(await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:member}),[])
     assert.equal((await staff.client.rpc('review_registration_safeguarding',{p_org:org,p_submission:first.id})).error?.code,'42501')
     sql(`insert into public.club_residential_address_staff(organisation_id,user_id) values(${iso(org)},${iso(staff.id)});
@@ -222,7 +286,7 @@ try {
     })
     const newAddress={...firstPayload.p_details.playerAddress,line1:'8 Fictional Avenue'}
     const siblingPayload = {...firstPayload,p_secret:siblingLink.secret,p_request:randomUUID(),p_first:'Sibling',
-        p_dob:'2016-07-01',p_details:{...firstPayload.p_details,playerAddress:newAddress,guardianAddress:newAddress}}
+        p_dob:'2016-07-01',p_details:{...firstPayload.p_details,playerAddress:newAddress,guardianAddress:newAddress,includePhoto:false}}
     const siblingReceipt = await rpc(anon,'submit_public_club_registration',siblingPayload)
     const candidates = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:siblingReceipt})
     assert.equal(candidates.length,1)
@@ -236,6 +300,48 @@ try {
     await verify(siblingLink,siblingPayload,siblingReceipt)
     const siblingMember = await approve(siblingReceipt,candidates[0].contact_id)
     assert.notEqual(siblingMember,member)
+    if (process.env.THQ_LOCAL_RELEASE_CLOSURE) {
+        const events = [randomUUID(), randomUUID()]
+        const children = [[team, season, member], [secondTeam, secondSeason, siblingMember]]
+        const contact = candidates[0].contact_id
+        for (const [index, [eventTeam, eventSeason, participant]] of children.entries()) {
+            const event = events[index]
+            sql(`select set_config('request.jwt.claim.sub',${iso(staff.id)},true); insert into public.club_calendar_events(id,organisation_id,team_id,season_id,title,starts_at,ends_at,created_by)
+                values(${iso(event)},${iso(org)},${iso(eventTeam)},${iso(eventSeason)},'Synthetic team event',
+                    now()+interval '2 days',now()+interval '2 days 1 hour',${iso(staff.id)});
+                insert into public.club_calendar_event_participants(event_id,squad_member_id,added_by)
+                values(${iso(event)},${iso(participant)},${iso(staff.id)});`)
+            assert.deepEqual(await rpc(service,'calendar_invitation_targets',{p_event:event,p_contact:contact,p_channel:'email'}),
+                [{squad_member_id:participant}])
+            assert.equal((await rpc(staff.client,'preview_calendar_roster_email',{p_event:event}))[0].status,'eligible')
+            const queue = {p_event:event,p_participants:[participant],p_confirmed:true}
+            assert.equal(await rpc(staff.client,'queue_calendar_roster_email',queue),1)
+            assert.equal(await rpc(staff.client,'queue_calendar_roster_email',queue),0)
+            assert.equal((await other.client.rpc('queue_calendar_roster_email',queue)).error?.code,'42501')
+        }
+        assert.deepEqual(await rpc(service,'calendar_invitation_targets',{p_event:events[1],p_contact:contact,p_channel:'whatsapp'}),[])
+        assert.equal((await staff.client.rpc('preview_club_registration_retention',{p_org:org})).error?.code,'42501')
+        assert.equal((await rpc(service,'preview_club_registration_retention',{p_org:org})).historicalAddressRows,0)
+    }
+    if (process.env.THQ_LOCAL_RELEASE_CLOSURE) {
+        const article = randomUUID()
+        const media = randomUUID()
+        sql(`insert into public.articles(id,organisation_id,title,slug,category,status)
+            values(${iso(article)},${iso(org)},'Synthetic news','synthetic-'||${iso(article)}::text,'Club Updates','published');
+            insert into public.media(id,organisation_id,title,category,status)
+            values(${iso(media)},${iso(org)},'Synthetic gallery','Photo Gallery','published');`)
+        const link = {p_org:org,p_submission:first.id,p_kind:'articles',p_content:article,p_permission:'website'}
+        assert.equal((await other.client.rpc('link_registration_publication',link)).error?.code,'42501')
+        await rpc(staff.client,'link_registration_publication',link)
+        await rpc(staff.client,'link_registration_publication',{...link,p_kind:'media',p_content:media})
+        await rpc(staff.client,'withdraw_registration_media_permission',{
+            p_org:org,p_submission:first.id,p_permission:'website',p_reason:'Synthetic documented withdrawal',
+        })
+        assert.equal((await service.from('articles').select('status').eq('id',article).single()).data?.status,'draft')
+        assert.equal((await service.from('media').select('status').eq('id',media).single()).data?.status,'draft')
+        assert.equal((await service.from('articles').update({status:'published'}).eq('id',article)).error?.code,'42501')
+        assert.equal((await service.from('media').update({status:'published'}).eq('id',media)).error?.code,'42501')
+    }
     const linked = await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:siblingMember})
     assert.equal(linked.length,3)
     assert.equal(linked.find(record=>record.subject_type==='guardian').address.line1,'12 Fictional Lane')
@@ -255,6 +361,17 @@ try {
     assert.equal(moved.find(record=>record.display_name==='Sibling Fictional').address.line1,'15 Fictional Road')
     assert.equal(moved.find(record=>record.subject_type==='guardian').address.line1,'15 Fictional Road')
     assert.equal((await other.client.rpc('change_squad_residential_addresses',change)).error?.code,'42501')
+
+    if (process.env.THQ_LOCAL_RELEASE_CLOSURE) {
+        sql(`update public.club_residential_address_audit set changed_at=now()-interval '13 months'
+            where organisation_id=${iso(org)} and action='change';
+            insert into public.club_registration_retention_holds(organisation_id,subject_type,subject_id,reason,authorised_by)
+            values(${iso(org)},'guardian',${iso(candidates[0].contact_id)},'Synthetic hold',${iso(staff.id)});`)
+        const preview = await rpc(service,'preview_club_registration_retention',{p_org:org})
+        assert.equal(preview.historicalAddressRows,1)
+        assert.equal(preview.auditEvents,0)
+        assert.equal(preview.activeHolds,1)
+    }
 
     await rpc(staff.client,'record_club_registration_review',{
         p_org:org,p_submission:second.id,p_decision:'correction_requested',p_reason:'Synthetic address correction',
@@ -298,6 +415,8 @@ try {
     if (process.env.THQ_PUBLIC_REGISTRATION_VISUALS) await alternateClub.screenshot({
         path: process.env.THQ_PUBLIC_REGISTRATION_VISUALS + '/registration-alternative-club.png', fullPage: true,
     })
+    if (process.env.THQ_LOCAL_PHOTO_EDGE) console.log('Guest JPEG upload passed through the Edge Function, including application and approved Squad preview, expired-link denial and private storage.')
+    if (process.env.THQ_LOCAL_RELEASE_CLOSURE) console.log('Release closure passed: separate cross-team email queue entries, duplicate request suppression, consent, publication withdrawal and retention preview.')
     console.log('Public intake passed: mobile and desktop, two applicants on one link, administrator session preserved, unverified review hold, idempotency, duplicate and tenant denial, individual-link isolation and revocation.')
 } finally {
     await browser.close()
