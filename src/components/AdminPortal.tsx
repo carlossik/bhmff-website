@@ -82,6 +82,7 @@ import { ClubWhatsAppSetup } from './admin/Communications/WhatsAppConnectionPane
 import { TournamentCommunications } from './admin/Communications/TournamentCommunications'
 import { TournamentHQBrand } from './common/TournamentHQBrand'
 import '../styles/adminTournamentHQTheme.css'
+import '../styles/adminAppearance.css'
 
 import {
     getOrganisationPublicSiteUrl,

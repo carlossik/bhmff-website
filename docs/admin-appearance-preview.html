@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TournamentHQ Appearance proposal</title>
+<style>
+:root{--page:#07130e;--panel:#102018;--text:#f4faf5;--muted:#b9c8be;--line:#54705b;--action:#bef264;--action-text:#102017;--disabled:#36443c;--disabled-text:#d0dad3;--focus:#bef264;color-scheme:dark}
+[data-mode=dark]{--page:#111316;--panel:#1d2126;--text:#f6f7f9;--muted:#c0cad4;--line:#687988;--action:#bfef83;--action-text:#14210d;--disabled:#414952;--disabled-text:#e1e7ef;--focus:#bfef83}
+[data-mode=light]{--page:#f8fbf8;--panel:#fff;--text:#18241e;--muted:#405548;--line:#5f7464;--action:#176039;--action-text:#fff;--disabled:#e4eae5;--disabled-text:#47574b;--focus:#145c33;color-scheme:light}
+[data-mode=contrast]{--page:#000;--panel:#000;--text:#fff;--muted:#fff;--line:#fff;--action:#ffed00;--action-text:#000;--disabled:#272727;--disabled-text:#fff;--focus:#ffed00}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--text);font:16px system-ui}
+header,main{max-width:940px;margin:auto;padding:18px}
+header{border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header strong{font-style:italic;font-size:22px}header strong span{color:var(--focus)}
+section{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:16px;margin-bottom:16px}
+p{color:var(--muted)}fieldset{display:flex;gap:14px;flex-wrap:wrap;border:0;padding:8px 0}legend{font-weight:700}
+label{display:block}button,input,select{font:inherit}input:not([type=radio]),select{display:block;margin:5px 0 14px;background:var(--page);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;width:min(400px,100%)}
+button{border:1px solid var(--line);border-radius:8px;padding:9px 13px;color:var(--action-text);background:var(--action);font-weight:700;margin:4px 8px 4px 0}
+button:disabled{background:var(--disabled);color:var(--disabled-text)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}.sample{display:flex;gap:15px;align-items:center;flex-wrap:wrap}.badge{border:1px solid var(--line);border-radius:12px;padding:4px 9px}
+</style>
+<header><strong>Tournament<span>HQ</span></strong><span>Profile › Appearance</span></header>
+<main><section><h1>Appearance</h1><fieldset><legend>Theme</legend>
+<label><input type="radio" name="mode" value="classic" checked> TournamentHQ Classic</label><label><input type="radio" name="mode" value="dark"> Dark mode</label>
+<label><input type="radio" name="mode" value="light"> Light mode</label><label><input type="radio" name="mode" value="contrast"> High contrast</label>
+<label><input type="radio" name="mode" value="system"> System default</label></fieldset></section>
+<section><h2>Guardian details</h2><label>Full name<input value="Synthetic Guardian"></label><label>Preferred contact method<select><option>Email</option><option>WhatsApp</option><option>No preference</option></select></label>
+<div class="sample"><span class="badge">✓ Guardian linked</span><span class="badge">! Contact details required</span></div>
+<p><button type="button">Save guardian details</button><button type="button" disabled>Save disabled</button></p></section></main>
+<script>
+const system = matchMedia('(prefers-color-scheme: dark)')
+const modes = ['classic','dark','light','contrast','system']
+let choice = 'classic'
+try { const saved=localStorage.getItem('thq-appearance-design-preview'); if(modes.includes(saved))choice=saved } catch {}
+document.querySelectorAll('[name=mode]').forEach(input=>{ input.checked=input.value===choice; input.addEventListener('change',()=>{choice=input.value;try{localStorage.setItem('thq-appearance-design-preview',choice)}catch{}; apply()}) })
+function apply(){document.documentElement.dataset.mode=choice==='system'?(system.matches?'dark':'light'):choice}
+system.addEventListener('change',apply);apply()
+</script></html>
