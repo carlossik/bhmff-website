@@ -49,6 +49,9 @@ function RegistrationFlow({ secret }: { secret: string }) {
     const [accountNotice, setAccountNotice] = useState('')
     const registrationAuthEnabled = import.meta.env.VITE_REGISTRATION_AUTH_EMAIL_PREVIEW === 'true'
     const [accountEmail, setAccountEmail] = useState('')
+    const [signedInEmail, setSignedInEmail] = useState('')
+    const [applicantEmail, setApplicantEmail] = useState('')
+    const [accountAccepted, setAccountAccepted] = useState(false)
     const [password, setPassword] = useState('')
     const [sessionRevision, setSessionRevision] = useState(0)
     const [receipt, setReceipt] = useState('')
@@ -72,6 +75,7 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 setBusy(false)
                 return
             }
+            setSignedInEmail(session.data.session.user.email ?? '')
             const { data, error: failure } = await supabase.rpc('get_club_registration_context', { p_secret: secret })
             if (!active) return
             if (failure || !data) setError('This link is unavailable for your account. Contact the club for a current link.')
@@ -98,6 +102,31 @@ function RegistrationFlow({ secret }: { secret: string }) {
         requestAnimationFrame(() => heading.current?.focus())
     }
 
+    async function switchAccount() {
+        setBusy(true)
+        setError('')
+        const { error: failure } = await supabase.auth.signOut({ scope: 'local' })
+        if (failure) {
+            setError('Could not switch accounts. Try again before continuing.')
+            setBusy(false)
+            return
+        }
+        setContext(null)
+        setSignedInEmail('')
+        setAccountEmail('')
+        setApplicantEmail('')
+        setAccountAccepted(false)
+        setDraft(initial)
+        setPhoto(null)
+        setPhotoUploaded(false)
+        setSharedMobile(true)
+        setWhatsAppNumber('')
+        setPreference('none')
+        setStep(0)
+        setSignIn(true)
+        setBusy(false)
+    }
+
     async function next(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!context || busy || submitting.current) return
@@ -118,6 +147,11 @@ function RegistrationFlow({ secret }: { secret: string }) {
                     setError('This player does not meet the team’s age eligibility.'); return
                 }
             }
+        }
+        if (step === 1 && (!applicantEmail.trim() ||
+            applicantEmail.trim().toLowerCase() !== signedInEmail.toLowerCase())) {
+            setError('Enter the email address for your verified account, or switch to the applicant’s account.')
+            return
         }
         if (step === 1 && ((!adult && !draft.guardian.trim()) || !validGuardianPhone(draft.mobile))) {
             setError(adult ? 'Enter a valid mobile number.' : 'Enter the parent or guardian’s name and a valid mobile number.'); return
@@ -141,7 +175,8 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 }
                 setPhotoUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc('submit_club_registration', {
+            const { data, error: failure } = await supabase.rpc('submit_club_registration_with_identity', {
+                p_applicant_email: applicantEmail,
                 p_secret: secret, p_request: request, p_declaration: context.declarationId,
                 p_first: draft.first, p_last: draft.last, p_dob: draft.dob || null, p_guardian: adult ? draft.first.trim() + ' ' + draft.last.trim() : draft.guardian,
                 p_mobile: draft.mobile, p_relationship: adult ? 'self' : draft.relationship, p_signature: draft.signature,
@@ -150,7 +185,7 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 p_alternative_whatsapp: sharedMobile ? null : whatsappNumber,
             })
             if (failure || !data) {
-                setError(failure?.code === '22023' || failure?.code === '23505'
+                setError(failure?.code === '22023' || failure?.code === '23505' || failure?.code === '42501'
                     ? failure.message : 'The application could not be submitted. Please retry or contact the club.')
                 return
             }
@@ -235,7 +270,15 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 <p>{registered ? 'The player has been registered with this club.' : 'Your club will review this application.'} Reference {receipt}.</p>
                 <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
             </section>}
-            {context && !receipt && <form className="space-y-4" onSubmit={next}>
+            {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-white/20 p-4" aria-label="Registration account">
+                <p>Signed in as <strong className="break-all">{signedInEmail}</strong></p>
+                <div className="flex flex-wrap gap-3">
+                    {context && !accountAccepted && <button type="button" className={primary} disabled={!signedInEmail || busy} onClick={() => setAccountAccepted(true)}>Continue with this account</button>}
+                    <button type="button" className="rounded-lg border border-white/25 px-4 py-2" disabled={busy} onClick={() => void switchAccount()}>Switch account</button>
+                </div>
+                {!accountAccepted && <p className="text-sm text-slate-300">Use the verified account of the person completing this application.</p>}
+            </section>}
+            {context && accountAccepted && !receipt && <form className="space-y-4" onSubmit={next}>
                 <progress className="w-full accent-lime-300" max={steps.length} value={step + 1} aria-label="Registration progress" />
                 <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Step {step + 1} of {steps.length} · {adult && step === 1 ? 'Player contact' : steps[step]}</h2>
                 {step === 0 && <div className="space-y-3">
@@ -255,7 +298,11 @@ function RegistrationFlow({ secret }: { secret: string }) {
                         <option value="mother">Mother</option><option value="father">Father</option><option value="parent">Parent</option>
                         <option value="legal guardian">Legal guardian</option><option value="other">Other authorised adult</option>
                     </select></label>}
-                    <p className="text-sm text-slate-300">We use the verified email on your signed-in account.</p>
+                    <label className="block">{adult ? 'Player email address' : 'Parent or guardian email address'}
+                        <input className={field} type="email" required maxLength={254} autoComplete="email"
+                            value={applicantEmail} onChange={event => setApplicantEmail(event.target.value)} />
+                    </label>
+                    <p className="text-sm text-slate-300">The address must match the verified account completing this application.</p>
                 </div>}
                 {step === 2 && <div className="space-y-3">
                     <fieldset className="space-y-2"><legend className="font-semibold">Operational messages</legend>
@@ -268,7 +315,7 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 </div>}
                 {step === 3 && <div className="space-y-3">
                     <p>{draft.first} {draft.last} · {draft.dob}</p>
-                    <p>{adult ? 'Adult self-registration' : draft.guardian + ' · ' + draft.relationship} · {draft.mobile}</p>
+                    <p>{adult ? 'Adult self-registration' : draft.guardian + ' · ' + draft.relationship} · {applicantEmail} · {draft.mobile}</p>
                     <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
                         <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>

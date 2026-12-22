@@ -83,9 +83,9 @@ try {
     })
     async function submit(link, first, withPhoto) {
         await page.goto(app+'/register/player#token='+link.secret)
-        if (await page.getByRole('heading',{name:/Step 1 of 4/}).count() === 0) {
+        if (await page.getByRole('button',{name:'Continue with this account'}).count() === 0) {
             await Promise.race([
-                page.getByRole('heading',{name:/Step 1 of 4/}).waitFor(),
+                page.getByRole('button',{name:'Continue with this account'}).waitFor(),
                 page.getByRole('button',{name:'Sign in',exact:true}).waitFor(),
             ])
         }
@@ -94,6 +94,7 @@ try {
             await page.getByLabel('Password',{exact:true}).fill(pass)
             await page.getByRole('button',{name:'Sign in',exact:true}).click()
         }
+        await page.getByRole('button',{name:'Continue with this account'}).click()
         await page.getByRole('heading',{name:/Step 1 of 4/}).waitFor()
         await page.getByLabel('First name').fill(first)
         await page.getByLabel('Last name').fill('Synthetic')
@@ -108,13 +109,14 @@ try {
         if (withPhoto) await page.getByRole('button',{name:'Use cropped photograph'}).click()
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByLabel('Guardian full name').fill('Synthetic Test Guardian')
+        await page.getByLabel('Parent or guardian email address').fill(guardian.email)
         await page.getByRole('textbox',{name:'Mobile number *',exact:true}).fill('07700 900197')
         await page.getByLabel('Relationship to player').selectOption('parent')
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByRole('button',{name:'Continue'}).click()
         await page.getByLabel('I am authorised to register this child and confirm the details are accurate.').check()
         await page.getByLabel('Type your full name to sign').fill('Synthetic Test Guardian')
-        const request = page.waitForRequest(req => req.url().endsWith('/rpc/submit_club_registration') && req.method()==='POST')
+        const request = page.waitForRequest(req => req.url().endsWith('/rpc/submit_club_registration_with_identity') && req.method()==='POST')
         await page.getByRole('button',{name:'Submit application'}).click()
         const receipt = page.getByRole('region',{name:'Submission receipt'})
         await receipt.waitFor()
@@ -123,8 +125,12 @@ try {
 
     const reviewed = await submit(reusable,'Review',true)
     assert.match(reviewed.text,/Application submitted/)
-    const submission = await rpc(guardian.client, 'submit_club_registration', reviewed.payload)
-    const duplicate = await guardian.client.rpc('submit_club_registration',{...reviewed.payload,p_request:randomUUID()})
+    const mismatchedIdentity = await guardian.client.rpc('submit_club_registration_with_identity', {
+        ...reviewed.payload, p_applicant_email: other.email,
+    })
+    assert.equal(mismatchedIdentity.error?.code, '42501')
+    const submission = await rpc(guardian.client, 'submit_club_registration_with_identity', reviewed.payload)
+    const duplicate = await guardian.client.rpc('submit_club_registration_with_identity',{...reviewed.payload,p_request:randomUUID()})
     assert.equal(duplicate.error?.code,'23505')
     let inbox = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
     const item = inbox.submissions.find(entry => entry.id===submission)
@@ -151,7 +157,7 @@ try {
     assert.equal(sql(`select count(distinct g.contact_id) from public.club_calendar_guardians g
         join public.club_players p on p.id=g.player_id where p.organisation_id=${iso(org)} and g.revoked_at is null`),'1')
     const reviewLink = await issue(null,false)
-    const flagged = await rpc(guardian.client,'submit_club_registration',{
+    const flagged = await rpc(guardian.client,'submit_club_registration_with_identity',{
         ...reviewed.payload,p_secret:reviewLink.secret,p_request:randomUUID(),p_first:'Needs correction',
     })
     const review = { p_org:org,p_submission:flagged,p_decision:'correction_requested',p_reason:'Synthetic correction reason' }
@@ -166,7 +172,7 @@ try {
     const correction = (await rpc(staff.client,'issue_club_registration_correction',{p_org:org,p_submission:flagged}))[0]
     assert.equal(await rpc(client(publicKey),'can_start_registration_account',{p_secret:correction.secret,p_email:other.email}),false)
     assert.equal(await rpc(client(publicKey),'can_start_registration_account',{p_secret:correction.secret,p_email:guardian.email}),true)
-    const corrected = await rpc(guardian.client,'submit_club_registration',{
+    const corrected = await rpc(guardian.client,'submit_club_registration_with_identity',{
         ...reviewed.payload,p_secret:correction.secret,p_request:randomUUID(),p_first:'Needs correction',
     })
     assert.notEqual(corrected,flagged)
@@ -186,30 +192,30 @@ try {
     assert.equal(adultOptions.error,null)
     const adultPayload = {...reviewed.payload,p_secret:adultOptions.data[0].secret,p_request:randomUUID(),
         p_first:'Adult local player',p_dob:null,p_relationship:'self',p_guardian:'Adult Synthetic'}
-    const minor = await guardian.client.rpc('submit_club_registration',{...adultPayload,p_dob:'2013-04-03'})
+    const minor = await guardian.client.rpc('submit_club_registration_with_identity',{...adultPayload,p_dob:'2013-04-03'})
     assert.equal(minor.error?.code,'22023')
-    const adultReceipt = await rpc(guardian.client,'submit_club_registration',adultPayload)
+    const adultReceipt = await rpc(guardian.client,'submit_club_registration_with_identity',adultPayload)
     const adultMember = await rpc(staff.client,'approve_club_registration',{p_org:org,p_submission:adultReceipt})
     assert.equal(sql(`select p.squad_age_classification from public.club_players p join public.club_squad_members sm
         on sm.player_id=p.id where sm.id=${iso(adultMember)} and sm.team_id=${iso(adultTeam)}`),'adult')
     const veterans = await issueAdult(adultTeam,35,'2026-12-01')
     assert.equal(veterans.error,null)
     const restricted = {...adultPayload,p_secret:veterans.data[0].secret,p_first:'Veteran local player',p_request:randomUUID()}
-    assert.equal((await guardian.client.rpc('submit_club_registration',restricted)).error?.code,'22023')
-    assert.equal((await guardian.client.rpc('submit_club_registration',{...restricted,p_dob:'2001-01-01'})).error?.code,'22023')
-    assert.ok(await rpc(guardian.client,'submit_club_registration',{...restricted,p_dob:'1985-01-01'}))
+    assert.equal((await guardian.client.rpc('submit_club_registration_with_identity',restricted)).error?.code,'22023')
+    assert.equal((await guardian.client.rpc('submit_club_registration_with_identity',{...restricted,p_dob:'2001-01-01'})).error?.code,'22023')
+    assert.ok(await rpc(guardian.client,'submit_club_registration_with_identity',{...restricted,p_dob:'1985-01-01'}))
     const contactOptions = {...restricted,p_dob:'1985-01-01',p_first:'Another Veteran',p_request:randomUUID(),
         p_alternative_whatsapp:'07700 900188',p_preferred_channel:'whatsapp'}
     const separateApplicant = await account('preferences')
-    const changed = await rpc(separateApplicant.client,'submit_club_registration',contactOptions)
+    const changed = await rpc(separateApplicant.client,'submit_club_registration_with_identity',{...contactOptions,p_applicant_email:separateApplicant.email})
     const snapshot = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
     const application = snapshot.submissions.find(row=>row.id===changed)
     assert.equal(application.preferred_channel,'whatsapp')
     assert.equal(application.alternative_whatsapp,'+447700900188')
     assert.equal(await rpc(staff.client,'club_registration_approval_default',{p_org:org,p_policy:'review'}),'review')
     const individualReviewOnly = await issue(separateApplicant.email,true)
-    const awaitingReview = await rpc(separateApplicant.client,'submit_club_registration',{
-        ...reviewed.payload,p_secret:individualReviewOnly.secret,p_request:randomUUID(),p_first:'Policy review fixture',
+    const awaitingReview = await rpc(separateApplicant.client,'submit_club_registration_with_identity',{
+        ...reviewed.payload,p_applicant_email:separateApplicant.email,p_secret:individualReviewOnly.secret,p_request:randomUUID(),p_first:'Policy review fixture',
     })
     assert.equal(await rpc(separateApplicant.client,'get_club_registration_receipt',{p_receipt:awaitingReview}),'submitted')
     const crossPolicy = await other.client.rpc('club_registration_approval_default',{p_org:org,p_policy:'verified_individual'})

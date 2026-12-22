@@ -9,6 +9,7 @@ type Submission = {
     approved_at: string | null; review_state: 'rejected' | 'correction_requested' | null; review_reason: string | null; guardian_name: string; alternative_whatsapp: string | null; preferred_channel: string; date_of_birth: string | null; relationship_type: string
     verified_email: string; photo_path: string | null; guardian_mobile: string; signature_name: string; version: string
     email_consent: boolean; whatsapp_consent: boolean; publicity_permission: boolean
+    guardian_conflict?: boolean
     guardian_matches: { id: string; name: string }[] | null
 }
 type Workspace = { scopes: Scope[]; declarations: Declaration[]; links: Link[]; submissions: Submission[] }
@@ -194,16 +195,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
                     <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                     <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
-                    {application.photo_path && <button type="button" className={action} onClick={async () => {
-                        const { data, error: downloadError } = await supabase.storage.from('club-registration-photos').download(application.photo_path!)
-                        if (downloadError || !data) { setError('Could not download the private player photograph.'); return }
-                        const url = URL.createObjectURL(data)
-                        const link = document.createElement('a')
-                        link.href = url
-                        link.download = 'player-registration-photo.jpg'
-                        link.click()
-                        setTimeout(() => URL.revokeObjectURL(url), 1000)
-                    }}>Download private photograph</button>}
+                    {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
                         <button type="button" className={action} disabled={busy} onClick={() => {
                             setCorrectionLink('')
@@ -218,6 +210,9 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     </div>}
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
                     {!application.approved_at && !application.review_state && <>
+                        {application.guardian_conflict && !application.guardian_matches?.length && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">
+                            These contact details overlap an existing guardian but are not eligible for reuse. If the wrong account was used, issue a fresh link to the correct applicant. Otherwise, request a correction before approving.
+                        </p>}
                         {Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
                             <select className={input} value={guardian} onChange={e => setGuardian(e.target.value)}>
                                 <option value="">Select existing guardian</option>
@@ -225,7 +220,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             </select>
                         </label>}
                         <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
-                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || Boolean(application.guardian_matches?.length && !guardian)}
+                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || Boolean((application.guardian_conflict || application.guardian_matches?.length) && !guardian)}
                             onClick={() => void mutate(() => supabase.rpc('approve_club_registration', {
                                 p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
                             }))}>Approve and register player</button>
@@ -244,4 +239,33 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
             </section>
         </>}
     </section>
+}
+
+function PrivateRegistrationPhoto({ path }: { path: string }) {
+    const [source, setSource] = useState('')
+    const [failed, setFailed] = useState(false)
+    useEffect(() => {
+        let active = true
+        let objectUrl = ''
+        void supabase.storage.from('club-registration-photos').download(path).then(({ data, error }) => {
+            if (!active) return
+            if (error || !data) { setFailed(true); return }
+            objectUrl = URL.createObjectURL(data)
+            setSource(objectUrl)
+        }).catch(() => { if (active) setFailed(true) })
+        return () => {
+            active = false
+            if (objectUrl) URL.revokeObjectURL(objectUrl)
+        }
+    }, [path])
+
+    if (failed) return <p role="status">The private photograph could not be loaded.</p>
+    if (!source) return <p role="status">Loading private photograph…</p>
+    return <figure className="space-y-2">
+        <img src={source} alt="Private player photograph" className="h-28 w-28 rounded-xl object-cover" />
+        <details>
+            <summary className="cursor-pointer text-lime-300">Enlarge photograph</summary>
+            <img src={source} alt="Enlarged private player photograph" className="mt-2 max-h-[70vh] max-w-full rounded-xl object-contain" />
+        </details>
+    </figure>
 }
