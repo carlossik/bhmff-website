@@ -67,6 +67,22 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         })
     }
 
+    async function exportCompleted() {
+        await mutate(() => supabase.rpc('export_completed_club_registrations', { p_org: organisationId }), data => {
+            const columns = ['player_first_name','player_last_name','team','season','submitted_at','approved_at','declaration_version']
+            const cell = (value: unknown) => {
+                const text = String(value ?? '')
+                return '"' + (/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"','""') + '"'
+            }
+            const csv = [columns.join(','), ...(data as Record<string, unknown>[]).map(row => columns.map(column => cell(row[column])).join(','))].join('\r\n')
+            const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = 'completed-club-registrations.csv'
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+        })
+    }
     const application = workspace?.submissions.find(item => item.id === selected)
     return <section className="space-y-5 text-white">
         <header><h2 className="text-2xl font-bold">Registrations</h2><p className="text-slate-300">Create links and review player applications for this club.</p></header>
@@ -114,7 +130,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     }}>Revoke</button>}
                 </div>)}
             </section>
-            <section className="space-y-2"><h3 className="font-bold">Applications</h3>
+            <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
                 {workspace.submissions.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
                     aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false) }}>
                     {row.player_first_name} {row.player_last_name} · {row.team} · {row.approved_at ? 'Registered' : 'Awaiting review'}

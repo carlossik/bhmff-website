@@ -412,4 +412,39 @@ returns text language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.get_club_registration_receipt(uuid) from public,anon,service_role;
 grant execute on function public.get_club_registration_receipt(uuid) to authenticated;
+create table public.club_registration_export_audit (
+    id bigint generated always as identity primary key,
+    organisation_id uuid not null references public.organisations(id),
+    actor_user_id uuid not null,
+    exported_at timestamptz not null default clock_timestamp(),
+    record_count integer not null
+);
+alter table public.club_registration_export_audit enable row level security;
+revoke all on public.club_registration_export_audit from public,anon,authenticated,service_role;
+
+create function public.export_completed_club_registrations(p_org uuid)
+returns table(player_first_name text,player_last_name text,team text,season text,submitted_at timestamptz,approved_at timestamptz,declaration_version text)
+language plpgsql security definer set search_path='' as $$
+declare count_exported integer;
+begin
+    if auth.uid() is null or not exists(select from public.organisation_memberships m
+        join public.profiles p on p.id=m.user_id and p.active
+        join public.organisations o on o.id=m.organisation_id and o.status='active' and o.organisation_type='club'
+        where m.organisation_id=p_org and m.user_id=auth.uid() and m.active and m.role='super_admin')
+    then raise exception 'Club administrator access required.' using errcode='42501'; end if;
+    return query select r.player_first_name,r.player_last_name,t.name,s.season_label,r.submitted_at,r.approved_at,d.version
+    from public.club_registration_submissions r join public.club_registration_links l on l.id=r.link_id
+    join public.teams t on t.id=l.team_id and t.organisation_id=p_org
+    join public.club_seasons s on s.id=l.season_id and s.organisation_id=p_org
+    join public.club_registration_declarations d on d.id=l.declaration_id and d.organisation_id=p_org
+    where l.organisation_id=p_org and r.approved_at is not null
+    order by r.approved_at desc,r.id limit 1000;
+    get diagnostics count_exported = row_count;
+    insert into public.club_registration_export_audit(organisation_id,actor_user_id,record_count)
+    values(p_org,auth.uid(),count_exported);
+end;
+$$;
+revoke all on function public.export_completed_club_registrations(uuid) from public,anon,service_role;
+grant execute on function public.export_completed_club_registrations(uuid) to authenticated;
+
 commit;
