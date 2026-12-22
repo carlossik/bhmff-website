@@ -1,3 +1,4 @@
+import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
 import { BexleyPilotManager } from './admin/PlatformOperations/BexleyPilotManager'
@@ -184,6 +185,10 @@ const navigationSections: readonly NavigationSection[] = [
             {
                 module: 'Squad',
                 icon: Users,
+            },
+            {
+                module: 'Registrations',
+                icon: ClipboardList,
             },
             {
                 module: 'Trial Centre',
@@ -799,6 +804,7 @@ function OperationalAdminPortal({
             if (platformWorkspaceActive) return ['Dashboard', 'Organisations', 'Platform Operations', 'Customer Communications'].includes(module)
             if (module === 'Platform Operations' || module === 'Customer Communications') return false
             if (!workspaceMembership) return module === 'Dashboard'
+            if (module === 'Registrations') return import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && organisationType === 'club' && workspaceMembership.active && workspaceMembership.role === 'super_admin'
             if (module === 'WhatsApp Setup') return organisationType === 'club' && workspaceMembership.active && workspaceMembership.role === 'super_admin' && canAccessModule('super_admin', 'Communications', false, organisationType, subscriptionPlan)
             return canAccessModule(
                 workspaceMembership.role,
@@ -2429,6 +2435,9 @@ function OperationalAdminPortal({
 
             case 'Seasons':
                 return <ClubSeasonsManager />
+
+            case 'Registrations':
+                return <ClubRegistrations key={currentOrganisation.id} organisationId={currentOrganisation.id} />
 
             case 'Squad':
                 return <SquadManager key={currentOrganisation.id} initialSelection={squadTarget?.organisationId === currentOrganisation.id ? squadTarget : undefined} />

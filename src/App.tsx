@@ -1,3 +1,4 @@
+import { ParentRegistrationPage } from './pages/public/ParentRegistrationPage'
 
 import {
     Navigate,
@@ -105,6 +106,8 @@ function App() {
     const location =
         useLocation()
 
+
+    if (import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && location.pathname === '/register/player') return <ParentRegistrationPage />
 
     if (location.pathname === '/calendar/respond') return <CalendarResponsePage />
 

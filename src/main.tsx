@@ -7,13 +7,14 @@ import './lib/supabaseClient'
 import { SaasAnalyticsConsent } from './components/analytics/SaasAnalyticsConsent'
 import { initialiseSaasAnalytics } from './lib/saasAnalytics'
 
-initialiseSaasAnalytics()
+const privateRegistrationRoute = location.pathname === '/register/player'
+if (!privateRegistrationRoute) initialiseSaasAnalytics()
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <React.StrictMode>
         <BrowserRouter>
             <App />
         </BrowserRouter>
-        <SaasAnalyticsConsent />
+        {!privateRegistrationRoute && <SaasAnalyticsConsent />}
     </React.StrictMode>,
 )
