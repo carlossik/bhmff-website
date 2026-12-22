@@ -214,7 +214,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
         I verified this adult is authorised to respond for this player.
     </label>
     return (
-        <GuardianDialog title="Manage Parent / Guardian" player={playerName} onClose={onClose}
+        <GuardianDialog title="Manage Parent / Guardian" player={playerName} onClose={onClose} dirty={Boolean(dirty)} busy={busy}
             footer={details && <>
                 {saveError && <p role="alert" className="w-full text-sm text-red-300">{saveError}</p>}
                 {saved && !dirty && <span role="status" className="self-center text-lime-300">✓ Changes saved</span>}

@@ -78,7 +78,7 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                     import { createRoot } from 'react-dom/client';
                     import { createElement as h, Fragment } from 'react';
                     import { SquadManager } from '/src/components/admin/Squad/SquadManager';
-                    createRoot(document.getElementById('root')).render(h(Fragment, null, h('header', null, 'Fixture shell'), h(SquadManager)));
+                    createRoot(document.getElementById('root')).render(h(Fragment, null, h('header', null, 'Fixture shell'), h('main', { id: 'admin' }, h(SquadManager))));
                 `
                 if (id.startsWith('\0squad-registration:')) return fixtures[id.split(':')[1]]
             },
@@ -142,6 +142,18 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 await dialog.getByRole('status').getByText('Changes saved', { exact: false }).waitFor()
                 assert.equal(await save.isDisabled(), true)
                 assert.equal(await mobile.inputValue(), '+447700900123')
+                await dialog.getByRole('button', {name:'Close',exact:true}).waitFor()
+                const disabledColours = await save.evaluate(button => ({
+                    background: getComputedStyle(button).backgroundColor, foreground: getComputedStyle(button).color,
+                }))
+                if (process.env.GUARDIAN_FIXTURE_CSS) assert.deepEqual(disabledColours, { background: 'rgb(54, 68, 60)', foreground: 'rgb(208, 218, 211)' })
+                await mobile.fill('07700 900125')
+                await dialog.getByRole('button', {name:'Cancel',exact:true}).waitFor()
+                page.once('dialog', confirmation => confirmation.dismiss())
+                await dialog.getByRole('button', {name:'Close dialog'}).click()
+                assert.equal(await mobile.inputValue(), '07700 900125')
+                await mobile.fill('+447700900123')
+                await dialog.getByRole('button', {name:'Close',exact:true}).waitFor()
                 if (process.env.GUARDIAN_FIXTURE_SCREENSHOT) {
                     await dialog.screenshot({ path: process.env.GUARDIAN_FIXTURE_SCREENSHOT.replace('WIDTH', 'saved-' + width) })
                 }
@@ -190,7 +202,7 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 await section.getByText('Synthetic guardian', { exact: true }).waitFor()
                 await section.getByRole('button', { name: 'Edit guardian details' }).click()
                 assert.equal(await registration.getByLabel('Existing guardian').inputValue(), 'guardian')
-                await registration.getByRole('button', { name: 'Cancel' }).click()
+                await registration.getByRole('button', { name: 'Close', exact: true }).click()
                 await registration.waitFor({ state: 'hidden' })
             } else {
                 await section.getByLabel('Age classification').selectOption('adult')
