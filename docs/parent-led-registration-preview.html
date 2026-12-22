@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TournamentHQ registration design</title>
+<style>
+:root{color-scheme:dark;--base:#07130e;--panel:#0c1b14;--inset:#10241a;--line:#31463a;--lime:#a5f34c;--muted:#bac9c0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);font:15px system-ui;color:#f4faf5}
+header,main{max-width:1180px;margin:auto;padding:20px}
+header{border-bottom:1px solid var(--line)}
+nav{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+.brand{font-size:22px;font-weight:850;font-style:italic}
+.brand span,strong.accent{color:var(--lime)}
+h1{margin:8px 0}
+h2,h3{margin:0 0 8px}
+p{color:var(--muted);line-height:1.5;margin:0 0 12px}
+.top,.actions{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.layout{display:grid;gap:20px;margin-top:24px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.counts,.fields,.steps{display:grid;gap:12px}
+.counts{grid-template-columns:repeat(auto-fit,minmax(135px,1fr));margin:14px 0}
+.fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:4px 9px;font-size:12px}
+.ready{color:#99f3b1;background:#163625}
+.pending{color:#ffd88d;background:#30281a}
+.control,button{font:inherit;border:1px solid var(--line);border-radius:8px;background:var(--inset);color:#fff;padding:10px 12px}
+.primary{background:var(--lime);color:#101d13;font-weight:800;border-color:transparent}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;min-width:540px;text-align:left}
+td,th{padding:12px;border-bottom:1px solid var(--line)}
+th{color:#d3faab}
+label{display:block;margin-bottom:10px}
+input:not([type=checkbox]),select{width:100%;margin-top:5px;background:var(--inset);color:#fff;border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit}
+input[type=checkbox]{accent-color:var(--lime)}
+.steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+.step{border-left:3px solid var(--lime);padding-left:10px}
+.photo{min-height:72px;border:1px dashed var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.receipt{border-left:3px solid var(--lime);padding-left:12px}
+.hint{font-size:13px}
+.links a{color:var(--lime)}
+[hidden]{display:none!important}
+@media(max-width:600px){header,main{padding:14px}
+.fields,.steps{grid-template-columns:1fr}
+.panel{padding:14px}
+.actions button{flex:1}
+.top{align-items:flex-start}
+}
+
+</style>
+<header><nav><div class="brand">Tournament<span>HQ</span></div><strong class="accent">Registrations</strong><div class="links"><a href="#club">Club dashboard</a> · <a href="#parent">Parent journey</a></div></nav></header>
+<main><section id="club" class="panel"><div class="top"><div><p>Bexley Borough FC › Club workspace</p><h1>Registrations</h1></div><button type="button" class="primary" id="create-link">+ Create registration link</button></div>
+<div class="counts"><div class="panel"><p>Awaiting review</p><strong>2</strong></div><div class="panel"><p>Completed</p><strong>5</strong></div><div class="panel"><p>Active links</p><strong>3</strong></div></div>
+<div class="fields"><label>Team<select><option>Under 12s</option></select></label><label>Season<select><option>2026/27</option></select></label></div>
+<div class="scroll"><table><thead><tr><th>Player</th><th>Team</th><th>Submitted</th><th>Status</th></tr></thead><tbody><tr><td>Test Player A</td><td>Under 12s</td><td>12 January, 18:05</td><td><span class="pill pending">Awaiting review</span></td></tr><tr><td>Test Player B</td><td>Under 12s</td><td>11 January, 12:21</td><td><span class="pill ready">Registered</span></td></tr></tbody></table></div>
+<section id="link-details" class="panel" hidden><h2>Create registration link</h2><div class="fields"><label>Team<select><option>Under 12s</option></select></label><label>Season<select><option>2026/27</option></select></label><label>Link type<select><option>Individual invitation</option><option>Reusable team link</option></select></label><label>Expires on<input type="date"></label></div><label>Invitation email<input type="email" placeholder="guardian@example.invalid"></label><label><input type="checkbox" checked> Require club review for open submissions</label><button type="button" class="primary" disabled>Create link</button></section></section>
+<section id="parent" class="layout"><div class="panel"><p>Bexley Borough FC · Under 12s · 2026/27</p><h1>Register a player</h1><p>Complete the details below, then review and sign your club registration.</p><div class="steps">
+<div class="panel step"><h3>1. Player and photo</h3><div class="fields"><label>First name<input autocomplete="off"></label><label>Last name<input autocomplete="off"></label></div><label>Date of birth<input type="date"></label><div class="photo"><strong>Player photograph</strong><p>Only authorised club staff can access this photo.</p><button type="button">Choose photograph</button></div></div>
+<div class="panel step"><h3>2. Parent / Guardian</h3><p><strong class="accent">Use my verified guardian details</strong></p><label>Full name<input autocomplete="name"></label><label>Relationship<select><option>Select relationship</option><option>Parent</option><option>Legal guardian</option><option>Other authorised adult</option></select></label><div class="fields"><label>Email address<input type="email"></label><label>Mobile number<input type="tel"></label></div><label><input type="checkbox" checked> Use this mobile number for WhatsApp</label></div>
+<div class="panel step"><h3>3. Communication permissions</h3><label>Preferred contact method<select><option>No preference</option><option>Email</option><option>WhatsApp</option></select></label><label><input type="checkbox"> I agree to receive operational email</label><label><input type="checkbox"> I agree to receive operational WhatsApp messages</label><label><input type="checkbox"> Allow use of my child’s photograph in club publicity</label></div>
+<div class="panel step"><h3>4. Review and sign</h3><p>Club registration declaration, example version 1.0</p><label><input type="checkbox"> I am authorised to register this child and confirm the details are accurate.</label><label>Type your full name to sign<input autocomplete="name"></label><div class="actions"><button type="button">Back</button><button type="button" class="primary" disabled>Submit registration</button></div></div>
+</div></div><div class="panel receipt"><span class="pill ready">Registered</span><h2>Registration complete</h2><p>Reference THQ-TEST-01 · Under 12s · 2026/27</p><p>This confirms your TournamentHQ club registration. Any official league registration is handled separately by your club.</p></div></section>
+</main><script>document.querySelector('#create-link').addEventListener('click',()=>{const panel=document.querySelector('#link-details');panel.hidden=!panel.hidden;if(!panel.hidden)panel.scrollIntoView({block:'nearest'})})</script></html>
