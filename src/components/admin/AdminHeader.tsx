@@ -1,3 +1,4 @@
+import { AdminAppearance } from './AdminAppearance'
 import type { ReactNode } from 'react'
 import { formatAdminRole, type AdminProfile } from '../../services/accessControl'
 import { useOrganisation } from '../../context/OrganisationContext'
@@ -40,6 +41,7 @@ export function AdminHeader({
             <div className="thq-compact-admin-account">
                 <span>{profile.full_name?.trim() || 'Administrator'}</span>
                 {notifications}
+                <AdminAppearance key={profile.id} userId={profile.id} />
                 <button type="button" className="btn secondary small" onClick={onLogout}>Logout</button>
             </div>
         </header>
@@ -95,6 +97,7 @@ export function AdminHeader({
                     </div>
 
                     {notifications}
+                <AdminAppearance key={profile.id} userId={profile.id} />
                     <button
                         type="button"
                         className="btn secondary small"

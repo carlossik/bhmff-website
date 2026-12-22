@@ -1,0 +1,81 @@
+/* Personal display settings are scoped to the admin root. Club branding is supplied separately. */
+#admin[data-thq-appearance="dark"] {
+    color-scheme: dark;
+    --thq-admin-background: #111316;
+    --thq-admin-surface: #1d2126;
+    --thq-admin-surface-elevated: #252a30;
+    --thq-admin-input: #13161a;
+    --thq-admin-text: #f6f7f9;
+    --thq-admin-muted: #c0cad4;
+    --thq-admin-border: #687988;
+    --thq-admin-border-strong: #91a1af;
+    --thq-admin-accent: #bfef83;
+    --thq-admin-on-accent: #14210d;
+}
+
+#admin[data-thq-appearance="light"] {
+    color-scheme: light;
+    --thq-admin-background: #f8fbf8;
+    --thq-admin-surface: #ffffff;
+    --thq-admin-surface-elevated: #eef4ef;
+    --thq-admin-input: #ffffff;
+    --thq-admin-text: #18241e;
+    --thq-admin-muted: #405548;
+    --thq-admin-border: #5f7464;
+    --thq-admin-border-strong: #405548;
+    --thq-admin-accent: #176039;
+    --thq-admin-on-accent: #ffffff;
+    --thq-admin-danger: #a32424;
+    --thq-admin-success: #176039;
+}
+
+#admin[data-thq-appearance="contrast"] {
+    color-scheme: dark;
+    --thq-admin-background: #000;
+    --thq-admin-surface: #000;
+    --thq-admin-surface-elevated: #111;
+    --thq-admin-input: #000;
+    --thq-admin-text: #fff;
+    --thq-admin-muted: #fff;
+    --thq-admin-border: #fff;
+    --thq-admin-border-strong: #fff;
+    --thq-admin-accent: #ffed00;
+    --thq-admin-on-accent: #000;
+}
+
+#admin[data-thq-appearance] {
+    --thq-action-primary-bg: var(--thq-admin-accent);
+    --thq-action-primary-fg: var(--thq-admin-on-accent);
+    --thq-action-disabled-bg: color-mix(in srgb, var(--thq-admin-input) 85%, var(--thq-admin-text));
+    --thq-action-disabled-fg: var(--thq-admin-muted);
+    --thq-focus: var(--thq-admin-accent);
+    background: var(--thq-admin-background);
+    color: var(--thq-admin-text);
+}
+
+#admin .thq-appearance { position: relative; }
+#admin .thq-appearance summary {
+    border: 1px solid var(--thq-admin-border-strong);
+    border-radius: .5rem;
+    padding: .45rem .7rem;
+    cursor: pointer;
+}
+#admin .thq-appearance fieldset {
+    position: absolute;
+    inset-inline-end: 0;
+    z-index: 30;
+    width: max-content;
+    max-width: min(85vw, 18rem);
+    margin-top: .5rem;
+    padding: .75rem;
+    border: 1px solid var(--thq-admin-border-strong);
+    border-radius: .65rem;
+    background: var(--thq-admin-surface-elevated);
+    color: var(--thq-admin-text);
+}
+#admin .thq-appearance legend { background: var(--thq-admin-surface-elevated); padding: 0 .25rem; }
+#admin .thq-appearance label { display: flex; align-items: center; gap: .5rem; min-height: 2rem; }
+#admin .thq-appearance :focus-visible { outline: 2px solid var(--thq-focus); outline-offset: 2px; }
+@media (forced-colors: active) {
+    #admin .thq-appearance :focus-visible { outline-color: Highlight; }
+}
