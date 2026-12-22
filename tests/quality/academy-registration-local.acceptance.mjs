@@ -159,6 +159,16 @@ try {
     const matchedGuardian = decisions.submissions.find(row=>row.id===flagged).guardian_matches[0].id
     const cannotApprove = await staff.client.rpc('approve_club_registration',{p_org:org,p_submission:flagged,p_existing_guardian:matchedGuardian})
     assert.equal(cannotApprove.error?.code,'22023')
+    const correction = (await rpc(staff.client,'issue_club_registration_correction',{p_org:org,p_submission:flagged}))[0]
+    assert.equal(await rpc(client(publicKey),'can_start_registration_account',{p_secret:correction.secret,p_email:other.email}),false)
+    assert.equal(await rpc(client(publicKey),'can_start_registration_account',{p_secret:correction.secret,p_email:guardian.email}),true)
+    const corrected = await rpc(guardian.client,'submit_club_registration',{
+        ...reviewed.payload,p_secret:correction.secret,p_request:randomUUID(),p_first:'Needs correction',
+    })
+    assert.notEqual(corrected,flagged)
+    assert.equal(await rpc(guardian.client,'get_club_registration_receipt',{p_receipt:corrected}),'submitted')
+    const afterCorrection = await staff.client.rpc('issue_club_registration_correction',{p_org:org,p_submission:flagged})
+    assert.equal(afterCorrection.error?.code,'22023')
     await rpc(staff.client,'record_club_registration_review',{...review,p_decision:'rejected',p_reason:'Synthetic rejection'})
     decisions = await rpc(staff.client,'list_club_registration_workspace',{p_org:org})
     assert.equal(decisions.submissions.find(row=>row.id===flagged).review_state,'rejected')
@@ -192,6 +202,15 @@ try {
     const application = snapshot.submissions.find(row=>row.id===changed)
     assert.equal(application.preferred_channel,'whatsapp')
     assert.equal(application.alternative_whatsapp,'+447700900188')
+    assert.equal(await rpc(staff.client,'club_registration_approval_default',{p_org:org,p_policy:'review'}),'review')
+    const individualReviewOnly = await issue(separateApplicant.email,true)
+    const awaitingReview = await rpc(separateApplicant.client,'submit_club_registration',{
+        ...reviewed.payload,p_secret:individualReviewOnly.secret,p_request:randomUUID(),p_first:'Policy review fixture',
+    })
+    assert.equal(await rpc(separateApplicant.client,'get_club_registration_receipt',{p_receipt:awaitingReview}),'submitted')
+    const crossPolicy = await other.client.rpc('club_registration_approval_default',{p_org:org,p_policy:'verified_individual'})
+    assert.equal(crossPolicy.error?.code,'42501')
+    console.log('Additional signed-in checks passed: correction resubmission, verified-account email matching and review-only club defaults.')
     console.log('Additional local acceptance passed: camera fallback, correction request, rejection, adult without DOB, youth denial and veterans cutoff.')
     console.log('Signed-in local Academy acceptance passed: club review, individual auto-enrolment, duplicate protection, verified sibling reuse, private photo, cross-tenant denial.')
 } finally {

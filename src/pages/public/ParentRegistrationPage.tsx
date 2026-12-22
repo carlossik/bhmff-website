@@ -14,10 +14,16 @@ const primary = 'rounded-lg bg-lime-300 px-4 py-2 font-bold text-[#102017] disab
 const initial = { first: '', last: '', dob: '', guardian: '', mobile: '', relationship: '', signature: '',
     authority: false, email: false, whatsapp: false, publicity: false }
 
-function currentRegistrationSecret() {
-    return new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
-}
+const continuationKey = 'thq.registration.auth-continuation'
 
+function currentRegistrationSecret() {
+    const token = new URLSearchParams(location.hash.slice(1)).get('token')
+    if (token) return token
+    try {
+        const value = JSON.parse(sessionStorage.getItem(continuationKey) ?? 'null')
+        return value && value.expires > Date.now() && /^[a-f0-9]{64}$/.test(value.secret) ? value.secret : ''
+    } catch { return '' }
+}
 export function ParentRegistrationPage() {
     const [secret, setSecret] = useState(currentRegistrationSecret)
     useEffect(() => {
@@ -39,6 +45,9 @@ function RegistrationFlow({ secret }: { secret: string }) {
     const [busy, setBusy] = useState(true)
     const [error, setError] = useState('')
     const [signIn, setSignIn] = useState(false)
+    const [accountAction, setAccountAction] = useState<'signIn' | 'create' | 'recover'>('signIn')
+    const [accountNotice, setAccountNotice] = useState('')
+    const registrationAuthEnabled = import.meta.env.VITE_REGISTRATION_AUTH_EMAIL_PREVIEW === 'true'
     const [accountEmail, setAccountEmail] = useState('')
     const [password, setPassword] = useState('')
     const [sessionRevision, setSessionRevision] = useState(0)
@@ -53,7 +62,7 @@ function RegistrationFlow({ secret }: { secret: string }) {
     const submitting = useRef(false)
 
     useEffect(() => {
-        if (location.pathname === '/register/player' && location.hash) history.replaceState(history.state, '', location.pathname + location.search)
+        if (location.pathname === '/register/player' && new URLSearchParams(location.hash.slice(1)).has('token')) history.replaceState(history.state, '', location.pathname + location.search)
         let active = true
         async function load() {
             const session = await supabase.auth.getSession()
@@ -66,7 +75,10 @@ function RegistrationFlow({ secret }: { secret: string }) {
             const { data, error: failure } = await supabase.rpc('get_club_registration_context', { p_secret: secret })
             if (!active) return
             if (failure || !data) setError('This link is unavailable for your account. Contact the club for a current link.')
-            else setContext(data)
+            else {
+                setContext(data)
+                try { sessionStorage.removeItem(continuationKey) } catch { /* Storage may be unavailable. */ }
+            }
             setBusy(false)
         }
         void load()
@@ -151,6 +163,46 @@ function RegistrationFlow({ secret }: { secret: string }) {
         }
     }
 
+    async function submitAccount(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        if (busy) return
+        setBusy(true)
+        setError('')
+        setAccountNotice('')
+        const email = accountEmail.trim()
+        try {
+            if (accountAction === 'signIn') {
+                const { error: failure } = await supabase.auth.signInWithPassword({ email, password })
+                if (failure) setError('Sign-in failed. Check your verified account or reset your password.')
+                else { setSignIn(false); setSessionRevision(value => value + 1) }
+                return
+            }
+            if (!registrationAuthEnabled || !/^[a-f0-9]{64}$/.test(secret)) {
+                setError('Open your registration invitation before continuing.')
+                return
+            }
+            const { data: allowed, error: checkError } = await supabase.rpc('can_start_registration_account', { p_secret: secret, p_email: email })
+            if (checkError || !allowed) {
+                setError('This registration link is unavailable for that email address. Check the invitation and try again.')
+                return
+            }
+            try { sessionStorage.setItem(continuationKey, JSON.stringify({ secret, expires: Date.now() + 60 * 60 * 1000 })) } catch { /* Reopening the invitation also works. */ }
+            const result = accountAction === 'create'
+                ? await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/register/player' } })
+                : await supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/admin/reset-password' })
+            if (result.error) {
+                setError('The account request could not be completed. Check your details and try again.')
+                return
+            }
+            setAccountNotice(accountAction === 'create'
+                ? 'Check your mailbox for a verification link. After verifying, return here or reopen your original invitation to sign in.'
+                : 'If this account exists, a password reset email will arrive. After resetting, return here or reopen your original invitation.')
+            setAccountAction('signIn')
+        } catch {
+            setError('The account service is temporarily unavailable. Try again.')
+        } finally { setPassword(''); setBusy(false) }
+    }
+
     return <main className="min-h-screen bg-[#07130e] p-4 text-white sm:p-8">
         <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-white/20 bg-[#0c1b14] p-5 sm:p-8">
             <header>
@@ -159,20 +211,23 @@ function RegistrationFlow({ secret }: { secret: string }) {
                 {context && <p className="text-slate-200">{context.club} · {context.team} · {context.season}</p>}
             </header>
             {error && <p role="alert" className="rounded-lg border border-red-400/30 p-3 text-red-200">{error}</p>}
-            {signIn && <form className="space-y-3" onSubmit={async event => {
-                event.preventDefault()
-                if (busy) return
-                setBusy(true)
-                setError('')
-                const { error: loginError } = await supabase.auth.signInWithPassword({ email: accountEmail, password })
-                setPassword('')
-                if (loginError) { setError('Sign-in failed. Check your verified guardian account.'); setBusy(false) }
-                else { setSignIn(false); setSessionRevision(value => value + 1) }
-            }}>
-                <p>Sign in with your verified guardian account to open this registration.</p>
+            {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
+            {signIn && <form className="space-y-3" onSubmit={submitAccount}>
+                <p>{accountAction === 'create' ? 'Create a verified account to continue.' :
+                    accountAction === 'recover' ? 'Reset the password for your registration account.' :
+                        'Sign in with your verified account to open this registration.'}</p>
                 <label className="block">Account email<input className={field} autoComplete="username" type="email" required value={accountEmail} onChange={e => setAccountEmail(e.target.value)} /></label>
-                <label className="block">Password<input className={field} autoComplete="current-password" type="password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
-                <button className={primary} disabled={busy}>Sign in</button>
+                {accountAction !== 'recover' && <label className="block">Password
+                    <input className={field} autoComplete={accountAction === 'create' ? 'new-password' : 'current-password'}
+                        type="password" minLength={accountAction === 'create' ? 10 : undefined} required value={password} onChange={e => setPassword(e.target.value)} />
+                </label>}
+                <button className={primary} disabled={busy}>{accountAction === 'create' ? 'Create account' : accountAction === 'recover' ? 'Request reset link' : 'Sign in'}</button>
+                {registrationAuthEnabled && <div className="flex flex-wrap gap-4">
+                    {accountAction === 'signIn' ? <>
+                        <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('create') }}>Create an account</button>
+                        <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('recover') }}>Forgot password</button>
+                    </> : <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('signIn') }}>Back to sign in</button>}
+                </div>}
             </form>}
             {!context && busy && !signIn && <p role="status">Checking registration link…</p>}
             {receipt && <section className="space-y-2" aria-label="Submission receipt">

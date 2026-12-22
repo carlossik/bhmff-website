@@ -4,6 +4,10 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', 'VITE_')
+    if (env.VITE_REGISTRATION_AUTH_EMAIL_PREVIEW === 'true' &&
+        (env.VITE_PARENT_REGISTRATION_PREVIEW !== 'true' || env.VITE_REGISTRATION_TEST_MAIL_SINK !== 'true')) {
+        throw new Error('Registration verification and recovery require an isolated test mail sink.')
+    }
     if (env.VITE_PARENT_REGISTRATION_PREVIEW === 'true') {
         const backend = new URL(env.VITE_SUPABASE_URL || 'https://invalid.invalid')
         const expected = env.VITE_REGISTRATION_PREVIEW_BACKEND_ORIGIN
