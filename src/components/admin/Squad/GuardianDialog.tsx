@@ -22,29 +22,36 @@ export const emptyGuardian = (): GuardianDraft => ({
 })
 const field = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] px-3 py-2 text-white [color-scheme:dark]'
 
-export function GuardianDialog({ title, player, onClose, footer, children }: {
-    title: string; player: string; onClose: () => void; footer: ReactNode; children: ReactNode
+export function GuardianDialog({ title, player, onClose, footer, children, dirty = false, busy = false }: {
+    title: string; player: string; onClose: () => void; footer: ReactNode; children: ReactNode; dirty?: boolean; busy?: boolean
 }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const heading = useId()
     useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal() }, [])
-    return <dialog ref={dialog} aria-labelledby={heading} onClose={onClose}
+    function requestClose() {
+        if (busy || (dirty && !window.confirm('Discard unsaved guardian details?'))) return
+        dialog.current?.close()
+    }
+    return <dialog ref={dialog} aria-labelledby={heading} onClose={onClose} onCancel={event => {
+        event.preventDefault()
+        requestClose()
+    }}
         className="m-auto w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-2xl border border-white/25 bg-[#0b1712] p-0 text-white [color-scheme:dark] backdrop:bg-black/70">
         <div className="flex max-h-[90dvh] flex-col">
             <header className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 p-4 sm:px-6">
                 <div><h3 id={heading} className="text-xl font-bold">{title}</h3><p className="text-sm text-slate-300">{player}</p></div>
-                <button type="button" aria-label="Close" autoFocus onClick={() => dialog.current?.close()} className="px-2 text-xl">×</button>
+                <button type="button" aria-label="Close dialog" autoFocus disabled={busy} onClick={requestClose} className="px-2 text-xl">×</button>
             </header>
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 [scrollbar-color:#496552_#0b1712] sm:px-6">{children}</div>
             <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-white/10 p-4 sm:px-6">
-                <button type="button" className="rounded-lg border border-white/20 px-4 py-2" onClick={() => dialog.current?.close()}>Cancel</button>
+                <button type="button" className="rounded-lg border border-white/20 px-4 py-2" disabled={busy} onClick={requestClose}>{dirty ? 'Cancel' : 'Close'}</button>
                 {footer}
             </footer>
         </div>
     </dialog>
 }
 
-export const guardianSaveStyle = 'rounded-lg bg-lime-300 px-4 py-2 font-semibold text-[#102017] disabled:bg-[#36443c] disabled:text-[#b7c4bc]'
+export const guardianSaveStyle = 'thq-action-primary rounded-lg px-4 py-2 font-semibold'
 
 export function GuardianPreferences({ value, change, disabled }: {
     value: GuardianPreference; change: (value: GuardianPreference) => void; disabled?: boolean
@@ -93,7 +100,7 @@ export function GuardianRegistrationDialog({ initial, choices, player, onClose, 
             ...(key === 'whatsapp' || (key === 'phone' && !current.whatsapp) ? { whatsapp_consent: false } : {}),
         }))
     }
-    return <GuardianDialog title="Add Parent / Guardian" player={player} onClose={onClose}
+    return <GuardianDialog title="Add Parent / Guardian" player={player} onClose={onClose} dirty={JSON.stringify(initial) !== JSON.stringify(draft)}
         footer={<button type="submit" form={id} className={guardianSaveStyle}>Save Guardian Details</button>}>
         <form id={id} className="space-y-4 text-sm" onSubmit={event => {
             event.preventDefault()
