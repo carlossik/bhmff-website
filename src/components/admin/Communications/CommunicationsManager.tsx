@@ -36,6 +36,7 @@ import type {
     CommunicationProviderStatus,
     CommunicationRecipientDraft,
 } from '../../../types/communicationTypes'
+import { WhatsAppConnectionPanel } from './WhatsAppConnectionPanel'
 import { CommunicationComposerModal } from './CommunicationComposerModal'
 
 type RecipientMode =
@@ -267,6 +268,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const [loading, setLoading] = useState(true)
     const [refreshing, setRefreshing] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [showWhatsAppTest, setShowWhatsAppTest] = useState(false)
     const [composerOpen, setComposerOpen] = useState(false)
     const [replyRecipient, setReplyRecipient] = useState<CommunicationRecipientDraft | null>(null)
     const whatsappProvider = providers.find(item => item.channel === 'whatsapp')
@@ -612,6 +614,12 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
             </section>}
             {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
                 {onWhatsAppSetup && <button type="button" className="mb-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-lime-300" onClick={onWhatsAppSetup}>WhatsApp Setup</button>}
+                {!canPrepareWhatsApp && <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" disabled className="rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-400">New message</button>
+                    <p role="status" className="text-sm text-slate-300">{!whatsappProvider?.configured ? 'Verify the WhatsApp connection before composing.' : whatsappProvider.dryRun ? 'WhatsApp delivery is paused.' : 'General sending is inactive. Complete the authorised handset test first.'}</p>
+                </div>}
+                {onWhatsAppSetup && <button type="button" className="rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-lime-300" aria-expanded={showWhatsAppTest} onClick={() => setShowWhatsAppTest(open => !open)}>Readiness and controlled test</button>}
+                {onWhatsAppSetup && showWhatsAppTest && <WhatsAppConnectionPanel key={organisationId} organisationId={organisationId} initialView="test" />}
                 <div className="min-w-0">
                         <ClubWhatsAppInbox key={organisationId} organisationId={organisationId} revision={notificationRevision} sourceKey={sourceKey}
                             prepareReply={canPrepareWhatsApp ? (replyPhone, name) => {

@@ -13,11 +13,12 @@ type WhatsAppConnectionPanelProps = {
     initialMode?: 'business_app' | 'platform'
     templateOrganisationName?: string
     templateTarget?: string
+    initialView?: 'setup' | 'test'
     notificationRevision?: number
 }
 
 export function WhatsAppConnectionPanel({
-    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName, templateTarget, notificationRevision = 0,
+    organisationId, competitionId, onChanged, onViewTemplates, initialMode = 'business_app', templateOrganisationName, templateTarget, initialView = 'setup', notificationRevision = 0,
 }: WhatsAppConnectionPanelProps) {
     const templatesOnly = templateOrganisationName !== undefined
     const [status, setStatus] = useState<WhatsAppConnectionStatus | null>(null)
@@ -29,7 +30,7 @@ export function WhatsAppConnectionPanel({
     const [renewOpen, setRenewOpen] = useState(false)
     const [renewToken, setRenewToken] = useState('')
     const [error, setError] = useState('')
-    const [view, setView] = useState<'setup' | 'templates' | 'test'>('setup')
+    const [view, setView] = useState<'setup' | 'templates' | 'test'>(initialView)
     const [readiness, setReadiness] = useState<WhatsAppCustomerReadiness | null>(null)
     const [templateProgress, setTemplateProgress] = useState<{ total: number; drafts: number; pending: number; rejectedId?: string } | null>(null)
     const [reviewTarget, setReviewTarget] = useState<string>()
@@ -188,7 +189,7 @@ export function WhatsAppConnectionPanel({
         : 'Billing is unverified. Check the club’s WhatsApp account in Billing & payments.'
     const steps = [
         { title: 'Connect your business account', detail: 'Connect an existing eligible WhatsApp Business number.', done: Boolean(status?.connected) },
-        { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: Boolean(permissionsVerified || readiness?.onboarding?.lastSuccessfulCheck) },
+        { title: 'Verify messaging permissions', detail: 'Verify the customer credential and effective Messages access.', done: permissionsVerified },
         { title: 'Configure billing', detail: billingDetail, done: billingComplete },
         { title: 'WhatsApp template approval', detail: templateProgress
             ? templateProgress.total === 0 ? 'No templates created. Open the library to get started.'
@@ -312,7 +313,7 @@ export function WhatsAppConnectionPanel({
             </div>
         </> : !templatesOnly && view === 'test' ?
             <WhatsAppConnectionReadiness accountLabel={status?.sender?.verifiedName || 'Connected WhatsApp account'}
-                connected={Boolean(status?.connected)} ready={eligible} service={templates} {...controlledTest} /> :
+                connected={Boolean(status?.connected)} ready={eligible} messagingReady={Boolean(messagingReady)} service={templates} {...controlledTest} /> :
             eligible ? <WhatsAppTemplateManagement service={templates} catalog={tournamentWhatsAppPack}
                 accountLabel={templateOrganisationName ?? (status?.sender?.verifiedName || 'Connected WhatsApp account')}
                 initialScreen={templatesOnly ? 'reviews' : 'library'} templateTarget={templateTarget ?? reviewTarget} onApprovedChange={setApprovedTemplates} /> :
