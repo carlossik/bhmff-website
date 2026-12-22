@@ -14,13 +14,14 @@ type Props = {
     accountLabel: string
     connected: boolean
     ready: boolean
+    messagingReady: boolean
     service: TemplateManagementService
     getStatus(): Promise<ControlledTestStatus>
     send(id: string): Promise<ControlledTestStatus>
     activate(): Promise<ControlledTestStatus>
 }
 
-export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, service, getStatus, send, activate }: Props) {
+export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, messagingReady, service, getStatus, send, activate }: Props) {
     const [templates, setTemplates] = useState<TemplateRecord[]>([])
     const [status, setStatus] = useState<ControlledTestStatus | null>(null)
     const [selection, setSelection] = useState('')
@@ -44,7 +45,7 @@ export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, se
     }, [ready, service, getStatus])
 
     async function check(sendMessage: boolean) {
-        if (busy || (sendMessage && (!chosen || !confirmed))) return
+        if (busy || (sendMessage && (!chosen || !confirmed || !messagingReady || Boolean(status?.outcome)))) return
         setError('')
         setBusy(true)
         try {
@@ -52,7 +53,7 @@ export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, se
                 setConfirmed(false)
                 setStatus(await send(chosen.id))
             } else {
-                const [items, next] = await Promise.all([service.list(), getStatus()])
+                const [items, next] = await Promise.all([service.sync(), getStatus()])
                 setTemplates(items.filter(item => templateCanSend(item)))
                 setStatus(next)
             }
@@ -77,6 +78,7 @@ export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, se
             <li>Approved Utility templates: {templates.length}</li>
             <li>Synthetic test recipient: {status?.configured ? 'Ending ' + status.recipientEnding : 'Awaiting an authorised test number'}</li>
         </ul>
+        {ready && !messagingReady && <p role="status">The controlled send requires verified Meta messaging access. Review the account and sender checks in WhatsApp Setup.</p>}
         {error && <p role="alert">{error}</p>}
         {ready && <button type="button" disabled={busy} onClick={() => void check(false)}>Refresh test readiness</button>}
         {ready && status?.configured && <>
@@ -87,7 +89,7 @@ export function WhatsAppConnectionReadiness({ accountLabel, connected, ready, se
             {chosen && <p className="wa-sample">{sampleMessage(chosen.draft)}</p>}
             <label><span><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />
                 {' '}I authorise one WhatsApp service message to the synthetic recipient shown above.</span></label>
-            <button type="button" disabled={busy || !chosen || !confirmed} onClick={() => void check(true)}>Send one controlled test</button>
+            <button type="button" disabled={busy || !chosen || !confirmed || !messagingReady || Boolean(status.outcome)} onClick={() => void check(true)}>Send one controlled test</button>
             {status.activated && <p role="status">Customer WhatsApp sending is active.</p>}
             {status.canActivate && <div className="wa-review">
                 <label><span><input type="checkbox" checked={activateConfirmed} disabled={busy} onChange={event =>

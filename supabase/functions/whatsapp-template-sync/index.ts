@@ -24,8 +24,10 @@ Deno.serve(async request => {
         const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString()
         const queue = () => admin.from('whatsapp_workspace_templates')
         const due = `background_checked_at.is.null,background_checked_at.lt.${cutoff}`
+        const freshnessCutoff = new Date(Date.now() - 18 * 60 * 60 * 1000).toISOString()
+        const reviewCandidates = `needs_sync.eq.true,provider_state.eq.PENDING,and(provider_state.eq.APPROVED,provider_category.eq.UTILITY,or(synced_at.is.null,synced_at.lt.${freshnessCutoff}))`
         const { data: candidates, error } = await queue().select('id,organisation_id,revision')
-            .in('local_state', ['submitted', 'unconfirmed']).or('needs_sync.eq.true,provider_state.eq.PENDING').or(due)
+            .in('local_state', ['submitted', 'unconfirmed']).or(reviewCandidates).or(due)
             .order('background_checked_at', { ascending: true, nullsFirst: true }).order('id').limit(4)
         if (error) return new Response(null, { status: 503 })
         let reconciled = 0
@@ -33,7 +35,7 @@ Deno.serve(async request => {
         for (const candidate of candidates ?? []) {
             const claim = await queue().update({ background_checked_at: now })
                 .eq('id', candidate.id).eq('organisation_id', candidate.organisation_id).eq('revision', candidate.revision)
-                .in('local_state', ['submitted', 'unconfirmed']).or('needs_sync.eq.true,provider_state.eq.PENDING').or(due)
+                .in('local_state', ['submitted', 'unconfirmed']).or(reviewCandidates).or(due)
                 .select('id').maybeSingle()
             if (claim.error) { deferred += 1; continue }
             if (!claim.data) continue
@@ -44,6 +46,11 @@ Deno.serve(async request => {
                 reconciled += 1
             } catch (error) {
                 deferred += 1
+                if (error instanceof MetaRequestError) {
+                    console.warn('WhatsApp template status lookup failed', error.diagnostics)
+                } else {
+                    console.warn('WhatsApp template reconciliation deferred', { kind: error instanceof Error ? error.constructor.name : 'unknown' })
+                }
                 if (error instanceof MetaRequestError && (error.providerHttpStatus === 429 ||
                     [4, 17, 32, 613].includes(error.diagnostics.code ?? 0))) break
             }
