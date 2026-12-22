@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { supabase } from '../../lib/supabaseClient'
+
+type RegistrationContext = {
+    club: string; team: string; season: string; declarationId: string
+    declarationVersion: string; declarationText: string
+}
+const steps = ['Player', 'Parent / Guardian', 'Permissions', 'Review and sign']
+const field = 'mt-1 block w-full rounded-lg border border-white/25 bg-[#102017] px-3 py-2 text-white [color-scheme:dark]'
+const primary = 'rounded-lg bg-lime-300 px-4 py-2 font-bold text-[#102017] disabled:bg-slate-700 disabled:text-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2'
+const initial = { first: '', last: '', dob: '', guardian: '', mobile: '', relationship: '', signature: '',
+    authority: false, email: false, whatsapp: false, publicity: false }
+
+export function ParentRegistrationPage() {
+    const [secret] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token') ?? '')
+    const [request] = useState(() => crypto.randomUUID())
+    const [context, setContext] = useState<RegistrationContext | null>(null)
+    const [draft, setDraft] = useState(initial)
+    const [step, setStep] = useState(0)
+    const [busy, setBusy] = useState(true)
+    const [error, setError] = useState('')
+    const [signIn, setSignIn] = useState(false)
+    const [accountEmail, setAccountEmail] = useState('')
+    const [password, setPassword] = useState('')
+    const [sessionRevision, setSessionRevision] = useState(0)
+    const [receipt, setReceipt] = useState('')
+    const [registered, setRegistered] = useState(false)
+    const [photo, setPhoto] = useState<File | null>(null)
+    const [photoUploaded, setPhotoUploaded] = useState(false)
+    const heading = useRef<HTMLHeadingElement>(null)
+    const submitting = useRef(false)
+
+    useEffect(() => {
+        let active = true
+        async function load() {
+            const session = await supabase.auth.getSession()
+            if (!active) return
+            if (!session.data.session) {
+                setSignIn(true)
+                setBusy(false)
+                return
+            }
+            const { data, error: failure } = await supabase.rpc('get_club_registration_context', { p_secret: secret })
+            if (!active) return
+            if (failure || !data) setError('This link is unavailable for your account. Contact the club for a current link.')
+            else setContext(data)
+            setBusy(false)
+        }
+        void load()
+        return () => { active = false }
+    }, [secret, sessionRevision])
+
+    function change<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
+        setDraft(current => ({ ...current, [key]: value }))
+    }
+
+    function goTo(next: number) {
+        setStep(next)
+        setError('')
+        requestAnimationFrame(() => heading.current?.focus())
+    }
+
+    async function next(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        if (!context || busy || submitting.current) return
+        if (step < steps.length - 1) { goTo(step + 1); return }
+        submitting.current = true
+        setBusy(true)
+        setError('')
+        try {
+            if (photo && !photoUploaded) {
+                const { error: uploadError } = await supabase.functions.invoke('club-registration-photo', {
+                    body: photo, headers: { 'x-registration-link': secret, 'x-registration-request': request },
+                })
+                if (uploadError) {
+                    setError('The private photograph could not be uploaded. Check the file or submit without a photograph.')
+                    return
+                }
+                setPhotoUploaded(true)
+            }
+            const { data, error: failure } = await supabase.rpc('submit_club_registration', {
+                p_secret: secret, p_request: request, p_declaration: context.declarationId,
+                p_first: draft.first, p_last: draft.last, p_dob: draft.dob, p_guardian: draft.guardian,
+                p_mobile: draft.mobile, p_relationship: draft.relationship, p_signature: draft.signature,
+                p_authority: draft.authority, p_email_consent: draft.email, p_whatsapp_consent: draft.whatsapp,
+                p_publicity: draft.publicity,
+            })
+            if (failure || !data) {
+                setError(failure?.code === '22023' || failure?.code === '23505'
+                    ? failure.message : 'The application could not be submitted. Please retry or contact the club.')
+                return
+            }
+            const status = await supabase.rpc('get_club_registration_receipt', { p_receipt: data })
+            setRegistered(status.data === 'registered')
+            setReceipt(data)
+        } finally {
+            submitting.current = false
+            setBusy(false)
+        }
+    }
+
+    return <main className="min-h-screen bg-[#07130e] p-4 text-white sm:p-8">
+        <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-white/20 bg-[#0c1b14] p-5 sm:p-8">
+            <header>
+                <p className="text-lg font-extrabold">Tournament<span className="text-lime-300">HQ</span></p>
+                <h1 className="text-2xl font-bold">Register a player</h1>
+                {context && <p className="text-slate-200">{context.club} · {context.team} · {context.season}</p>}
+            </header>
+            {error && <p role="alert" className="rounded-lg border border-red-400/30 p-3 text-red-200">{error}</p>}
+            {signIn && <form className="space-y-3" onSubmit={async event => {
+                event.preventDefault()
+                if (busy) return
+                setBusy(true)
+                setError('')
+                const { error: loginError } = await supabase.auth.signInWithPassword({ email: accountEmail, password })
+                setPassword('')
+                if (loginError) { setError('Sign-in failed. Check your verified guardian account.'); setBusy(false) }
+                else { setSignIn(false); setSessionRevision(value => value + 1) }
+            }}>
+                <p>Sign in with your verified guardian account to open this registration.</p>
+                <label className="block">Account email<input className={field} autoComplete="username" type="email" required value={accountEmail} onChange={e => setAccountEmail(e.target.value)} /></label>
+                <label className="block">Password<input className={field} autoComplete="current-password" type="password" required value={password} onChange={e => setPassword(e.target.value)} /></label>
+                <button className={primary} disabled={busy}>Sign in</button>
+            </form>}
+            {!context && busy && !signIn && <p role="status">Checking registration link…</p>}
+            {receipt && <section className="space-y-2" aria-label="Submission receipt">
+                <h2 className="text-xl font-bold">{registered ? 'Registration complete' : 'Application submitted'}</h2>
+                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review this application.'} Reference {receipt}.</p>
+                <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
+            </section>}
+            {context && !receipt && <form className="space-y-4" onSubmit={next}>
+                <progress className="w-full accent-lime-300" max={steps.length} value={step + 1} aria-label="Registration progress" />
+                <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Step {step + 1} of {steps.length} · {steps[step]}</h2>
+                {step === 0 && <div className="space-y-3">
+                    <label className="block">First name<input className={field} required maxLength={100} value={draft.first} onChange={e => change('first', e.target.value)} /></label>
+                    <label className="block">Last name<input className={field} required maxLength={100} value={draft.last} onChange={e => change('last', e.target.value)} /></label>
+                    <label className="block">Date of birth<input className={field} type="date" required value={draft.dob} onChange={e => change('dob', e.target.value)} /></label>
+                    <label className="block">Private player photograph (optional)
+                        <input className={field} type="file" accept="image/jpeg,.jpg,.jpeg" disabled={busy || photoUploaded} onChange={event => {
+                            const file = event.target.files?.[0] ?? null
+                            if (file && file.size > 5 * 1024 * 1024) { setError('Choose a JPEG photo smaller than 5 MB.'); event.target.value = ''; setPhoto(null) }
+                            else { setPhoto(file); setError('') }
+                        }} />
+                    </label>
+                    <p className="text-sm text-slate-300">{photo ? photo.name : 'Only authorised club staff can access a submitted photo.'}</p>
+                    {photo && !photoUploaded && <button type="button" className="text-lime-300" onClick={() => setPhoto(null)}>Remove selected photo</button>}
+                </div>}
+                {step === 1 && <div className="space-y-3">
+                    <label className="block">Guardian full name<input className={field} required maxLength={160} value={draft.guardian} onChange={e => change('guardian', e.target.value)} /></label>
+                    <label className="block">Mobile number<input className={field} type="tel" required value={draft.mobile} onChange={e => change('mobile', e.target.value)} /></label>
+                    <label className="block">Relationship to player<select className={field} required value={draft.relationship} onChange={e => change('relationship', e.target.value)}>
+                        <option value="">Select relationship</option>
+                        <option value="mother">Mother</option><option value="father">Father</option><option value="parent">Parent</option>
+                        <option value="legal guardian">Legal guardian</option><option value="other">Other authorised adult</option>
+                    </select></label>
+                    <p className="text-sm text-slate-300">We use the verified email on your signed-in account.</p>
+                </div>}
+                {step === 2 && <div className="space-y-3">
+                    <fieldset className="space-y-2"><legend className="font-semibold">Operational messages</legend>
+                        <label className="flex gap-2"><input type="checkbox" checked={draft.email} onChange={e => change('email', e.target.checked)} /> I agree to receive operational email</label>
+                        <label className="flex gap-2"><input type="checkbox" checked={draft.whatsapp} onChange={e => change('whatsapp', e.target.checked)} /> I agree to receive operational WhatsApp messages</label>
+                    </fieldset>
+                    <fieldset className="border-t border-white/20 pt-3"><legend className="font-semibold">Optional publicity permission</legend>
+                        <label className="flex gap-2"><input type="checkbox" checked={draft.publicity} onChange={e => change('publicity', e.target.checked)} /> I give permission for club publicity use</label>
+                    </fieldset>
+                </div>}
+                {step === 3 && <div className="space-y-3">
+                    <p>{draft.first} {draft.last} · {draft.dob}</p>
+                    <p>{draft.guardian} · {draft.relationship} · {draft.mobile}</p>
+                    <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
+                        <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
+                        <p className="whitespace-pre-wrap">{context.declarationText}</p>
+                        <p className="mt-2 text-sm text-slate-300">The submission time is recorded when you sign.</p>
+                    </section>
+                    <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> I am authorised to register this child and confirm the details are accurate.</label>
+                    <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
+                </div>}
+                <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
+                    {step > 0 && <button type="button" className="rounded-lg border border-white/25 px-4 py-2" disabled={busy} onClick={() => goTo(step - 1)}>Back</button>}
+                    <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
+                </footer>
+            </form>}
+        </section>
+    </main>
+}

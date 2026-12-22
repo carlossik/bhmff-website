@@ -114,6 +114,7 @@ export type AdminModule =
     | 'WhatsApp Setup'
     | 'Opponents'
     | 'Squad'
+    | 'Registrations'
     | 'Trial Centre'
     | 'Statistics'
     | 'Club Finance'
@@ -148,6 +149,7 @@ const organisationOwnerModules: readonly AdminModule[] = [
     'User Access',
     'Opponents',
     'Squad',
+    'Registrations',
     'Trial Centre',
     'Statistics',
     'Club Finance',
@@ -197,6 +199,7 @@ const roleModules: Record<
         'Goals',
         'Opponents',
         'Squad',
+    'Registrations',
         'Trial Centre',
         'Statistics',
         'Club Finance',
@@ -294,6 +297,7 @@ const moduleCapabilities: Partial<
     'User Access': 'user_access',
     Opponents: 'opponent_management',
     Squad: 'squad_management',
+    Registrations: 'squad_management',
     'Trial Centre': 'trial_management',
     Statistics: 'statistics',
     'Club Finance': 'club_finance',

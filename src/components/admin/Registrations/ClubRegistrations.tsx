@@ -1,0 +1,155 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { supabase } from '../../../lib/supabaseClient'
+
+type Scope = { teamId: string; seasonId: string; label: string }
+type Declaration = { id: string; version: string }
+type Link = { id: string; team: string; season: string; expires_at: string; revoked_at: string | null; used_at: string | null; individual: boolean }
+type Submission = {
+    id: string; player_first_name: string; player_last_name: string; team: string; submitted_at: string
+    approved_at: string | null; guardian_name: string; date_of_birth: string; relationship_type: string
+    verified_email: string; photo_path: string | null; guardian_mobile: string; signature_name: string; version: string
+    email_consent: boolean; whatsapp_consent: boolean; publicity_permission: boolean
+    guardian_matches: { id: string; name: string }[] | null
+}
+type Workspace = { scopes: Scope[]; declarations: Declaration[]; links: Link[]; submissions: Submission[] }
+const input = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] p-2 text-white [color-scheme:dark]'
+const action = 'rounded-lg border border-white/25 px-3 py-2 font-semibold disabled:opacity-50'
+
+export function ClubRegistrations({ organisationId }: { organisationId: string }) {
+    const [workspace, setWorkspace] = useState<Workspace | null>(null)
+    const [scopeIndex, setScopeIndex] = useState('')
+    const [declaration, setDeclaration] = useState('')
+    const [version, setVersion] = useState('Draft 1')
+    const [wording, setWording] = useState('Draft for synthetic acceptance only. I confirm I am authorised to register this player and that the information I supplied is accurate.')
+    const [expiry, setExpiry] = useState('')
+    const [email, setEmail] = useState('')
+    const [automatic, setAutomatic] = useState(false)
+    const [issued, setIssued] = useState('')
+    const [selected, setSelected] = useState('')
+    const [guardian, setGuardian] = useState('')
+    const [confirmed, setConfirmed] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+
+    async function load() {
+        const { data, error: failure } = await supabase.rpc('list_club_registration_workspace', { p_org: organisationId })
+        if (failure) setError('Could not load registrations for this club.')
+        else setWorkspace(data)
+    }
+    useEffect(() => { void load() }, [organisationId])
+
+    async function mutate(work: () => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>, done?: (data: unknown) => void) {
+        if (busy) return
+        setBusy(true)
+        setError('')
+        try {
+            const result = await work()
+            if (result.error) {
+                setError(result.error.code === '22023' || result.error.code === '23505' ? result.error.message : 'The club registration change could not be saved.')
+                return
+            }
+            done?.(result.data)
+            await load()
+        } finally { setBusy(false) }
+    }
+
+    function issue(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        const scope = workspace?.scopes[Number(scopeIndex)]
+        if (!scope || !declaration || !expiry) return
+        setIssued('')
+        void mutate(() => supabase.rpc('issue_club_registration_link', {
+            p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
+            p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic),
+        }), data => {
+            const row = (data as { secret: string }[])?.[0]
+            if (row) setIssued(location.origin + '/register/player#token=' + row.secret)
+        })
+    }
+
+    const application = workspace?.submissions.find(item => item.id === selected)
+    return <section className="space-y-5 text-white">
+        <header><h2 className="text-2xl font-bold">Registrations</h2><p className="text-slate-300">Create links and review player applications for this club.</p></header>
+        {error && <p role="alert" className="text-red-200">{error}</p>}
+        {!workspace ? <p role="status">Loading registrations…</p> : <>
+            <details className="rounded-xl border border-white/20 p-4">
+                <summary className="font-bold">Add a declaration version</summary>
+                <form className="mt-3 space-y-3" onSubmit={event => {
+                    event.preventDefault()
+                    void mutate(() => supabase.rpc('add_club_registration_declaration', { p_org: organisationId, p_version: version, p_text: wording }))
+                }}>
+                    <label className="block">Version<input className={input} required maxLength={40} value={version} onChange={e => setVersion(e.target.value)} /></label>
+                    <label className="block">Declaration text<textarea className={input} required maxLength={12000} value={wording} onChange={e => setWording(e.target.value)} /></label>
+                    <button className={action} disabled={busy}>Save draft declaration</button>
+                </form>
+            </details>
+            <form onSubmit={issue} className="space-y-3 rounded-xl border border-white/20 p-4">
+                <h3 className="font-bold">Create registration link</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <label>Team and season<select className={input} required value={scopeIndex} onChange={e => setScopeIndex(e.target.value)}>
+                        <option value="">Select team and season</option>
+                        {workspace.scopes.map((scope, index) => <option key={scope.teamId + scope.seasonId} value={index}>{scope.label}</option>)}
+                    </select></label>
+                    <label>Declaration<select className={input} required value={declaration} onChange={e => setDeclaration(e.target.value)}>
+                        <option value="">Select version</option>
+                        {workspace.declarations.map(item => <option value={item.id} key={item.id}>{item.version}</option>)}
+                    </select></label>
+                    <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+                    <label>Individual invitation email (optional)<input className={input} type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
+                </div>
+                <p className="text-sm text-slate-300">Leave email empty for a reusable team link. Team links always require club review.</p>
+                {email && <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
+                    Authorise automatic registration if the invited guardian already has a verified link and all safeguarding checks pass.
+                </label>}
+                <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy}>Create link</button>
+                {issued && <label className="block">Copy this link now. Its secret is shown once.
+                    <input className={input} readOnly value={issued} onFocus={event => event.target.select()} />
+                </label>}
+            </form>
+            <section className="space-y-2"><h3 className="font-bold">Registration links</h3>
+                {workspace.links.map(link => <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3">
+                    <span>{link.team} · {link.season} · {link.individual ? 'Individual' : 'Team'} · {link.revoked_at ? 'Revoked' : link.used_at ? 'Used' : new Date(link.expires_at) <= new Date() ? 'Expired' : 'Active'}</span>
+                    {!link.revoked_at && !link.used_at && <button type="button" className={action} disabled={busy} onClick={() => {
+                        if (confirm('Revoke this registration link?')) void mutate(() => supabase.rpc('revoke_club_registration_link', { p_org: organisationId, p_link: link.id }))
+                    }}>Revoke</button>}
+                </div>)}
+            </section>
+            <section className="space-y-2"><h3 className="font-bold">Applications</h3>
+                {workspace.submissions.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setGuardian(''); setConfirmed(false) }}>
+                    {row.player_first_name} {row.player_last_name} · {row.team} · {row.approved_at ? 'Registered' : 'Awaiting review'}
+                </button>)}
+                {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
+                    <h4 className="font-bold">{application.player_first_name} {application.player_last_name}</h4>
+                    <p>Date of birth {application.date_of_birth} · Submitted {new Date(application.submitted_at).toLocaleString()}</p>
+                    <p>{application.guardian_name} · {application.relationship_type} · {application.verified_email} · {application.guardian_mobile}</p>
+                    <p>Signed by {application.signature_name} · Declaration {application.version}</p>
+                    <p>Email consent {application.email_consent ? 'given' : 'not given'} · WhatsApp consent {application.whatsapp_consent ? 'declared' : 'not given'} · Publicity {application.publicity_permission ? 'permitted' : 'not permitted'}</p>
+                    {application.photo_path && <button type="button" className={action} onClick={async () => {
+                        const { data, error: downloadError } = await supabase.storage.from('club-registration-photos').download(application.photo_path!)
+                        if (downloadError || !data) { setError('Could not download the private player photograph.'); return }
+                        const url = URL.createObjectURL(data)
+                        const link = document.createElement('a')
+                        link.href = url
+                        link.download = 'player-registration-photo.jpg'
+                        link.click()
+                        setTimeout(() => URL.revokeObjectURL(url), 1000)
+                    }}>Download private photograph</button>}
+                    {!application.approved_at && <>
+                        {Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
+                            <select className={input} value={guardian} onChange={e => setGuardian(e.target.value)}>
+                                <option value="">Select existing guardian</option>
+                                {application.guardian_matches?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                        </label>}
+                        <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
+                        <button type="button" className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !confirmed || Boolean(application.guardian_matches?.length && !guardian)}
+                            onClick={() => void mutate(() => supabase.rpc('approve_club_registration', {
+                                p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
+                            }))}>Approve and register player</button>
+                    </>}
+                </div>}
+            </section>
+        </>}
+    </section>
+}
