@@ -11,8 +11,24 @@ const primary = 'rounded-lg bg-lime-300 px-4 py-2 font-bold text-[#102017] disab
 const initial = { first: '', last: '', dob: '', guardian: '', mobile: '', relationship: '', signature: '',
     authority: false, email: false, whatsapp: false, publicity: false }
 
+function currentRegistrationSecret() {
+    return new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
+}
+
 export function ParentRegistrationPage() {
-    const [secret] = useState(() => new URLSearchParams(location.hash.slice(1)).get('token') ?? '')
+    const [secret, setSecret] = useState(currentRegistrationSecret)
+    useEffect(() => {
+        function switchRegistration() {
+            const next = currentRegistrationSecret()
+            if (next) setSecret(next)
+        }
+        window.addEventListener('hashchange', switchRegistration)
+        return () => window.removeEventListener('hashchange', switchRegistration)
+    }, [])
+    return <RegistrationFlow key={secret} secret={secret} />
+}
+
+function RegistrationFlow({ secret }: { secret: string }) {
     const [request] = useState(() => crypto.randomUUID())
     const [context, setContext] = useState<RegistrationContext | null>(null)
     const [draft, setDraft] = useState(initial)
