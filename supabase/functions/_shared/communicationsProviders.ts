@@ -31,6 +31,7 @@ export type ProviderSendRequest = {
     replyToEmail: string | null
     providerTemplateRef: string | null
     variables: Record<string, string>
+    idempotencyKey?: string
     emailPresentation?: { html: string; attachments: { filename: string; content: string }[] }
     platform?: {
         messageId: string
@@ -227,6 +228,7 @@ async function sendResend(
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
                 ...(request.platform && { 'Idempotency-Key': 'platform-customer/' + request.platform.messageId }),
+                ...(!request.platform && request.idempotencyKey && { 'Idempotency-Key': request.idempotencyKey }),
             },
             body: JSON.stringify({
                 from: `${senderName} <${fromEmail}>`,

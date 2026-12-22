@@ -25,6 +25,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [email, setEmail] = useState('')
     const [automatic, setAutomatic] = useState(false)
     const [issued, setIssued] = useState('')
+    const [emailOffer, setEmailOffer] = useState<{ id: string; secret: string; recipient: string } | null>(null)
+    const [emailSent, setEmailSent] = useState(false)
     const [selected, setSelected] = useState('')
     const [guardian, setGuardian] = useState('')
     const [confirmed, setConfirmed] = useState(false)
@@ -57,13 +59,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         event.preventDefault()
         const scope = workspace?.scopes[Number(scopeIndex)]
         if (!scope || !declaration || !expiry) return
-        setIssued('')
+        setIssued(''); setEmailOffer(null); setEmailSent(false)
         void mutate(() => supabase.rpc('issue_club_registration_link', {
             p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
             p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic),
         }), data => {
-            const row = (data as { secret: string }[])?.[0]
-            if (row) setIssued(location.origin + '/register/player#token=' + row.secret)
+            const row = (data as { secret: string; link_id: string }[])?.[0]
+            if (row) {
+                setIssued(location.origin + '/register/player#token=' + row.secret)
+                if (email.trim()) setEmailOffer({ id: row.link_id, secret: row.secret, recipient: email.trim().toLowerCase() })
+            }
         })
     }
 
@@ -121,6 +126,20 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 {issued && <label className="block">Copy this link now. Its secret is shown once.
                     <input className={input} readOnly value={issued} onFocus={event => event.target.select()} />
                 </label>}
+                {import.meta.env.VITE_REGISTRATION_INVITE_EMAIL_PREVIEW === 'true' && emailOffer && <div className="space-y-2">
+                    <p>Invitation recipient {emailOffer.recipient}</p>
+                    {emailSent ? <p role="status">Invitation sent.</p> : <button type="button" disabled={busy} className={action} onClick={async () => {
+                        if (!confirm('Send one private invitation to ' + emailOffer.recipient + '?')) return
+                        setBusy(true); setError('')
+                        try {
+                            const { data, error: sendError } = await supabase.functions.invoke('club-registration-invitation', {
+                                body: { organisationId, linkId: emailOffer.id, secret: emailOffer.secret, confirmed: true },
+                            })
+                            if (sendError || !data?.sent) setError('Invitation delivery could not be confirmed. Check the service before retrying.')
+                            else setEmailSent(true)
+                        } finally { setBusy(false) }
+                    }}>Send invitation email</button>}
+                </div>}
             </form>
             <section className="space-y-2"><h3 className="font-bold">Registration links</h3>
                 {workspace.links.map(link => <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3">
