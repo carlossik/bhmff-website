@@ -28,3 +28,5 @@ Keep the existing account association, conversation history, eight template reco
 Use synthetic provider responses for invalid and expired credentials, missing grants, inaccessible or mismatched assets, unsupported fields, throttling, stale checks, lease expiry and recovery. Check that one incident produces one alert per recipient, another club cannot read it, and a late check cannot update a changed connection. Exercise concurrent outbound claims, uncertain provider acceptance, duplicate and reordered callbacks, and authorised email fallback without sending live messages.
 
 Start with monitoring and visibility. Release retry and fallback independently after their focused checks pass. The assessment changes no production configuration and introduces no new service, datastore or hosting costs. Academy registration, Finance and FCFS retain their own release gates.
+
+The [Twilio assessment](twilio-whatsapp-assessment.md) evaluates a managed transport while keeping the existing Meta recovery and rollout gates.
