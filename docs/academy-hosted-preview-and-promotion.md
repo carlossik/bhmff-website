@@ -1,0 +1,21 @@
+# Academy hosted preview and promotion gates
+
+## Isolated hosting
+
+1. Create a dedicated Supabase project for Academy acceptance. Start from a schema-only production baseline in the isolated project. Apply registration migrations 02800 through 03000 there and seed synthetic organisations, roles, team, season and confirmed test identities. Do not copy Auth users, photos, business rows, provider secrets or cron jobs.
+2. Create a dedicated private Netlify site with no shared production credentials. Connect only the Academy registration candidate and publish its Vite dist directory. In that site's preview build context set `VITE_PARENT_REGISTRATION_PREVIEW=true`, `VITE_SUPABASE_URL` and `VITE_REGISTRATION_PREVIEW_BACKEND_ORIGIN` to the exact isolated HTTPS project origin, and `VITE_SUPABASE_ANON_KEY` to its publishable client key. Keep service credentials out of Netlify and all `VITE_*` values. The build rejects the known production Supabase origin.
+3. Deploy only the private-photo function to the isolated Supabase project and enable `THQ_PARENT_REGISTRATION_PREVIEW` there. Leave `THQ_REGISTRATION_INVITE_EMAIL_ENABLED`, `VITE_REGISTRATION_INVITE_EMAIL_PREVIEW`, calendar roster dispatch and managed inbound intake unset. Use existing confirmed synthetic credentials to sign in. Route any later verification and password recovery tests to a dedicated test mail catcher before enabling first-time account flows.
+4. Use the hosted origin with a normal Playwright browser for signed-in acceptance. Use synthetic data for reusable review and eligible individual invitation, reject and check the correction queue, exercise camera denial and file fallback, then verify private photo access and a second club's denial. Save accepted evidence separately from production.
+5. A hosted candidate requires access to a new Supabase project and the dedicated Netlify preview context. The existing local isolated stack can reproduce the backend acceptance without making an external deployment.
+
+[Netlify deploy contexts](https://docs.netlify.com/build/environment-variables/overview/#value-per-deploy-context)
+
+## Finance and FCFS
+
+Use new scoped replacement PRs from `codex/finance-scope-reconciled` and `codex/fcfs-followup-reconciled`, linked to drafts #19 and #20. Preserve the original heads. Compare each replacement to current main and check the production migration ledger before applying any migration. The Finance candidate carries 20261218000100. The FCFS candidate carries 20261220001500 and 20261220001600, with Maybe queue access withheld pending compatible worker promotion. Do not include already deployed canonical RSVP migrations or apply database changes before explicit authorisation.
+
+## Receiving-domain and WhatsApp acceptance
+
+- In the authorised Resend account add the dedicated `receive.tournamenthq.co.uk` subdomain and enable Receiving in the domain configuration. At the authoritative DNS host add an **MX** at **receive** in the `tournamenthq.co.uk` zone, with the target and priority copied from that Resend domain's record list. Resend's Cloudflare example uses priority 10 and automatic TTL. Add the exact DKIM TXT owner and value and any additional verification records displayed for that subdomain. Do not substitute a regional MX target from documentation. Verify the subdomain in Resend and confirm authoritative MX resolution. Existing root and authentication DNS records stay in place. [Resend DNS configuration](https://resend.com/docs/guides/dns/cloudflare)
+- Configure a distinct signed `email.received` webhook for managed club receiving and use its dedicated signing secret and provider configuration. Keep the platform inbound pilot and managed intake disabled until ownership and route configuration are verified. Staged ingestion already has a signed routing test and cross-tenant read check.
+- For handset acceptance use the existing authorised Academy test handset and a Utility template shown as **Approved** in the club composer. Confirm the exact recipient, template content and operational consent. After explicit send authorisation, send once and record the provider delivery state, inbound reply, conversation identity and 24-hour reply-window availability. No template edits or resend are part of this check.
