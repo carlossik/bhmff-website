@@ -31,6 +31,7 @@ export function ParentRegistrationPage() {
     const submitting = useRef(false)
 
     useEffect(() => {
+        if (location.pathname === '/register/player' && location.hash) history.replaceState(history.state, '', location.pathname + location.search)
         let active = true
         async function load() {
             const session = await supabase.auth.getSession()

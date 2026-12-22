@@ -3,6 +3,27 @@ import { createAdminClient } from '../_shared/auth.ts'
 import { getProviderStatuses, sendWithProvider } from '../_shared/communicationsProviders.ts'
 import { corsHeaders, jsonResponse } from '../_shared/http.ts'
 
+async function readConfirmation(request: Request) {
+    if (!request.body) return null
+    const buffer = new Uint8Array(2048)
+    const reader = request.body.getReader()
+    let size = 0
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (size + value.length > buffer.length) return null
+            buffer.set(value, size)
+            size += value.length
+        }
+        return JSON.parse(new TextDecoder().decode(buffer.subarray(0, size)))
+    } catch {
+        return null
+    } finally {
+        await reader.cancel().catch(() => {})
+        reader.releaseLock()
+    }
+}
 Deno.serve(async request => {
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
     if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed.' }, 405)
@@ -19,7 +40,7 @@ Deno.serve(async request => {
     }
 
     try {
-        const input = await request.json()
+        const input = await readConfirmation(request)
         const { organisationId, linkId, secret, confirmed } = input ?? {}
         const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
         if (typeof organisationId !== 'string' || typeof linkId !== 'string' || !uuid.test(organisationId) ||
