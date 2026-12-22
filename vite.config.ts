@@ -15,8 +15,11 @@ export default defineConfig(({ mode }) => {
         const isolatedHosted = backend.protocol === 'https:' &&
             /^[a-z0-9]+\.supabase\.co$/.test(backend.hostname) &&
             backend.hostname !== 'ycuazkjxsninkkzsxgvo.supabase.co'
-        if (backend.origin !== expected || (!local && !isolatedHosted)) {
-            throw new Error('The registration preview requires an explicitly pinned, isolated backend.')
+        const productionPilot = env.VITE_ACADEMY_REGISTRATION_PRODUCTION_PILOT === 'true' &&
+            backend.origin === 'https://ycuazkjxsninkkzsxgvo.supabase.co' &&
+            env.VITE_REGISTRATION_AUTH_EMAIL_PREVIEW !== 'true'
+        if (backend.origin !== expected || (!local && !isolatedHosted && !productionPilot)) {
+            throw new Error('The registration preview requires an explicitly pinned isolated backend or the approved Academy production pilot.')
         }
         if (env.VITE_REGISTRATION_INVITE_EMAIL_PREVIEW === 'true') {
             throw new Error('Live registration invitation controls must stay disabled in the Academy preview.')

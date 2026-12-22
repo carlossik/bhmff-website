@@ -54,6 +54,10 @@ insert into public.club_seasons(id,organisation_id,name,season_label,status) val
 (${iso(season)},${iso(org)},'Synthetic season','2026/27','active');
 insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(season)},${iso(team)}),(${iso(org)},${iso(season)},${iso(adultTeam)});
 commit;`)
+await assert.rejects(() => rpc(staff.client,'list_club_registration_workspace',{p_org:org}), /unavailable/)
+sql(`insert into public.club_registration_pilot(organisation_id,enabled) values(${iso(org)},true)
+on conflict(singleton) do update set organisation_id=excluded.organisation_id,enabled=excluded.enabled`)
+await assert.rejects(() => rpc(other.client,'list_club_registration_workspace',{p_org:rival}), /unavailable/)
 const declaration = await rpc(staff.client,'add_club_registration_declaration',{
     p_org:org,p_version:'Draft Academy UAT',p_text:'Synthetic acceptance declaration only.',
 })
