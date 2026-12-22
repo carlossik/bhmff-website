@@ -61,7 +61,7 @@ export type CommunicationRecipientDraft = {
 
 export type CommunicationDirectoryRecipient = {
     key: string
-    kind: 'player' | 'contact'
+    kind: 'player' | 'contact' | 'announcement' | 'announcement_scope'
     recipientName: string
     email: string | null
     phone: string | null

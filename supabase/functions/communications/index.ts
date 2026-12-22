@@ -1,3 +1,4 @@
+import { clubAnnouncementDeliveryKey } from '../_shared/clubAnnouncementDelivery.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
 // @ts-ignore
@@ -991,6 +992,16 @@ type DirectoryTeamRow = {
     name: string
 }
 
+type AcademyAnnouncementRecipient = { contactId: string | null; recipientName: string; email: string }
+
+async function academyAnnouncementRecipients(context: AccessContext): Promise<AcademyAnnouncementRecipient[] | null> {
+    const { data, error } = await context.admin.rpc('list_academy_announcement_email_recipients', {
+        p_org: context.organisationId,
+    })
+    if (error) throw new CommunicationsError(500, 'Unable to check the Academy announcement audience.')
+    return data
+}
+
 async function handleRecipientDirectory(
     context: AccessContext,
 ): Promise<Response> {
@@ -1169,6 +1180,13 @@ async function handleRecipientDirectory(
         squadByPlayer.set(row.player_id, current)
     }
 
+    const announcements = await academyAnnouncementRecipients(context)
+    const announcementRows = (announcements ?? []).map((recipient, index) => ({
+        ...recipient, key: `announcement:${index}`, kind: 'announcement',
+        phone: null, whatsappPhone: null, playerId: null, teamId: null,
+        teamNames: [], relationshipLabel: 'Club announcement',
+    }))
+
     const players = (playerData ?? []) as DirectoryPlayerRow[]
     const playerRecipients = players
         .map((player) => {
@@ -1207,6 +1225,10 @@ async function handleRecipientDirectory(
         recipients: [
             ...playerRecipients,
             ...contactRecipients,
+            ...announcementRows,
+            ...(announcements ? [{ key: 'announcement-scope', kind: 'announcement_scope', recipientName: '',
+                email: null, phone: null, whatsappPhone: null, playerId: null, teamId: null,
+                contactId: null, teamNames: [], relationshipLabel: '' }] : []),
         ],
     })
 }
@@ -1641,9 +1663,17 @@ async function handleSend(
     const explicitChannels = routingMode === 'explicit'
         ? channelsValue(body.channels)
         : []
+    let academyAnnouncement: AcademyAnnouncementRecipient[] | null = null
+    if (sourceType === 'club_announcement' && !sourceId && context.organisationType === 'club' && !context.competitionId) {
+        if (!context.canSendGeneral) throw new CommunicationsError(403, 'Club administrator access is required.')
+        academyAnnouncement = await academyAnnouncementRecipients(context)
+        if (academyAnnouncement && (explicitChannels.length !== 1 || explicitChannels[0] !== 'email')) {
+            throw new CommunicationsError(400, 'Choose email for this club announcement.')
+        }
+    }
     const recipients = context.competitionId
         ? resolveTournamentRecipients(body.recipients, await tournamentDirectory({ ...context, competitionId: context.competitionId }), explicitChannels.includes('whatsapp')).map(r => ({ ...r, variables: {} }))
-        : recipientsValue(body.recipients)
+        : recipientsValue(academyAnnouncement ?? body.recipients)
     const customSubject = stringValue(body, 'subject')
     const customBody = stringValue(body, 'body')
     if (context.competitionId && !explicitChannels.includes('whatsapp') && !customBody) {
@@ -1781,6 +1811,8 @@ async function handleSend(
     let accepted = 0
     let skipped = 0
     let failed = 0
+
+    const attemptedAnnouncements = new Set<string>()
 
     for (const recipient of recipients) {
         const phone = normalisePhone(
@@ -1946,6 +1978,19 @@ async function handleSend(
                 continue
             }
 
+            const announcementKey = clubAnnouncementDeliveryKey({
+                club: context.organisationType === 'club' && !context.competitionId,
+                sourceType, sourceId, channel, target, subject: renderedSubject, body: renderedBody,
+            })
+            if (announcementKey && attemptedAnnouncements.has(announcementKey)) {
+                await insertDelivery(context, {
+                    messageId, recipientId, channel, provider, status: 'skipped',
+                    errorMessage: 'Identical club announcement already attempted for this address.',
+                })
+                skipped += 1
+                continue
+            }
+
             const deliveryId = await insertDelivery(
                 context,
                 {
@@ -1956,6 +2001,8 @@ async function handleSend(
                     status: 'queued',
                 },
             )
+
+            if (announcementKey) attemptedAnnouncements.add(announcementKey)
 
             try {
                 if (provider === 'meta') {

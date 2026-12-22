@@ -446,11 +446,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
         [email, phone, recipientName],
     )
 
+    const academyAnnouncement = directory.some(item => item.kind === 'announcement_scope')
+
     const activeRecipients = useMemo<
         CommunicationRecipientDraft[]
     >(() => {
         if (recipientMode === 'all_players') {
-            return registeredPlayers.map(toDraft)
+            const announcementRecipients = directory.filter(item => item.kind === 'announcement')
+            return (academyAnnouncement ? announcementRecipients : registeredPlayers).map(toDraft)
         }
 
         if (recipientMode === 'player') {
@@ -461,8 +464,10 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
 
         return manualRecipient ? [manualRecipient] : []
     }, [
+        academyAnnouncement,
         manualRecipient,
         recipientMode,
+        directory,
         registeredPlayers,
         selectedDirectoryRecipient,
     ])
@@ -504,8 +509,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 return
             }
         } else if (recipientMode === 'all_players') {
-            if (registeredPlayers.length === 0) {
-                setError('There are no players available to message yet.')
+            if (activeRecipients.length === 0) {
+                setError('There are no eligible recipients available to message yet.')
                 return
             }
         } else {
@@ -835,14 +840,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                     </div>
                                     <div>
                                         <p className="font-black text-white">
-                                            {registeredPlayers.length} player{registeredPlayers.length === 1 ? '' : 's'} selected
+                                            {activeRecipients.length} {academyAnnouncement ? 'eligible email' : 'player'}{activeRecipients.length === 1 ? '' : 's'} selected
                                         </p>
                                         <p className="mt-1 text-xs leading-5 text-slate-400">
-                                            {playerEmailCount} with email · {playerMobileCount} with mobile
+                                            {academyAnnouncement ? 'One message per eligible email address' : `${playerEmailCount} with email · ${playerMobileCount} with mobile`}
                                         </p>
-                                        {registeredPlayers.length === 0 && (
+                                        {activeRecipients.length === 0 && (
                                             <p className="mt-2 text-xs font-semibold text-amber-200">
-                                                Add players to the squad before using this option.
+                                                No eligible recipients are available for this announcement.
                                             </p>
                                         )}
                                     </div>
@@ -920,7 +925,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 organisationName={currentOrganisation.name}
                 recipients={replyRecipient ? [replyRecipient] : activeRecipients}
                 defaultTemplateCode="general_operational_message"
-                sourceType="manual_message"
+                sourceType={academyAnnouncement && !replyRecipient && recipientMode === 'all_players' ? 'club_announcement' : 'manual_message'}
                 title={replyRecipient ? "Review message" : "New email"}
                 fixedChannel={replyRecipient ? "whatsapp" : "email"}
                 onClose={() => { setComposerOpen(false); setReplyRecipient(null) }}

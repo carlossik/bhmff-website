@@ -38,7 +38,9 @@ Deno.serve(async (request: Request): Promise<Response> => {
     const expiry = await admin.rpc("expire_season_pilots");
     if (expiry.error) throw expiry.error;
     const { data: claims, error } = await admin.rpc(
-      "claim_calendar_reminders",
+      Deno.env.get("THQ_ACADEMY_CROSS_TEAM_REMINDERS_ENABLED") === "true"
+        ? "claim_calendar_reminders_with_academy_guardians"
+        : "claim_calendar_reminders",
       { p_limit: 25 },
     );
     if (error) throw error;

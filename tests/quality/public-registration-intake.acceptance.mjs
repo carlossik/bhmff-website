@@ -319,6 +319,27 @@ try {
             assert.equal(await rpc(staff.client,'queue_calendar_roster_email',queue),0)
             assert.equal((await other.client.rpc('queue_calendar_roster_email',queue)).error?.code,'42501')
         }
+        if (process.env.THQ_LOCAL_ROUTING_CHECKS) {
+            const audience = await rpc(service,'list_academy_announcement_email_recipients',{p_org:org})
+            assert.equal(audience.filter(recipient=>recipient.contactId===contact).length,1)
+            assert.equal(audience.find(recipient=>recipient.contactId===contact).email,firstPayload.p_applicant_email)
+            assert.equal(await rpc(service,'list_academy_announcement_email_recipients',{p_org:rival}),null)
+            assert.equal((await other.client.rpc('list_academy_announcement_email_recipients',{p_org:org})).error?.code,'42501')
+            for (const event of events) {
+                sql(`select set_config('request.jwt.claim.sub',${iso(staff.id)},true);
+                    update public.club_calendar_events set reminder_minutes=2880,starts_at=now()+interval '47 hours'
+                    where id=${iso(event)};`)
+            }
+            assert.equal((await staff.client.rpc('claim_calendar_reminders_with_academy_guardians',{p_limit:50})).error?.code,'42501')
+            const claims = await rpc(service,'claim_calendar_reminders_with_academy_guardians',{p_limit:50})
+            for (const [index,[,,participant]] of children.entries()) {
+                assert.equal(sql(`select count(*) from public.club_calendar_reminders where event_id=${iso(events[index])}
+                    and squad_member_id=${iso(participant)} and contact_id=${iso(contact)} and channel='email';`).trim(),'1')
+            }
+            const repeat = await rpc(service,'claim_calendar_reminders_with_academy_guardians',{p_limit:50})
+            assert.ok(claims.length >= 2)
+            assert.ok(claims.every(claim=>!repeat.some(next=>next.job_id===claim.job_id)))
+        }
         assert.deepEqual(await rpc(service,'calendar_invitation_targets',{p_event:events[1],p_contact:contact,p_channel:'whatsapp'}),[])
         assert.equal((await staff.client.rpc('preview_club_registration_retention',{p_org:org})).error?.code,'42501')
         assert.equal((await rpc(service,'preview_club_registration_retention',{p_org:org})).historicalAddressRows,0)
@@ -330,6 +351,12 @@ try {
             values(${iso(article)},${iso(org)},'Synthetic news','synthetic-'||${iso(article)}::text,'Club Updates','published');
             insert into public.media(id,organisation_id,title,category,status)
             values(${iso(media)},${iso(org)},'Synthetic gallery','Photo Gallery','published');`)
+        if (process.env.THQ_LOCAL_ROUTING_CHECKS) {
+            const query = {p_org:org,p_submission:first.id,p_kind:'articles',p_search:'Synthetic news'}
+            assert.ok((await rpc(staff.client,'search_registration_publication_content',query)).some(item=>item.id===article))
+            assert.deepEqual(await rpc(other.client,'search_registration_publication_content',query),[])
+            assert.deepEqual(await rpc(staff.client,'search_registration_publication_content',{...query,p_search:'%'}),[])
+        }
         const link = {p_org:org,p_submission:first.id,p_kind:'articles',p_content:article,p_permission:'website'}
         assert.equal((await other.client.rpc('link_registration_publication',link)).error?.code,'42501')
         await rpc(staff.client,'link_registration_publication',link)

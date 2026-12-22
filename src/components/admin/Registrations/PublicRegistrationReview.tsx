@@ -16,6 +16,8 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
     const [finished, setFinished] = useState(false)
     const [medical, setMedical] = useState<{ medical: { choice: string; details?: string; instructions?: string; conditions?: string[] }; participationClearance: string } | null>(null)
     const [publicationKind, setPublicationKind] = useState('articles')
+    const [contentQuery, setContentQuery] = useState('')
+    const [contentResults, setContentResults] = useState<{ id: string; title: string; status: string }[]>([])
     const [publicationId, setPublicationId] = useState('')
     const [publicationUse, setPublicationUse] = useState('website')
     const [permission, setPermission] = useState('')
@@ -38,6 +40,18 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
             setMedical(data)
         } finally { setBusy(false) }
     }
+
+    useEffect(() => {
+        let active = true
+        const timer = window.setTimeout(() => {
+            void supabase.rpc('search_registration_publication_content', {
+                p_org: organisationId, p_submission: submissionId, p_kind: publicationKind, p_search: contentQuery,
+            }).then(({ data }) => {
+                if (active) setContentResults(data ?? [])
+            })
+        }, 200)
+        return () => { active = false; window.clearTimeout(timer) }
+    }, [organisationId, submissionId, publicationKind, contentQuery])
 
     async function linkPublication() {
         setBusy(true)
@@ -117,19 +131,27 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
             <details className="mt-3 space-y-2">
                 <summary className="cursor-pointer font-semibold">Link an identifiable player to published content</summary>
                 <label className="block">Content type
-                    <select className="ml-2 rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationKind} onChange={event => setPublicationKind(event.target.value)}>
+                    <select className="ml-2 rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationKind} onChange={event => { setPublicationKind(event.target.value); setPublicationId(''); setContentResults([]) }}>
                         <option value="articles">Article</option><option value="media">Media item</option>
                     </select>
                 </label>
-                <label className="block">TournamentHQ content ID
-                    <input className="mt-1 block w-full rounded-md border border-white/20 bg-transparent p-2" value={publicationId} onChange={event => setPublicationId(event.target.value)} />
+                <label className="block">Search club content
+                    <input type="search" className="mt-1 block w-full rounded-md border border-white/20 bg-transparent p-2" value={contentQuery}
+                        onChange={event => { setContentQuery(event.target.value); setPublicationId(''); setContentResults([]) }} />
+                </label>
+                <label className="block">Content to link
+                    <select className="mt-1 block w-full rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationId}
+                        onChange={event => setPublicationId(event.target.value)}>
+                        <option value="">{contentResults.length ? 'Select club content' : 'No matching club content'}</option>
+                        {contentResults.map(item => <option key={item.id} value={item.id}>{item.title} ({item.status})</option>)}
+                    </select>
                 </label>
                 <label className="block">Permission required
                     <select className="mt-1 block w-full rounded-md border border-white/20 bg-[#101b14] p-2" value={publicationUse} onChange={event => setPublicationUse(event.target.value)}>
                         {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                     </select>
                 </label>
-                <button type="button" disabled={busy || !/^[0-9a-f-]{36}$/i.test(publicationId.trim())} onClick={() => void linkPublication()} className="font-semibold text-lime-300">Link content</button>
+                <button type="button" disabled={busy || !publicationId} onClick={() => void linkPublication()} className="font-semibold text-lime-300">Link content</button>
                 <p className="text-sm text-slate-300">For externally published content or group photographs with unidentified players, review the item with the club’s safeguarding lead before use. Check published copies after a withdrawal.</p>
             </details>
             {Object.values(details.media).some(Boolean) && <div className="mt-3 space-y-2">
