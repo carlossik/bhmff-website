@@ -1,3 +1,4 @@
+import { RegistrationAccessSettings } from './RegistrationAccessSettings'
 import {
     useCallback,
     useEffect,
@@ -915,6 +916,11 @@ export function UserManagement({
                     {inviteButtonLabel}
                 </button>
             </section>
+
+            {isClubOrganisation && currentProfile.currentMembership.role === 'super_admin'
+                && import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && (
+                <RegistrationAccessSettings key={organisationId} organisationId={organisationId} />
+            )}
 
             {organisationType === 'competition_organiser' && currentProfile.currentMembership.role === 'super_admin' && (
                 <DelegatedRoleTitleSettings

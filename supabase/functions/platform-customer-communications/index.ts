@@ -221,9 +221,20 @@ Deno.serve(async request => {
                 return reply
             }
             case 'messages': {
-                const messages = requireResult(await admin.from('platform_customer_messages').select(messageFields)
-                    .order('created_at', { ascending: false }).limit(100))
-                return jsonResponse({ records: messages ?? [] })
+                const [messages, inboundWhatsApp] = await Promise.all([
+                    admin.from('platform_customer_messages').select(messageFields)
+                        .order('created_at', { ascending: false }).limit(100),
+                    admin.from('platform_customer_replies').select('contact_id,created_at,platform_customer_contacts(name,phone)')
+                        .eq('channel','whatsapp').order('created_at', { ascending: false }).limit(100),
+                ])
+                const threads = new Map<string,{ id: string; name: string; phone: string; received_at: string }>()
+                for (const row of requireResult(inboundWhatsApp) ?? []) {
+                    const contact = row.platform_customer_contacts as unknown as { name: string; phone: string | null } | null
+                    if (contact?.phone && !threads.has(row.contact_id)) {
+                        threads.set(row.contact_id, { id: row.contact_id, name: contact.name, phone: contact.phone, received_at: row.created_at })
+                    }
+                }
+                return jsonResponse({ records: requireResult(messages) ?? [], whatsapp_threads: [...threads.values()] })
             }
             case 'directory': {
                 const [contacts, templates, acquisition, library, leads] = await Promise.all([
@@ -237,7 +248,7 @@ Deno.serve(async request => {
                 const channels = { ...availableChannels(), whatsapp: approval.length > 0 }
                 return jsonResponse({ contacts: requireResult(contacts), templates: requireResult(templates),
                     acquisition: requireResult(acquisition), library: requireResult(library), leads: requireResult(leads),
-                    channels, senderEmail: config('FROM_EMAIL'), approved: Object.fromEntries(approval.map(item => [item.key, {
+                    channels, whatsappReplyAvailable: Boolean(availableChannels().whatsapp), senderEmail: config('FROM_EMAIL'), approved: Object.fromEntries(approval.map(item => [item.key, {
                         document: item.document,
                         preview: renderWhatsAppTemplate(item.template, Object.fromEntries(
                             templateFields(item.template).map(field => [field.key, 'Recipient name']))).trim(),

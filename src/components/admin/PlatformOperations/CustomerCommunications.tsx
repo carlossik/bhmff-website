@@ -33,6 +33,7 @@ type History = {
     preferences: { id: number; actor_id: string | null; channel: Channel; allowed: boolean; evidence: string; created_at: string }[]
 }
 type Directory = {
+    whatsappReplyAvailable?: boolean
     contacts: Contact[]; templates: Template[]
     acquisition: { organisation_id: string; name: string; has_acquisition: boolean }[]
     library: { id: string; filename: string }[]
@@ -140,6 +141,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const [query, setQuery] = useState('')
     const [summary, setSummary] = useState<Summary | null>(null)
     const [messages, setMessages] = useState<Message[]>([])
+    const [whatsappThreads, setWhatsappThreads] = useState<{ id: string; name: string; phone: string; received_at: string }[]>([])
     const [overlay, setOverlay] = useState<'contact' | 'compose' | 'upload' | 'review' | null>(null)
     const [menu, setMenu] = useState('')
     const [libraryId, setLibraryId] = useState('')
@@ -178,7 +180,11 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const [busy, setBusy] = useState(false)
 
     const reloadSummary = async () => setSummary(await call<Summary>('summary'))
-    const reloadMessages = async () => setMessages((await call<{ records: Message[] }>('messages')).records)
+    const reloadMessages = async () => {
+        const result = await call<{ records: Message[]; whatsapp_threads?: typeof whatsappThreads }>('messages')
+        setMessages(result.records)
+        setWhatsappThreads(result.whatsapp_threads ?? [])
+    }
     const reloadIncoming = async (offset = 0) => {
         const result = await call<{ records: InboundRow[]; more: boolean }>('inbound_emails', { offset })
         setIncoming(current => offset ? [...new Map([...current, ...result.records].map(row => [row.provider_id, row])).values()] : result.records)
@@ -264,6 +270,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
 
     const contact = directory.contacts.find(item => item.id === contactId)
     const knownConversations = new Map(messages.map(item => [item.contact_id, item.recipient]))
+    whatsappThreads.forEach(item => knownConversations.set(item.id, item.name))
     directory.contacts.forEach(item => knownConversations.set(item.id, item.name))
     const inFolder = (message: Message) => {
         if (inboxFolder === 'received') return false
@@ -280,6 +287,8 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const searchText = inboxSearch.trim().toLowerCase()
     const visibleThreads = [...conversationRows].filter(([id, message]) =>
         [knownConversations.get(id), message.subject, message.recipient].some(value => value?.toLowerCase().includes(searchText)))
+    const visibleWhatsAppIncoming = inboxFolder === 'inbox' && inboxChannel !== 'email' ?
+        whatsappThreads.filter(item => !conversationRows.has(item.id) && [item.name,item.phone].some(value => value.toLowerCase().includes(searchText))) : []
     const showInboundEmail = inboxFolder === 'received' || (inboxFolder === 'inbox' && inboxChannel !== 'whatsapp')
     const visibleIncoming = showInboundEmail
         ? incoming.filter(row => [row.sender, row.subject].some(value => value.toLowerCase().includes(searchText)))
@@ -293,6 +302,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const windowExpiry = windowResult?.address === singleWhatsApp ? windowResult?.expiresAt : null
     const windowOpen = Boolean(windowExpiry && Date.parse(windowExpiry) > windowClock)
     const replyMode = channel === 'whatsapp' && windowOpen && !preferTemplate
+    const selectedChannelReady = replyMode ? directory.whatsappReplyAvailable : directory.channels[channel]
     useEffect(() => {
         if (overlay !== 'compose' || channel !== 'whatsapp' || !singleWhatsApp) return
         let current = true
@@ -372,6 +382,14 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
         setInitialCc(copies.join(', '))
         setCopy({ cc: copies.length > 0, bcc: false })
         setSubject(/^(re:)/i.test(email.subject) ? email.subject.slice(0,200) : ('Re: '+(email.subject || '(No subject)')).slice(0,200))
+    }
+    const replyToWhatsApp = () => {
+        const number = contact?.phone ?? whatsappThreads.find(item => item.id === contactId)?.phone
+            ?? history.records.find(item => item.channel === 'whatsapp')?.recipient
+        if (!number) { setNotice('This conversation has no WhatsApp reply number.'); return }
+        openCompose('whatsapp')
+        setInitialAddress(number)
+        setSubject('WhatsApp reply')
     }
     const openContact = (id: string) => {
         setContactId(id)
@@ -454,7 +472,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                 inbound_reply_to: channel === 'email' ? inboundReplyTo : null,
             })
             setReview(result.messages)
-            setContactId('')
+            if (!inboundReplyTo && !replyMode) setContactId('')
             setTab('Inbox')
             setComposerDirty(false)
             if (wantsSend && result.messages.length === 1) {
@@ -491,9 +509,13 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                 failures.push(message.recipient + ' · ' + (error instanceof Error ? error.message : 'Request failed.'))
             }
         }
-        if (contactId) await reloadHistory(contactId)
-        await Promise.all([reloadMessages(), reloadSummary()])
         setOverlay(null)
+        if (action === 'send' && succeeded && inboundReplyTo) {
+            try {
+                const { email } = await call<{ email: InboundEmail }>('open_inbound_email', { email_id: inboundReplyTo })
+                setOpenedEmail(email)
+            } catch { failures.push('The conversation could not refresh. Open it again before sending another reply.') }
+        }
         const summary = action === 'send' ? 'accepted by the provider' : action === 'schedule' ? 'scheduled' : 'cancelled'
         setNotice([succeeded + ' ' + summary + '.', ...failures].join(' '))
         await Promise.all([reloadMessages(), reloadSummary(), contactId ? reloadHistory(contactId) : Promise.resolve()]).catch(() => {
@@ -613,7 +635,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                                 setOpenedEmail(null)
                             }}>{statusLabel(folder)}</button>)}
                     </nav>
-                    {!visibleThreads.length && !visibleIncoming.length && <p className="cc-empty">
+                    {!visibleThreads.length && !visibleIncoming.length && !visibleWhatsAppIncoming.length && <p className="cc-empty">
                         {inboxFolder === 'received' && !searchText ? 'No received emails.' : 'No conversations match these filters.'}
                     </p>}
                     {visibleIncoming.map(row => <button key={row.provider_id} type="button" className="cc-thread-row"
@@ -625,6 +647,11 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                     {showInboundEmail && incomingMore &&
                         <button type="button" className="cc-button" disabled={busy}
                             onClick={() => void run(() => reloadIncoming(incoming.length))}>Load older email</button>}
+                    {visibleWhatsAppIncoming.map(item => <button key={item.id} type="button" className="cc-thread-row"
+                        aria-current={item.id === contactId ? 'true' : undefined} onClick={() => { setOpenedEmail(null); setContactId(item.id) }}>
+                        <span className="cc-bar"><strong>{item.name}</strong><small>WhatsApp</small></span>
+                        <span>Received message</span><small>{readableDate(item.received_at)}</small>
+                    </button>)}
                     {visibleThreads.map(([id, item]) => <button key={id} type="button" className="cc-thread-row"
                         aria-current={id === contactId ? 'true' : undefined} onClick={() => { setOpenedEmail(null); setContactId(id) }}>
                         <span className="cc-bar"><strong>{knownConversations.get(id)}</strong><small>{channelNames[item.channel]}</small></span>
@@ -635,13 +662,16 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                     {contactId && <div className="cc-bar"><h3>{knownConversations.get(contactId) ?? 'Conversation'}</h3>
                         <button type="button" className="cc-button" onClick={() => setContactId('')}>Back to conversations</button></div>}
                     {openedEmail && <article className="cc-stack">
-                        <div className="cc-bar"><h3>{openedEmail.subject || '(No subject)'}</h3>
-                            <button type="button" className="cc-button" onClick={() => setOpenedEmail(null)}>Back to conversations</button></div>
-                        <p>From {openedEmail.sender}</p><small>{readableDate(openedEmail.received_at)}</small>
-                        <div className="cc-bar">
-                            <button type="button" className="cc-button" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, false)}>Reply</button>
-                            <button type="button" className="cc-button" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, true)}>Reply all</button>
+                        <div className="cc-bar cc-conversation-header">
+                            <h3>{openedEmail.subject || '(No subject)'}</h3>
+                            <div className="cc-reply-actions" aria-label="Email reply actions">
+                                <button type="button" className="cc-button cc-primary" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, false)}>Reply</button>
+                                <button type="button" className="cc-button" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, true)}>Reply all</button>
+                                <button type="button" className="cc-button" onClick={() => setOpenedEmail(null)}>Back to conversations</button>
+                            </div>
                         </div>
+                        {!directory.channels.email && <p role="status">Email sending is unavailable. Check the platform email provider configuration.</p>}
+                        <p>From {openedEmail.sender}</p><small>{readableDate(openedEmail.received_at)}</small>
                         <p className="cc-body">{openedEmail.body_text ?? 'A plain-text version is unavailable.'}</p>
                         {openedEmail.attachments?.map(file => <button type="button" className="cc-button" key={file.id}
                             disabled={busy} onClick={() => downloadInboundPdf(openedEmail.provider_id, file.id)}>
@@ -664,11 +694,14 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                     </article>}
                     {!contactId && !openedEmail && <p className="cc-empty">Select a conversation to view its history.</p>}
             {contactId && whatsappThread.length > 0 && inboxFolder === 'inbox' && inboxChannel !== 'email' && <section className="cc-stack">
-                <div className="cc-bar"><h3>WhatsApp conversation</h3><button type="button" className="cc-button" onClick={() => {
-                    const thread = history.records.find(item => item.channel === 'whatsapp')
-                    openCompose('whatsapp', contact?.id)
-                    if (!contact && thread) setInitialAddress(thread.recipient)
-                }}>Open composer</button></div>
+                <div className="cc-bar cc-conversation-header"><h3>WhatsApp conversation</h3>
+                    <button type="button" className="cc-button cc-primary"
+                        disabled={busy || (threadWindowOpen ? !directory.whatsappReplyAvailable : !directory.channels.whatsapp)}
+                        onClick={replyToWhatsApp}>Reply on WhatsApp</button>
+                </div>
+                {!directory.whatsappReplyAvailable && <p role="status">The platform WhatsApp sender is unavailable.</p>}
+                {directory.whatsappReplyAvailable && !threadWindowOpen && !directory.channels.whatsapp &&
+                    <p role="status">The reply window is closed and no approved platform template is available.</p>}
                 <p className="cc-status" role="status">{threadWindowOpen && threadWindow
                     ? 'Reply window open until ' + readableDate(threadWindow)
                     : 'Reply window closed · Approved template required'}</p>
@@ -844,7 +877,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                     })}>Save template</button>
                 </div>}
                 </div><footer>
-                    <button type="submit" value="send" className="cc-button cc-primary" disabled={busy || Boolean(checkingWindow) || !directory.channels[channel]}><Send size={16} /> Send {channel === 'email' ? 'email' : channelNames[channel]}</button>
+                    <button type="submit" value="send" className="cc-button cc-primary" disabled={busy || Boolean(checkingWindow) || !selectedChannelReady}><Send size={16} /> Send {channel === 'email' ? 'email' : channelNames[channel]}</button>
                     {!replyMode && <button type="button" className="cc-compose-tool" aria-label="Attach documents" title="Attach documents" disabled={busy} onClick={() => attachmentInput.current?.click()}><Paperclip size={18} /></button>}
                     <button type="button" className="cc-button" disabled={busy || replyMode || !subject.trim() || !(channel === 'whatsapp' ? providerTemplate : body.trim())}
                         onClick={() => setTemplateName('')}>Save as template</button>
@@ -880,7 +913,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
             </div><footer>
                 <button type="button" className="cc-button" disabled={busy} onClick={() => setOverlay(null)}>Keep draft</button>
                 {directory.scheduler && <button type="button" className="cc-button" disabled={busy || !scheduleAt} onClick={() => processMessages(review, 'schedule')}>Schedule</button>}
-                <button type="button" className="cc-button cc-primary" disabled={busy || !review.length || !review.every(item => directory.channels[item.channel])}
+                <button type="button" className="cc-button cc-primary" disabled={busy || !review.length || !review.every(item => item.whatsapp_reply ? directory.whatsappReplyAvailable : directory.channels[item.channel])}
                     onClick={() => processMessages(review, 'send')}>Confirm send</button>
             </footer></div>
         </Modal>}

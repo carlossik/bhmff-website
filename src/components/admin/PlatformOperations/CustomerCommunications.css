@@ -218,3 +218,6 @@
 }
 .cc-bar { flex-wrap: wrap; min-width: 0; }
 .cc-bar button { max-width: 100%; white-space: normal; }
+
+.cc-conversation-header { flex-wrap: wrap; align-items: flex-start; }
+.cc-reply-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
