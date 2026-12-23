@@ -118,7 +118,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
             const columns = ['player_first_name','player_last_name','team','season','submitted_at','approved_at','declaration_version']
             const cell = (value: unknown) => {
                 const text = String(value ?? '')
-                return '"' + (/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text).replaceAll('"','""') + '"'
+                return '"' + (/^[\s]*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text).replace(/"/g,'""') + '"'
             }
             const csv = [columns.join(','), ...(data as Record<string, unknown>[]).map(row => columns.map(column => cell(row[column])).join(','))].join('\r\n')
             const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))

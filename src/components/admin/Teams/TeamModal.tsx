@@ -624,7 +624,7 @@ export function TeamModal({
                         </label>
 
                         <label className={labelClassName}>
-                            Gender
+                            Public team gender label
                             <select
                                 className={selectClassName}
                                 style={{ colorScheme: 'dark' }}
@@ -642,6 +642,7 @@ export function TeamModal({
                                 <option className={optionClassName} value="Female">Female</option>
                                 <option className={optionClassName} value="Other">Other</option>
                             </select>
+                            <span className="text-sm">Displayed on public team pages. Does not set eligibility.</span>
                         </label>
 
                         <label className={labelClassName}>
@@ -651,7 +652,7 @@ export function TeamModal({
                                 <option value="">Not configured</option>
                                 {Object.entries(eligibilityCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}
                             </select>
-                            <span className="text-sm">Eligibility is configured per competition.</span>
+                            <span className="text-sm">Used to classify the team for registration and competition administration. Participant eligibility follows the competition rules.</span>
                         </label>
                         <label className={labelClassName}>
                             Division

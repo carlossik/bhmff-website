@@ -221,7 +221,7 @@ export function TeamsTable({
 
                                 <div>
                                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                                        Gender
+                                        Public team gender label
                                     </span>
 
                                     <span>
