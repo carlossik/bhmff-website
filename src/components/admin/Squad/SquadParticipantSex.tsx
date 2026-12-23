@@ -1,3 +1,4 @@
+import { CompetitionEntryConsent } from './CompetitionEntryConsent'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 import { sexOptions } from '../../../pages/public/ParticipantSexField'
@@ -42,6 +43,7 @@ export function SquadParticipantSex({ organisationId,memberId }: { organisationI
             {busy?'Saving…':'Save participant details'}
         </button>
         {notice && <p role="status">{notice}</p>}
+        <CompetitionEntryConsent organisationId={organisationId} memberId={memberId} />
         <CompetitionEligibilityCheck organisationId={organisationId} memberId={memberId} key={saved} />
     </section>
 }

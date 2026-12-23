@@ -1,3 +1,4 @@
+import { CompetitionEligibilityReview } from './CompetitionEligibilityReview'
 import React, {
     useEffect,
     useMemo,
@@ -77,6 +78,7 @@ const CompetitionManager: React.FC = () => {
     const [search, setSearch] =
         useState('')
 
+    const [eligibilityCompetition,setEligibilityCompetition] = useState<Competition | null>(null)
     const [showForm, setShowForm] =
         useState(false)
 
@@ -593,6 +595,7 @@ const CompetitionManager: React.FC = () => {
                                     </td>
                                     <td className="px-5 py-4">
                                         <div className="flex justify-end gap-2">
+                                            <button type="button" className="rounded-lg border px-3" onClick={()=>setEligibilityCompetition(competition)}>Eligibility review</button>
                                             <button
                                                 type="button"
                                                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[color:var(--organisation-border)] bg-black/20 text-[var(--organisation-accent)] transition hover:bg-[color:var(--organisation-accent)]/10"
@@ -621,6 +624,7 @@ const CompetitionManager: React.FC = () => {
                 </div>
             </section>
 
+            {eligibilityCompetition && <CompetitionEligibilityReview key={eligibilityCompetition.id} competition={eligibilityCompetition} onClose={()=>setEligibilityCompetition(null)} />}
             {showForm && (
                 <CompetitionForm
                     competition={editingCompetition ?? undefined}
