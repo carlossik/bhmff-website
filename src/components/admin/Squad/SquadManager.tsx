@@ -1,3 +1,4 @@
+import { sexOptions } from '../../../pages/public/ParticipantSexField'
 import { SquadRegistrationSummary } from './SquadRegistrationSummary'
 import { SquadGuardianMatch } from './SquadGuardianMatch'
 import { GuardianRegistrationDialog, emptyGuardian, type GuardianDraft } from './GuardianDialog'
@@ -302,6 +303,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [teamId, setTeamId] =
         useState(initialSelection?.teamId ?? '')
 
+    const [participantSex,setParticipantSex] = useState('not_specified')
     const [age, setAge] = useState<'' | 'minor' | 'adult'>('')
     const [guardianDraftIndex, setGuardianDraftIndex] = useState<number | null>(null)
     const [guardianDrafts, setGuardianDrafts] = useState<GuardianDraft[]>([])
@@ -749,6 +751,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
         setAdultEmailConsent(false)
         setAdultWhatsAppConsent(false)
         setEditingMember(null)
+        setParticipantSex('not_specified')
         setForm(emptyForm)
         setPhotoFile(null)
         setShowForm(true)
@@ -854,6 +857,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 savedPhotoUrl = values.photo_url
                 await clubSquadService.saveRegistration({
                     organisationId, seasonId, teamId, memberId: editingMember?.id, age,
+                    participantSex: editingMember ? undefined : participantSex,
                     values: { ...values, squad_contact_preference: adultPreference,
                         squad_email_consent: adultEmailConsent, squad_whatsapp_consent: adultWhatsAppConsent },
                     guardians: age === 'minor' ? guardianDrafts : [],
@@ -881,7 +885,8 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
 
             setShowForm(false)
             setEditingMember(null)
-            setForm(emptyForm)
+            setParticipantSex('not_specified')
+        setForm(emptyForm)
             setPhotoFile(null)
 
             setNotice(photoCleanupFailed
@@ -1148,6 +1153,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                     value(
                                         'squad_number',
                                     ),
+                                sex: value('sex').trim().toLowerCase().replace(/\s+/g,'_'),
                                 position:
                                     value(
                                         'position',
@@ -1178,6 +1184,9 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                             ),
                     )
 
+            if (rows.some(row=>row.sex && row.sex!=='not_specified' && !sexOptions.some(([option])=>option===row.sex))) {
+                throw new Error('The optional sex column must be Male, Female, Prefer not to say, Not specified, or blank.')
+            }
             for (
                 const row of rows
             ) {
@@ -1217,6 +1226,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                             active:
                                 true,
                         },
+                        row.sex,
                     )
             }
 
@@ -1595,6 +1605,13 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                         className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
                                     />
                                 </label>
+                                {!editingMember && <label className="text-sm">Sex
+                                    <select className="mt-1 block rounded-xl border border-white/20 bg-[#071009] p-2"
+                                        value={participantSex} onChange={event=>setParticipantSex(event.target.value)}>
+                                        <option value="not_specified">Not specified</option>
+                                        {sexOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                                    </select>
+                                </label>}
 
                                 <label className="text-sm font-semibold text-slate-300">
                                     Last name <span className="text-xs font-normal text-slate-400">(optional)</span>

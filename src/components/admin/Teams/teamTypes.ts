@@ -13,6 +13,7 @@ export type DbTeam = {
     age_group: string | null
     year_group: number | null
     gender: string | null
+    eligibility_category?: string | null
     division: string | null
     home_kit_colour: string | null
     away_kit_colour: string | null

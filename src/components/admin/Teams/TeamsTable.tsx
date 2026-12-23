@@ -1,3 +1,4 @@
+import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import type {
     ClubOption,
     DbTeam,
@@ -228,6 +229,7 @@ export function TeamsTable({
                                             'Not provided'}
                                     </span>
                                 </div>
+                                    <div><span className="text-xs font-bold uppercase tracking-wider text-slate-500">Eligibility category</span><span>{eligibilityLabel(team.eligibility_category)}</span></div>
 
                                 <div>
                                     <span className="text-xs font-bold uppercase tracking-wider text-slate-500">

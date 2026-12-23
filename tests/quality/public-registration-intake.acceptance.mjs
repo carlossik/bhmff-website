@@ -50,6 +50,7 @@ on conflict(id) do update set active=true;
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
 (${iso(org)},${iso(staff.id)},'super_admin',true),(${iso(rival)},${iso(other.id)},'super_admin',true);
 insert into public.teams(id,organisation_id,name,age_group) values(${iso(team)},${iso(org)},'Test Team A','U15'),(${iso(adultTeam)},${iso(org)},'Synthetic Veterans','Veterans');
+update public.teams set eligibility_category='girls' where id=${iso(team)};
 insert into public.club_seasons(id,organisation_id,name,season_label,status) values
 (${iso(season)},${iso(org)},'Synthetic season','2026/27','active');
 insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(season)},${iso(team)}),(${iso(org)},${iso(season)},${iso(adultTeam)});
@@ -139,6 +140,8 @@ try {
             await page.getByRole('button', { name: 'Use cropped photograph' }).click()
         }
         await page.getByLabel('First name').fill(name)
+        await page.getByRole('radio',{name:'Female',exact:true}).check()
+        await capture('participant-sex-player-details')
         await page.getByLabel('Last name').fill('Fictional')
         await page.getByLabel('Date of birth').fill('2013-04-03')
         await page.getByLabel('Postcode', { exact: true }).fill('SW1A 1AA')
@@ -169,7 +172,7 @@ try {
         await capture('registration-6-review')
         await page.getByLabel(/I confirm I am authorised/).check()
         await page.getByLabel('Electronic signature').fill('Fictional Guardian')
-        const submission = page.waitForRequest(request => request.url().endsWith('/rpc/submit_public_club_registration'))
+        const submission = page.waitForRequest(request => request.url().endsWith('/rpc/submit_public_registration_with_participant_sex'))
         await page.getByRole('button', { name: 'Submit registration' }).click()
         const payload = (await submission).postDataJSON()
         await page.getByRole('heading', { name: 'Application submitted' }).waitFor()
@@ -230,15 +233,25 @@ try {
     const privatePath = await rpc(service, 'reserve_public_registration_photo', reservationArgs)
     assert.equal(await rpc(service, 'reserve_public_registration_photo', reservationArgs), privatePath)
     assert.equal((await anon.storage.from('club-registration-photos').download(privatePath)).error !== null, true)
-    const replay = await rpc(anon, 'submit_public_club_registration', firstPayload)
+    const replay = await rpc(anon, 'submit_public_registration_with_participant_sex', firstPayload)
     assert.ok(submissions.some(row => row.id === replay))
-    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_request: randomUUID(), p_details:{...firstPayload.p_details,includePhoto:false} })).error?.code, '23505')
-    assert.equal((await anon.rpc('submit_public_club_registration', { ...secondPayload, p_request: randomUUID(), p_first: 'Third', p_details: {} })).error?.code, '22023')
+    assert.equal((await anon.rpc('submit_public_registration_with_participant_sex', { ...firstPayload, p_request: randomUUID(), p_details:{...firstPayload.p_details,includePhoto:false} })).error?.code, '23505')
+    assert.equal((await anon.rpc('submit_public_registration_with_participant_sex', { ...secondPayload, p_request: randomUUID(), p_first: 'Third', p_details: {} })).error?.code, '22023')
     assert.equal((await anon.from('club_registration_submissions').select('*')).error?.code, '42501')
     assert.equal((await other.client.rpc('list_club_registration_workspace', { p_org: org })).error?.code, '42501')
     const individual = await issue(guardian.email, true)
     assert.equal((await rpc(anon, 'get_public_registration_context', { p_secret: individual.secret })).declarationId, null)
-    assert.equal((await anon.rpc('submit_public_club_registration', { ...firstPayload, p_secret: individual.secret })).error?.code, '42501')
+    assert.equal((await anon.rpc('submit_public_registration_with_participant_sex', { ...firstPayload, p_secret: individual.secret })).error?.code, '42501')
+    const individualArgs = {
+        p_sex:'prefer_not_to_say',p_applicant_email:guardian.email,p_secret:individual.secret,p_request:randomUUID(),
+        p_declaration:declaration,p_first:'Individual',p_last:'Fictional',p_dob:'2013-04-03',p_guardian:'Fictional Guardian',
+        p_mobile:'+447700900321',p_relationship:'parent',p_signature:'Fictional Guardian',p_authority:true,
+        p_email_consent:false,p_whatsapp_consent:false,p_publicity:false,p_preferred_channel:'none',p_alternative_whatsapp:null,
+    }
+    assert.equal((await anon.rpc('submit_individual_registration_with_participant_sex',individualArgs)).error?.code,'42501')
+    const individualReceipt = await rpc(guardian.client,'submit_individual_registration_with_participant_sex',individualArgs)
+    assert.equal(sql(`select sex from public.club_registration_participant_sex where submission_id=${iso(individualReceipt)}`),'prefer_not_to_say')
+    assert.equal((await rpc(anon,'get_registration_context_with_category',{p_secret:reusable.secret})).eligibilityCategory,'girls')
     const first = submissions.find(row => row.player_first_name === 'First')
     const second = submissions.find(row => row.player_first_name === 'Second')
     const verify = async (link, payload, id) => {
@@ -257,6 +270,12 @@ try {
     await verify(reusable,firstPayload,first.id)
     const member = await approve(first.id)
     assert.equal(await approve(first.id),member)
+    assert.equal(await rpc(staff.client,'get_squad_participant_sex',{p_org:org,p_member:member}),'female')
+    assert.equal(await rpc(other.client,'get_squad_participant_sex',{p_org:org,p_member:member}),null)
+    assert.equal((await anon.from('club_player_sex').select('*')).error?.code,'42501')
+    await rpc(staff.client,'set_squad_participant_sex',{p_org:org,p_member:member,p_sex:'prefer_not_to_say'})
+    assert.equal(await rpc(staff.client,'get_squad_participant_sex',{p_org:org,p_member:member}),'prefer_not_to_say')
+    assert.equal(sql(`select count(*) from public.club_player_sex_audit where organisation_id=${iso(org)}`),'1')
     if (process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
         const args = {p_org:org,p_submission:first.id,p_member:null}
         const notifications = await rpc(staff.client,'list_registration_confirmations',args)
@@ -313,7 +332,8 @@ try {
 
     const secondTeam = randomUUID(), secondSeason = randomUUID()
     sql(`insert into public.teams(id,organisation_id,name,age_group) values(${iso(secondTeam)},${iso(org)},'Youth Team B','U12');
-    insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(secondSeason)},${iso(org)},'Synthetic next season','2027/28','active');
+    update public.teams set eligibility_category='girls' where id=${iso(team)};
+insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(secondSeason)},${iso(org)},'Synthetic next season','2027/28','active');
     insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(org)},${iso(secondSeason)},${iso(secondTeam)});`)
     const [siblingLink] = await rpc(staff.client,'issue_club_registration_link',{
         p_org:org,p_team:secondTeam,p_season:secondSeason,p_declaration:declaration,
@@ -322,7 +342,7 @@ try {
     const newAddress={...firstPayload.p_details.playerAddress,line1:'8 Fictional Avenue'}
     const siblingPayload = {...firstPayload,p_secret:siblingLink.secret,p_request:randomUUID(),p_first:'Sibling',
         p_dob:'2016-07-01',p_details:{...firstPayload.p_details,playerAddress:newAddress,guardianAddress:newAddress,includePhoto:false}}
-    const siblingReceipt = await rpc(anon,'submit_public_club_registration',siblingPayload)
+    const siblingReceipt = await rpc(anon,'submit_public_registration_with_participant_sex',siblingPayload)
     const candidates = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:siblingReceipt})
     assert.equal(candidates.length,1)
     assert.equal(candidates[0].owner_team,'Test Team A')
@@ -408,7 +428,7 @@ try {
     if (process.env.THQ_LOCAL_MANUAL_REVIEW) {
         const staffReviewedPayload = {...siblingPayload,p_first:'Manually reviewed',p_request:randomUUID(),
             p_applicant_email:'manual-conflict-' + suffix + '@example.invalid',p_guardian:'Different Fictional Guardian'}
-        const applicationId = await rpc(anon,'submit_public_club_registration',staffReviewedPayload)
+        const applicationId = await rpc(anon,'submit_public_registration_with_participant_sex',staffReviewedPayload)
         const matches = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:applicationId})
         assert.ok(matches.some(match=>match.contact_id===candidates[0].contact_id && match.phone_matches && !match.email_matches))
         const correction = {p_org:org,p_submission:applicationId,p_changes:{mobile:'07700 900833'},
@@ -473,10 +493,10 @@ try {
     const [correction] = await rpc(staff.client,'issue_club_registration_correction',{p_org:org,p_submission:second.id})
     const correctedPayload={...secondPayload,p_secret:correction.secret,p_request:randomUUID(),
         p_details:{...secondPayload.p_details,playerAddress:{...newAddress,country:'IE',postcode:''},media:{...secondPayload.p_details.media,website:true}}}
-    const corrected = await rpc(anon,'submit_public_club_registration',correctedPayload)
+    const corrected = await rpc(anon,'submit_public_registration_with_participant_sex',correctedPayload)
     assert.notEqual(corrected,second.id)
-    assert.equal(await rpc(anon,'submit_public_club_registration',correctedPayload),corrected)
-    assert.equal((await anon.rpc('submit_public_club_registration',{...correctedPayload,p_request:randomUUID()})).error?.code,'42501')
+    assert.equal(await rpc(anon,'submit_public_registration_with_participant_sex',correctedPayload),corrected)
+    assert.equal((await anon.rpc('submit_public_registration_with_participant_sex',{...correctedPayload,p_request:randomUUID()})).error?.code,'42501')
     await rpc(staff.client,'withdraw_registration_media_permission',{
         p_org:org,p_submission:corrected,p_permission:'website',p_reason:'Synthetic guardian request',
     })
@@ -507,7 +527,8 @@ try {
     select set_config('request.jwt.claim.role','service_role',true);
     update public.organisations set name='Fictional Riverside FC',primary_colour='#8b245f' where id=${iso(rival)};
     insert into public.teams(id,organisation_id,name,age_group) values(${iso(rivalTeam)},${iso(rival)},'Riverside Youth','U16');
-    insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(rivalSeason)},${iso(rival)},'Synthetic season','2027/28','active');
+    update public.teams set eligibility_category='girls' where id=${iso(team)};
+insert into public.club_seasons(id,organisation_id,name,season_label,status) values(${iso(rivalSeason)},${iso(rival)},'Synthetic season','2027/28','active');
     insert into public.club_team_seasons(organisation_id,season_id,team_id) values(${iso(rival)},${iso(rivalSeason)},${iso(rivalTeam)});
     update public.club_registration_pilot set organisation_id=${iso(rival)};
     commit;`)

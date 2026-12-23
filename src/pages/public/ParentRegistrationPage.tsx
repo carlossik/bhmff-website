@@ -1,3 +1,4 @@
+import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
 import { PublicRegistrationWizard, type PublicRegistrationContext } from './PublicRegistrationWizard'
 import { RegistrationPhoto } from './RegistrationPhoto'
@@ -49,7 +50,7 @@ function RegistrationEntry({ secret }: { secret: string }) {
         async function open() {
             try {
                 if (!/^[a-f0-9]{64}$/.test(secret)) return
-                const { data } = await supabase.rpc('get_public_registration_context', { p_secret: secret })
+                const { data } = await supabase.rpc('get_registration_context_with_category', { p_secret: secret })
                 if (active) setContext(data)
             } finally {
                 if (active) setLoading(false)
@@ -67,6 +68,7 @@ function RegistrationEntry({ secret }: { secret: string }) {
 function RegistrationFlow({ secret, branding }: { secret: string; branding: PublicRegistrationContext }) {
     const [request] = useState(() => crypto.randomUUID())
     const [context, setContext] = useState<RegistrationContext | null>(null)
+    const [sex,setSex] = useState('')
     const [draft, setDraft] = useState(initial)
     const [step, setStep] = useState(0)
     const [busy, setBusy] = useState(true)
@@ -157,6 +159,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
     async function next(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (!context || busy || submitting.current) return
+        if (step === 0 && !sex) { setError('Choose a sex option, including Prefer not to say.'); return }
         if (step === 0) {
             const birth = new Date(draft.dob + 'T00:00:00')
             const today = new Date()
@@ -202,7 +205,8 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 }
                 setPhotoUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc('submit_club_registration_with_identity', {
+            const { data, error: failure } = await supabase.rpc('submit_individual_registration_with_participant_sex', {
+                p_sex: sex,
                 p_applicant_email: applicantEmail,
                 p_secret: secret, p_request: request, p_declaration: context.declarationId,
                 p_first: draft.first, p_last: draft.last, p_dob: draft.dob || null, p_guardian: adult ? draft.first.trim() + ' ' + draft.last.trim() : draft.guardian,
@@ -272,7 +276,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <img src={branding.crest} alt="" referrerPolicy="no-referrer" className="mx-auto h-16 w-16 object-contain" />}
                 <h1 className="text-2xl font-bold">{branding.club}</h1>
                 <p className="text-lg font-semibold">Player Registration</p>
-                <p className="text-slate-200">{branding.team} · {branding.season}</p>
+                <p className="text-slate-200">{branding.team} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
             </header>
             {error && <p role="alert" className="rounded-lg border border-red-400/30 p-3 text-red-200">{error}</p>}
             {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
@@ -314,6 +318,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <label className="block">First name<input className={field} required maxLength={100} value={draft.first} onChange={e => change('first', e.target.value)} /></label>
                     <label className="block">Last name<input className={field} required maxLength={100} value={draft.last} onChange={e => change('last', e.target.value)} /></label>
                     <label className="block">Date of birth{!requiresDob && ' (optional)'}<input className={field} type="date" required={requiresDob} value={draft.dob} onChange={e => change('dob', e.target.value)} /></label>
+                    <ParticipantSexField value={sex} onChange={setSex} disabled={busy} />
                     <RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || photoUploaded} />
                 </div>}
                 {step === 1 && <div className="space-y-3">

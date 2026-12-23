@@ -17,6 +17,7 @@ export type OrganisationTeamOption = {
     name: string
     logo_url: string | null
     age_group: string | null
+    eligibility_category?: string | null
     division: string | null
     participation_status: string | null
     published: boolean
@@ -51,6 +52,7 @@ export type CompetitionTeamRow = {
         name: string
         logo_url: string | null
         age_group: string | null
+    eligibility_category?: string | null
         division: string | null
         participation_status: string | null
         published: boolean
@@ -69,6 +71,7 @@ export type CompetitionTeamRow = {
         name: string
         logo_url: string | null
         age_group: string | null
+    eligibility_category?: string | null
         division: string | null
         participation_status: string | null
         published: boolean
@@ -90,6 +93,7 @@ export type OrganisationTeamRow = {
     name: string
     logo_url: string | null
     age_group: string | null
+    eligibility_category?: string | null
     division: string | null
     participation_status: string | null
     published: boolean

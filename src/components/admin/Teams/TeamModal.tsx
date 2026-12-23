@@ -1,3 +1,4 @@
+import { eligibilityCategories } from '../../../pages/public/ParticipantSexField'
 import {
     useEffect,
     useState,
@@ -24,6 +25,7 @@ export type TeamModalDraft = {
     showPublicPlayerNames: boolean
     yearGroup: string
     gender: string
+    eligibilityCategory: string
     division: string
     homeKitColour: string
     awayKitColour: string
@@ -44,6 +46,7 @@ type TeamModalProps = {
     showPublicPlayerNames: boolean
     yearGroup: string
     gender: string
+    eligibilityCategory: string
     division: string
     homeKitColour: string
     awayKitColour: string
@@ -122,6 +125,7 @@ export function TeamModal({
                               showPublicPlayerNames,
                               yearGroup,
                               gender,
+                              eligibilityCategory,
                               division,
                               homeKitColour,
                               awayKitColour,
@@ -159,6 +163,7 @@ export function TeamModal({
             showPublicPlayerNames,
             yearGroup,
             gender,
+            eligibilityCategory,
             division,
             homeKitColour,
             awayKitColour,
@@ -639,6 +644,15 @@ export function TeamModal({
                             </select>
                         </label>
 
+                        <label className={labelClassName}>
+                            Eligibility category
+                            <select className={selectClassName} value={draft.eligibilityCategory} disabled={isSaving}
+                                onChange={event=>updateDraft('eligibilityCategory',event.currentTarget.value)}>
+                                <option value="">Not configured</option>
+                                {Object.entries(eligibilityCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                            </select>
+                            <span className="text-sm">Eligibility is configured per competition.</span>
+                        </label>
                         <label className={labelClassName}>
                             Division
                             <input

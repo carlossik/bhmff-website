@@ -46,6 +46,7 @@ function mapOrganisationTeam(
         name: row.name,
         logo_url: row.logo_url,
         age_group: row.age_group,
+        eligibility_category: row.eligibility_category,
         division: row.division,
         participation_status:
         row.participation_status,
@@ -80,6 +81,7 @@ function mapCompetitionTeam(
             name: team.name,
             logo_url: team.logo_url,
             age_group: team.age_group,
+            eligibility_category: team.eligibility_category,
             division: team.division,
             participation_status:
             team.participation_status,
@@ -101,6 +103,7 @@ export const competitionTeamService = {
                 name,
                 logo_url,
                 age_group,
+                eligibility_category,
                 division,
                 participation_status,
                 published,
@@ -142,6 +145,7 @@ export const competitionTeamService = {
                     name,
                     logo_url,
                     age_group,
+                    eligibility_category,
                     division,
                     participation_status,
                     published,

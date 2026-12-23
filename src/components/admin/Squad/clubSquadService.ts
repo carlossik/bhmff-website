@@ -234,116 +234,27 @@ export const clubSquadService = {
 
     async saveRegistration(input: {
         organisationId: string; seasonId: string; teamId: string; memberId?: string
-        age: 'minor' | 'adult'; values: ClubSquadMemberFormValues & {
+        age: 'minor' | 'adult'; participantSex?: string; values: ClubSquadMemberFormValues & {
             squad_contact_preference: string; squad_email_consent: boolean; squad_whatsapp_consent: boolean
         }
         guardians: unknown[]
     }): Promise<void> {
-        const { error } = await supabase.rpc('save_squad_player_registration', {
+        const { error } = await supabase.rpc('save_squad_registration_with_participant_sex', {
+            p_sex: input.participantSex ?? null,
             p_org: input.organisationId, p_season: input.seasonId, p_team: input.teamId,
             p_member: input.memberId ?? null, p_player: input.values, p_age: input.age, p_guardians: input.guardians,
         })
         throwSupabaseError(error, 'Failed to save player registration')
     },
 
-    async createMember(
-        organisationId: string,
-        seasonId: string,
-        teamId: string,
-        values:
-            ClubSquadMemberFormValues,
-    ): Promise<void> {
-        const {
-            data: player,
-            error: playerError,
-        } =
-            await supabase
-                .from('club_players')
-                .insert({
-                    organisation_id:
-                        organisationId,
-                    first_name:
-                        values.first_name.trim(),
-                    last_name:
-                        values.last_name.trim(),
-                    photo_url: optionalText(values.photo_url),
-                    public_name_enabled: values.public_name_enabled === true,
-                    email: optionalText(
-                        values.email,
-                    ),
-                    phone: optionalText(
-                        values.phone,
-                    ),
-                    active: values.active,
-                    updated_at:
-                        new Date().toISOString(),
-                })
-                .select('id')
-                .single()
-
-        throwSupabaseError(
-            playerError,
-            'Failed to create club player',
-        )
-
-        if (!player) {
-            throw new Error(
-                'Player was created but could not be returned.',
-            )
-        }
-
-        const { error: squadError } =
-            await supabase
-                .from(
-                    'club_squad_members',
-                )
-                .insert({
-                    organisation_id:
-                        organisationId,
-                    season_id:
-                        seasonId,
-                    team_id: teamId,
-                    player_id:
-                        player.id,
-                    squad_number:
-                        optionalNumber(
-                            values.squad_number,
-                        ),
-                    position:
-                        optionalText(
-                            values.position,
-                        ),
-                    registration_status:
-                        values.registration_status,
-                    sign_on_fee_amount:
-                        money(
-                            values.sign_on_fee_amount,
-                        ),
-                    sign_on_fee_status:
-                        values.sign_on_fee_status,
-                    notes: optionalText(
-                        values.notes,
-                    ),
-                    active:
-                        values.active,
-                    updated_at:
-                        new Date().toISOString(),
-                })
-
-        if (squadError) {
-            await supabase
-                .from('club_players')
-                .delete()
-                .eq(
-                    'id',
-                    player.id,
-                )
-
-            throwSupabaseError(
-                squadError,
-                'Failed to add player to squad',
-            )
-        }
+    async createMember(organisationId: string, seasonId: string, teamId: string, values: ClubSquadMemberFormValues, sex?: string): Promise<void> {
+        const { error } = await supabase.rpc('import_squad_participant',{
+            p_org:organisationId,p_season:seasonId,p_team:teamId,p_sex:sex || null,
+            p_details:{...values,photo_url:optionalText(values.photo_url),email:optionalText(values.email),
+                phone:optionalText(values.phone),squad_number:optionalNumber(values.squad_number),
+                position:optionalText(values.position),sign_on_fee_amount:money(values.sign_on_fee_amount),notes:optionalText(values.notes)},
+        })
+        throwSupabaseError(error,'Failed to import player into Squad')
     },
 
     async updateMember(

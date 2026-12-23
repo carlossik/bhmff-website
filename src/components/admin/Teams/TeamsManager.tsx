@@ -569,6 +569,7 @@ export function TeamsManager({
                 show_public_player_names: draft.showPublicPlayerNames,
                 year_group:
                 parsedYearGroup,
+                eligibility_category: draft.eligibilityCategory || null,
                 gender:
                     draft.gender.trim() ||
                     null,
@@ -815,6 +816,7 @@ export function TeamsManager({
                     showPublicPlayerNames={showPublicPlayerNames}
                     yearGroup={yearGroup}
                     gender={gender}
+                    eligibilityCategory={editingTeam?.eligibility_category ?? ''}
                     division={division}
                     homeKitColour={
                         homeKitColour

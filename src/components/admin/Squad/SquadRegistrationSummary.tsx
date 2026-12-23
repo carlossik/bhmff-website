@@ -1,3 +1,4 @@
+import { SquadParticipantSex } from './SquadParticipantSex'
 import { clubFinanceService } from '../../../services/clubFinanceService'
 import type { ClubFinanceLedger } from '../../../types/clubFinanceTypes'
 import '../../../pages/public/registrationWizard.css'
@@ -135,6 +136,7 @@ export function SquadRegistrationSummary(props: ProfileProps) {
         <div className="squad-profile-body">
         {notice && <p role="status">{notice}</p>}
         {tab==='Overview' && <>
+            <SquadParticipantSex organisationId={organisationId} memberId={memberId} />
             <section className="squad-profile-card"><h3>Player information</h3>
                 <dl>{[['Team',props.team],['Season',props.season],['Squad number',props.number ?? 'Not assigned'],
                     ['Position',props.position || 'Not assigned'],['Registration date',summary?.submittedAt ? new Date(summary.submittedAt).toLocaleDateString('en-GB') : 'Not recorded'],

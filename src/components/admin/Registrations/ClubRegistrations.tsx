@@ -1,3 +1,4 @@
+import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import { RegistrationConfirmationStatus } from './RegistrationConfirmationStatus'
 import { StaffRegistrationCorrection } from './StaffRegistrationCorrection'
 import { Check } from 'lucide-react'
@@ -33,6 +34,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [workspace, setWorkspace] = useState<Workspace | null>(null)
     const [approvalDefault, setApprovalDefault] = useState<'review' | 'verified_individual'>('review')
     const [correctionLink, setCorrectionLink] = useState('')
+    const [teamCategories,setTeamCategories] = useState<Record<string,string | null>>({})
     const [scopeIndex, setScopeIndex] = useState('')
     const [declaration, setDeclaration] = useState('')
     const [version, setVersion] = useState('Draft 1')
@@ -62,7 +64,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     async function load() {
         const { data, error: failure } = await supabase.rpc('list_club_registration_workspace', { p_org: organisationId })
         if (failure) setError('Could not load registrations for this club.')
-        else setWorkspace(data)
+        else {
+            setWorkspace(data)
+            const teams = [...new Set<string>((data?.scopes ?? []).map((scope:Scope)=>scope.teamId))]
+            if (!teams.length) setTeamCategories({})
+            else {
+                const {data:categories} = await supabase.from('teams').select('id,eligibility_category')
+                    .eq('organisation_id',organisationId).in('id',teams)
+                setTeamCategories(Object.fromEntries((categories ?? []).map(team=>[team.id,team.eligibility_category])))
+            }
+        }
         const policy = await supabase.rpc('club_registration_approval_default', { p_org: organisationId })
         if (!policy.error) setApprovalDefault(policy.data)
     }
@@ -203,7 +214,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label>Team and season<select className={input} required value={scopeIndex} onChange={e => setScopeIndex(e.target.value)}>
                         <option value="">Select team and season</option>
-                        {workspace.scopes.map((scope, index) => <option key={scope.teamId + scope.seasonId} value={index}>{scope.label}</option>)}
+                        {workspace.scopes.map((scope, index) => <option key={scope.teamId + scope.seasonId} value={index}>{scope.label}{teamCategories[scope.teamId] && ' · '+eligibilityLabel(teamCategories[scope.teamId])}</option>)}
                     </select></label>
                     <label>Declaration<select className={input} required value={declaration} onChange={e => setDeclaration(e.target.value)}>
                         <option value="">Select version</option>

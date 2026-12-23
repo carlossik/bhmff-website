@@ -1,3 +1,4 @@
+import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import {
     useEffect,
     useMemo,
@@ -926,6 +927,7 @@ export function CompetitionTeamsManager() {
                                             </label>
 
                                             <div className="mt-4 flex flex-wrap gap-2">
+                                                {team.eligibility_category && <span>{eligibilityLabel(team.eligibility_category)}</span>}
                                                 {team.age_group && (
                                                     <span className="rounded-full bg-[color:var(--organisation-accent)]/10 px-2.5 py-1 text-xs font-semibold text-[color:var(--organisation-text)]/85">
                                                         {

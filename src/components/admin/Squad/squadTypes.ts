@@ -60,6 +60,7 @@ export interface ClubSquadMemberFormValues {
 }
 
 export interface ClubSquadCsvRow {
+    sex: string
     first_name: string
     last_name: string
     email: string

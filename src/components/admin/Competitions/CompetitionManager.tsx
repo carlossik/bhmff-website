@@ -243,6 +243,10 @@ const CompetitionManager: React.FC = () => {
 
             if (editingCompetition) {
                 const updates: UpdateCompetitionInput = {
+                    eligibility_category: values.eligibility_category,
+                    eligibility_sex_rule: values.eligibility_sex_rule,
+                    eligibility_born_from: values.eligibility_born_from,
+                    eligibility_born_through: values.eligibility_born_through,
                     sport_id: values.sport_id,
 
                     name: values.name,
@@ -265,6 +269,10 @@ const CompetitionManager: React.FC = () => {
                 const input: CreateCompetitionInput = {
                     organisation_id: currentOrganisationId,
 
+                    eligibility_category: values.eligibility_category,
+                    eligibility_sex_rule: values.eligibility_sex_rule,
+                    eligibility_born_from: values.eligibility_born_from,
+                    eligibility_born_through: values.eligibility_born_through,
                     sport_id: values.sport_id,
 
                     name: values.name,

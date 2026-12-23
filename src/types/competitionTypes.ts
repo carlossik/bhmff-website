@@ -15,7 +15,14 @@ export type CompetitionStatus =
     | 'COMPLETED'
     | 'ARCHIVED'
 
-export interface Competition {
+export interface CompetitionEligibility {
+    eligibility_category?: string | null
+    eligibility_sex_rule?: string | null
+    eligibility_born_from?: string | null
+    eligibility_born_through?: string | null
+}
+
+export interface Competition extends CompetitionEligibility {
     id: string
     organisation_id: string
 
@@ -37,7 +44,7 @@ export interface Competition {
     updated_at: string
 }
 
-export interface CreateCompetitionInput {
+export interface CreateCompetitionInput extends CompetitionEligibility {
     organisation_id: string
 
     // Multi-Sport
@@ -54,7 +61,7 @@ export interface CreateCompetitionInput {
     published?: boolean
 }
 
-export interface UpdateCompetitionInput {
+export interface UpdateCompetitionInput extends CompetitionEligibility {
     // Multi-Sport
     sport_id?: string
 

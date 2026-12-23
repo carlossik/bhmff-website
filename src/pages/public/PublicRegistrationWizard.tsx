@@ -1,3 +1,4 @@
+import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
@@ -10,7 +11,7 @@ export type PublicRegistrationContext = {
     club: string; team: string; season: string; ageGroup?: string; crest?: string
     primaryColour?: string; secondaryColour?: string; country?: string; individual: boolean
     registrationMode: 'youth' | 'adult'; declarationId: string; declarationVersion: string
-    declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
+    eligibilityCategory?: string | null; declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
 }
 
 const stages = ['Player details', 'Contact details', 'Emergency contacts', 'Medical information', 'Media permissions', 'Review and sign']
@@ -50,6 +51,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [sameAddress, setSameAddress] = useState(true)
+    const [sex,setSex] = useState('')
     const [player, setPlayer] = useState({ first: '', last: '', dob: '' })
     const [contact, setContact] = useState(emptyContact)
     const [preference, setPreference] = useState('none')
@@ -109,6 +111,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     async function advance(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (inFlight.current) return
+        if (step === 0 && !sex) { setError('Choose a sex option, including Prefer not to say.'); return }
         if (step === 0 && (!player.first.trim() || !player.last.trim() || (dateRequired && !player.dob))) {
             setError('Complete the player details.')
             return
@@ -177,7 +180,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 if (photoError) { setError('The private photograph could not be uploaded. Try again or remove it.'); return }
                 setUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc('submit_public_club_registration', {
+            const { data, error: failure } = await supabase.rpc('submit_public_registration_with_participant_sex', {
+                p_sex: sex,
                 p_secret: secret, p_request: request.current, p_declaration: context.declarationId,
                 p_first: player.first, p_last: player.last, p_dob: player.dob || null,
                 p_guardian: adult ? player.first.trim() + ' ' + player.last.trim() : contact.name,
@@ -213,7 +217,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 <div className="space-y-1">
                     <h1 className={(step < 0 ? 'text-2xl!' : 'text-lg!') + ' font-bold! normal-case! text-[var(--registration-text)]!'}>{context.club}</h1>
                     <p className={step < 0 ? 'font-semibold' : 'text-sm text-[var(--registration-text)]'}>{step < 0 ? 'Player Registration' : 'Club player registration'}</p>
-                    <p className="text-sm text-[var(--registration-progress-muted)]">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}</p>
+                    <p className="text-sm text-[var(--registration-progress-muted)]">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}{context.eligibilityCategory && ' · '+eligibilityLabel(context.eligibilityCategory)}</p>
                 </div>
             </header>
             {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
@@ -260,6 +264,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <label className="block">First name<input className={field} required maxLength={100} value={player.first} onChange={e => setPlayer({ ...player, first: e.target.value })} /></label>
                     <label className="block">Last name<input className={field} required maxLength={100} value={player.last} onChange={e => setPlayer({ ...player, last: e.target.value })} /></label>
                     <label className="block">Date of birth{!dateRequired && ' (optional)'}<input className={field} type="date" required={dateRequired} max={new Date().toISOString().slice(0, 10)} value={player.dob} onChange={e => setPlayer({ ...player, dob: e.target.value })} /></label>
+                    <ParticipantSexField value={sex} onChange={setSex} disabled={busy} />
                 </>}
                 {step === 0 && <RegistrationAddressFields label="Player residential address" field={field} address={playerAddress} onChange={setPlayerAddress} />}
                 {step === 1 && <>

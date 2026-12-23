@@ -1,3 +1,4 @@
+import { eligibilityCategories } from '../../../pages/public/ParticipantSexField'
 import React, {
     FormEvent,
     useEffect,
@@ -17,10 +18,11 @@ import type { Sport } from '../../../types/sportTypes'
 import type {
     Competition,
     CompetitionFormat,
+    CompetitionEligibility,
     CompetitionStatus,
 } from '../../../types/competitionTypes'
 
-export interface CompetitionFormData {
+export interface CompetitionFormData extends CompetitionEligibility {
     sport_id: string
     name: string
     slug: string
@@ -118,6 +120,10 @@ const createSlug = (value: string): string =>
 const getInitialFormData = (
     competition?: Competition
 ): CompetitionFormData => ({
+    eligibility_category: competition?.eligibility_category ?? '',
+    eligibility_sex_rule: competition?.eligibility_sex_rule ?? '',
+    eligibility_born_from: competition?.eligibility_born_from ?? '',
+    eligibility_born_through: competition?.eligibility_born_through ?? '',
     sport_id: competition?.sport_id ?? '',
     name: competition?.name ?? '',
     slug: competition?.slug ?? '',
@@ -331,6 +337,10 @@ export const CompetitionForm: React.FC<
         }
 
         await onSave({
+            eligibility_category: formData.eligibility_category || null,
+            eligibility_sex_rule: formData.eligibility_sex_rule || null,
+            eligibility_born_from: formData.eligibility_born_from || null,
+            eligibility_born_through: formData.eligibility_born_through || null,
             sport_id: formData.sport_id,
             name: formData.name.trim(),
             slug: formData.slug.trim(),
@@ -800,6 +810,31 @@ export const CompetitionForm: React.FC<
                         </div>
                     </div>
 
+                    <fieldset className="space-y-3 rounded-xl border border-[var(--organisation-border)] p-4">
+                        <legend className="font-semibold">Participant eligibility</legend>
+                        <label className="block">Eligibility category
+                            <select className="ml-2 rounded border p-2" value={formData.eligibility_category ?? ''}
+                                onChange={event=>setFormData({...formData,eligibility_category:event.target.value})}>
+                                <option value="">Not configured</option>
+                                {Object.entries(eligibilityCategories).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+                            </select>
+                        </label>
+                        <label className="block">Sex criterion from competition rules
+                            <select className="ml-2 rounded border p-2" value={formData.eligibility_sex_rule ?? ''}
+                                onChange={event=>setFormData({...formData,eligibility_sex_rule:event.target.value})}>
+                                <option value="">No criterion</option><option value="male">Male</option><option value="female">Female</option>
+                            </select>
+                        </label>
+                        <div className="flex flex-wrap gap-3">
+                            <label>Born on or after <input type="date" value={formData.eligibility_born_from ?? ''}
+                                max={formData.eligibility_born_through || undefined}
+                                onChange={event=>setFormData({...formData,eligibility_born_from:event.target.value})} /></label>
+                            <label>Born on or before <input type="date" value={formData.eligibility_born_through ?? ''}
+                                min={formData.eligibility_born_from || undefined}
+                                onChange={event=>setFormData({...formData,eligibility_born_through:event.target.value})} /></label>
+                        </div>
+                        <p className="text-sm">These criteria apply to this competition. Missing information and exceptions require staff review.</p>
+                    </fieldset>
                     <div className="flex flex-col-reverse gap-3 border-t border-[var(--organisation-border)] px-6 py-5 sm:flex-row sm:justify-end sm:px-8">
                         <button
                             type="button"

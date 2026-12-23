@@ -26,7 +26,7 @@ export function RegistrationAddressFields({ label, address, onChange, field }: {
             <input className={field} value={address[key]} autoComplete={autoComplete} maxLength={key === 'postcode' ? 24 : 160}
                 required={required} onChange={event => onChange({ ...address, [key]: event.target.value })} />
         </label>
-    return <fieldset className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+    return <fieldset className="registration-address-fields space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
         <legend className="font-semibold">{label}</legend>
         <label className="block">Country code
             <input className={field} list={id} value={address.country} autoComplete="country" required maxLength={2}

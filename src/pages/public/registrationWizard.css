@@ -197,3 +197,8 @@
     #admin .squad-profile-dialog[open] { height: 100dvh; }
     #admin .squad-profile-footer { margin-top: 12px; padding-top: 12px; }
 }
+
+.registration-wizard .registration-address-fields {
+    background: var(--registration-card);
+    border-color: var(--registration-pending);
+}
