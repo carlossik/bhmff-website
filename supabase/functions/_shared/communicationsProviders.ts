@@ -39,6 +39,7 @@ export type ProviderSendRequest = {
         bcc?: string[]
         attachments?: { filename: string; content: string }[]
         statusCallback?: string
+        threadHeaders?: { 'In-Reply-To': string; References: string }
     }
 }
 
@@ -242,6 +243,7 @@ async function sendResend(
                     `${senderName} update`,
                 text: request.body,
                 html: request.emailPresentation?.html ?? textToHtml(request.body),
+                headers: request.platform?.threadHeaders,
                 reply_to:
                     request.replyToEmail ??
                     undefined,

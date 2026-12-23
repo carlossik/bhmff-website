@@ -51,6 +51,9 @@ type Tab = typeof tabs[number]
 type InboundRow = { provider_id: string; sender: string; subject: string; received_at: string; unread: boolean }
 type InboundEmail = Omit<InboundRow, 'unread'> & {
     recipients: string[]
+    cc?: string[]
+    reply_to?: string[]
+    sent_replies?: { id: string; recipient: string; body: string; sent_at: string | null }[]
     body_text: string | null
     attachments?: { id: string; filename: string; size: number }[]
     skipped_attachments?: number
@@ -142,6 +145,8 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const [libraryId, setLibraryId] = useState('')
     const [startingId, setStartingId] = useState('')
     const [initialAddress, setInitialAddress] = useState('')
+    const [initialCc, setInitialCc] = useState('')
+    const [inboundReplyTo, setInboundReplyTo] = useState<string | null>(null)
     const [files, setFiles] = useState<File[]>([])
     const [history, setHistory] = useState(emptyHistory)
     const [channel, setChannel] = useState<Channel>('email')
@@ -328,6 +333,8 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
         setChannel(method)
         setStartingId(recipient)
         setInitialAddress('')
+        setInitialCc('')
+        setInboundReplyTo(null)
         setExtras([])
         setSubject(template?.subject ?? '')
         setBody(template?.body ?? '')
@@ -345,6 +352,26 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
         setSendReview([])
         setMissingWhatsApp(false)
         setOverlay('compose')
+    }
+    const replyToInbound = (email: InboundEmail, replyAll: boolean) => {
+        const mailbox = (value: string) => {
+            if (/[\r\n]/.test(value)) return ''
+            const address = (value.match(/<([^<>]+)>$/)?.[1] ?? value).trim().toLowerCase()
+            return /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(address) ? address : ''
+        }
+        const recipient = mailbox(email.reply_to?.[0] || email.sender)
+        if (!recipient) { setNotice('This email has no valid reply address.'); return }
+        const excluded = new Set([recipient, mailbox(email.sender), mailbox(directory.senderEmail || ''),
+            'support@tournamenthq.co.uk', 'support@iezoruakro.resend.app'])
+        const copies = replyAll ? [...new Set([...email.recipients, ...(email.cc ?? [])].map(mailbox))]
+            .filter(address => address && !excluded.has(address)) : []
+        if (copies.length > 10) { setNotice('This conversation has more than ten copy recipients. Use Reply or compose a new email.'); return }
+        openCompose('email')
+        setInboundReplyTo(email.provider_id)
+        setInitialAddress(recipient)
+        setInitialCc(copies.join(', '))
+        setCopy({ cc: copies.length > 0, bcc: false })
+        setSubject(/^(re:)/i.test(email.subject) ? email.subject.slice(0,200) : ('Re: '+(email.subject || '(No subject)')).slice(0,200))
     }
     const openContact = (id: string) => {
         setContactId(id)
@@ -424,6 +451,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                 targets: targets.map(item => ({ id: crypto.randomUUID(), contact_id: item.id })),
                 channel, subject, body, provider_template: providerTemplate, whatsapp_reply: replyMode, library_id: fields.get('library'),
                 cc, bcc, documents, operational_email: channel === 'email',
+                inbound_reply_to: channel === 'email' ? inboundReplyTo : null,
             })
             setReview(result.messages)
             setContactId('')
@@ -610,12 +638,16 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                         <div className="cc-bar"><h3>{openedEmail.subject || '(No subject)'}</h3>
                             <button type="button" className="cc-button" onClick={() => setOpenedEmail(null)}>Back to conversations</button></div>
                         <p>From {openedEmail.sender}</p><small>{readableDate(openedEmail.received_at)}</small>
+                        <div className="cc-bar">
+                            <button type="button" className="cc-button" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, false)}>Reply</button>
+                            <button type="button" className="cc-button" disabled={busy || !directory.channels.email} onClick={() => replyToInbound(openedEmail, true)}>Reply all</button>
+                        </div>
                         <p className="cc-body">{openedEmail.body_text ?? 'A plain-text version is unavailable.'}</p>
                         {openedEmail.attachments?.map(file => <button type="button" className="cc-button" key={file.id}
                             disabled={busy} onClick={() => downloadInboundPdf(openedEmail.provider_id, file.id)}>
                             Download {file.filename}
                         </button>)}
-                        {!!openedEmail.skipped_attachments && <small>{openedEmail.skipped_attachments} attachment(s) excluded by the PDF pilot limits.</small>}
+                        {!!openedEmail.skipped_attachments && <small>{openedEmail.skipped_attachments} attachment(s) were not imported under the attachment safety limits.</small>}
                         {openedEmail.thread && openedEmail.thread.length > 1 && <section className="cc-stack" aria-label="Email conversation">
                             <h4>In this conversation</h4>
                             {openedEmail.thread.map(row => <button type="button" className="cc-thread-row" key={row.provider_id}
@@ -625,6 +657,10 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                                 <small>{row.sender} · {readableDate(row.received_at)}</small>
                             </button>)}
                         </section>}
+                        {openedEmail.sent_replies?.map(message => <section key={message.id} className="cc-card">
+                            <strong>Reply sent to {message.recipient}</strong><small>{readableDate(message.sent_at)}</small>
+                            <p className="cc-body">{message.body}</p>
+                        </section>)}
                     </article>}
                     {!contactId && !openedEmail && <p className="cc-empty">Select a conversation to view its history.</p>}
             {contactId && whatsappThread.length > 0 && inboxFolder === 'inbox' && inboxChannel !== 'email' && <section className="cc-stack">
@@ -743,7 +779,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                                 <option key={item.id} value={addressFor(item, channel)!} label={item.name} />)}
                         </datalist>
                     </div>
-                    {channel === 'email' && copy.cc && <label className="cc-compose-row cc-wide"><span>Cc</span><input name="cc" type="email" multiple /></label>}
+                    {channel === 'email' && copy.cc && <label className="cc-compose-row cc-wide"><span>Cc</span><input name="cc" type="email" multiple defaultValue={initialCc} /></label>}
                     {channel === 'email' && copy.bcc && <label className="cc-compose-row cc-wide"><span>Bcc</span><input name="bcc" type="email" multiple /></label>}
                     {!!selected.length && <ul className="cc-wide cc-recipients" aria-label="Selected contacts">{selected.map(item => <li key={item.id}>
                         {item.name} · {addressFor(item, channel) ?? 'Missing address'}

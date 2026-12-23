@@ -164,7 +164,8 @@ export async function downloadDocument(request: Request) {
     })
 }
 
-export async function deliver(record: Message, name: string, preparedTemplate?: Awaited<ReturnType<typeof resolveWhatsAppTemplate>>) {
+export async function deliver(record: Message, name: string, preparedTemplate?: Awaited<ReturnType<typeof resolveWhatsAppTemplate>>,
+    threadHeaders?: { 'In-Reply-To': string; References: string }, supportReply = false) {
     const { id, channel } = record
     const callback = canonicalUrl() ? new URL(canonicalUrl()) : null
     if (callback) callback.search = new URLSearchParams({ twilio: 'status', message: id }).toString()
@@ -195,10 +196,10 @@ export async function deliver(record: Message, name: string, preparedTemplate?: 
     return sendWithProvider({
         channel, recipientName: name, email: channel === 'email' ? record.recipient : null,
         phone: channel === 'email' ? null : record.recipient, subject: record.subject,
-        body, senderName: 'TournamentHQ', replyToEmail: config('REPLY_TO') || null,
+        body, senderName: 'TournamentHQ', replyToEmail: supportReply ? 'support@tournamenthq.co.uk' : config('REPLY_TO') || null,
         providerTemplateRef: null, variables: {},
         platform: {
-            messageId: id, cc: channel === 'email' ? record.cc : undefined, bcc: channel === 'email' ? record.bcc : undefined,
+            messageId: id, threadHeaders, cc: channel === 'email' ? record.cc : undefined, bcc: channel === 'email' ? record.bcc : undefined,
             attachments: channel === 'email' ? record.documents : undefined,
             statusCallback: channel !== 'email' ? callback?.href : undefined,
         },

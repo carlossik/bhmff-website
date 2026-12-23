@@ -47,7 +47,7 @@ function requireResult<T>(result: { data: T; error: unknown }): T {
 
 async function send(admin: Admin, messageId: string, actorId: string | null) {
     const pending = requireResult(await admin.from('platform_customer_messages')
-        .select('contact_id,channel,cc,bcc,document_names,provider_template,whatsapp_reply,operational_email,platform_customer_contacts(name)')
+        .select('contact_id,channel,cc,bcc,document_names,provider_template,whatsapp_reply,operational_email,inbound_reply_to,platform_customer_contacts(name)')
         .eq('id', messageId).maybeSingle())
     if (!pending) throw new HttpError(404, 'Message not found.')
     const selected = channel(pending.channel)
@@ -60,6 +60,12 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     const preparedTemplate = selected === 'whatsapp' && !pending.whatsapp_reply
         ? await resolveWhatsAppTemplate(pending.provider_template, Boolean(pending.document_names.length))
         : undefined
+    const reply = pending.inbound_reply_to ? requireResult(await admin.from('platform_inbound_email')
+        .select('message_id,reference_ids').eq('provider_id', pending.inbound_reply_to).single()) : null
+    const rfcId = (value: string | null) => value && /^<[^<>\s@]+@[^<>\s@]+>$/.test(value) && value.length <= 256
+    const parent = reply?.message_id
+    const references = [...new Set([...(reply?.reference_ids ?? []).filter(rfcId), ...(parent ? [parent] : [])])].slice(-20)
+    const threadHeaders = parent && rfcId(parent) ? { 'In-Reply-To': parent, References: references.join(' ') } : undefined
     const [record] = requireResult(await admin.rpc('claim_platform_customer_send', { p_message: messageId, p_actor: actorId }))
     if (!record) throw new HttpError(409, 'Message cannot be sent. Check its current state, channel permission and sending limits.')
     let providerId: string | null = null
@@ -67,7 +73,7 @@ async function send(admin: Admin, messageId: string, actorId: string | null) {
     let metaFailure: MetaFailure | null = null
     try {
         const contact = pending.platform_customer_contacts as unknown as { name: string }
-        providerId = (await deliver(record, contact.name, preparedTemplate)).providerMessageId
+        providerId = (await deliver(record, contact.name, preparedTemplate, threadHeaders, Boolean(reply))).providerMessageId
         if (providerId) status = 'sent'
     } catch (error) {
         const code = (error as { providerHttpStatus?: number } | null)?.providerHttpStatus
@@ -177,7 +183,7 @@ Deno.serve(async request => {
                 const id = typeof input.email_id === 'string' ? input.email_id : ''
                 if (!uuid.test(id)) throw new HttpError(400, 'Invalid email.')
                 const email = requireResult(await admin.from('platform_inbound_email')
-                    .select('provider_id,sender,recipients,subject,body_text,received_at,thread_key,attachments,skipped_attachments')
+                    .select('provider_id,sender,recipients,cc,reply_to,subject,body_text,received_at,thread_key,attachments,skipped_attachments')
                     .eq('provider_id', id).maybeSingle())
                 if (!email) throw new HttpError(404, 'Email not found.')
                 const { error } = await admin.from('platform_inbound_email_read').upsert({
@@ -188,12 +194,17 @@ Deno.serve(async request => {
                     .select('provider_id,sender,subject,received_at')
                     .eq('thread_key', email.thread_key)
                     .order('received_at', { ascending: false }).order('provider_id', { ascending: false }).limit(50))
+                const relatedIds = [...new Set([id,...(thread ?? []).map(row => row.provider_id)])]
+                const sentReplies = requireResult(await admin.from('platform_customer_messages')
+                    .select('id,recipient,body,sent_at').in('inbound_reply_to',relatedIds)
+                    .in('status',['sent','delivered']).order('sent_at',{ascending:true}).limit(50))
                 const { attachments, thread_key: _threadKey, ...details } = email
                 return jsonResponse({ email: {
                     ...details,
                     attachments: (attachments as { id: string; filename: string; size: number }[])
                         .map(({ id, filename, size }) => ({ id, filename, size })),
                     thread: thread ?? [],
+                    sent_replies: sentReplies ?? [],
                 } })
             }
             case 'inbound_attachment': {
@@ -347,13 +358,27 @@ Deno.serve(async request => {
                 if (template) await resolveWhatsAppTemplate(template, Boolean(documents.length))
                 const renderedBody = template ? 'Approved WhatsApp template: ' + template
                     : value(input.body, whatsappReply ? 4096 : selected === 'sms' ? 1000 : 20000)
+                const inboundReplyTo = input.inbound_reply_to ? id(input.inbound_reply_to) : null
+                if (inboundReplyTo && (selected !== 'email' || recipients.length !== 1)) {
+                    throw new HttpError(400, 'An inbound email reply requires one To recipient.')
+                }
+                if (inboundReplyTo) {
+                    const source = requireResult(await admin.from('platform_inbound_email')
+                        .select('sender,reply_to').eq('provider_id', inboundReplyTo).maybeSingle())
+                    const raw = source?.reply_to?.[0] || source?.sender
+                    const replyAddress = typeof raw === 'string' && !/[\r\n]/.test(raw)
+                        ? (raw.match(/<([^<>]+)>$/)?.[1] ?? raw).trim().toLowerCase() : ''
+                    if (!emailPattern.test(replyAddress) || contacts?.[0]?.email?.toLowerCase() !== replyAddress) {
+                        throw new HttpError(400, 'The reply recipient must match the original email.')
+                    }
+                }
                 const title = subject(input.subject)
                 const result = await admin.from('platform_customer_messages').insert(recipients.map(target => {
                     const contact = contacts?.find(item => item.id === target.contact_id)
                     const recipient = selected === 'email' ? contact?.email : contact?.phone
                     if (!contact || !recipient) throw new HttpError(400, 'A selected contact has no address for this channel.')
                     return {
-                        ...target, sender_id: user.id, channel: selected, recipient, cc, bcc,
+                        ...target, sender_id: user.id, channel: selected, recipient, cc, bcc, inbound_reply_to: inboundReplyTo,
                         subject: title.replaceAll('{{name}}', () => contact.name).slice(0, 200),
                         body: renderedBody.replaceAll('{{name}}', () => contact.name),
                         provider_template: template, whatsapp_reply: whatsappReply, operational_email: operationalEmail, documents, document_names: documents.map(document => document.filename),

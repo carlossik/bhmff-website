@@ -32,7 +32,8 @@ function headerIds(input: unknown): string[] {
 
 export function extractInboundEmail(input: Record<string, unknown>, inbox: string) {
     const recipients = Array.isArray(input.to) ? input.to.filter((value): value is string => typeof value === 'string') : []
-    if (!intendedRecipient(recipients, [inbox.toLowerCase()])) return null
+    const copies = Array.isArray(input.cc) ? input.cc.filter((value): value is string => typeof value === 'string') : []
+    if (!intendedRecipient([...recipients,...copies], [inbox.toLowerCase()])) return null
     if (typeof input.from !== 'string' || !input.from.trim() || typeof input.created_at !== 'string' ||
         !Number.isFinite(Date.parse(input.created_at))) throw new Error('Malformed received email.')
     const headers = input.headers && typeof input.headers === 'object'
@@ -42,6 +43,7 @@ export function extractInboundEmail(input: Record<string, unknown>, inbox: strin
         reference_ids: [...new Set([...headerIds(headers.get('references')), ...headerIds(headers.get('in-reply-to'))])],
         sender: input.from.slice(0, 320),
         recipients: recipients.slice(0, 50).map(value => value.slice(0, 320)),
+        cc: copies.slice(0, 50).map(value => value.slice(0, 320)),
         reply_to: Array.isArray(input.reply_to) ? input.reply_to.filter(value => typeof value === 'string').slice(0, 20).map(value => value.slice(0, 320)) : [],
         subject: typeof input.subject === 'string' ? input.subject.slice(0, 500) : '',
         body_text: typeof input.text === 'string' ? input.text.slice(0, 100000) : null,
@@ -147,7 +149,7 @@ export async function receiveResendEmail(request: Request, makeAdmin = createAdm
     }
     const raw = await request.text()
     if (raw.length > 64000) return jsonResponse({ error: 'Webhook is too large.' }, 413)
-    let event: { type?: string; data?: { email_id?: string; to?: unknown; from?: unknown; subject?: unknown } }
+    let event: { type?: string; data?: { email_id?: string; to?: unknown; cc?: unknown; from?: unknown; subject?: unknown } }
     try {
         event = new Webhook(secret).verify(raw, Object.fromEntries(request.headers)) as typeof event
     } catch {
@@ -156,7 +158,7 @@ export async function receiveResendEmail(request: Request, makeAdmin = createAdm
     if (event?.type !== 'email.received') return jsonResponse({ ok: true, outcome: 'ignored_event' })
     if (pilot && !allowedPilotSender(event.data?.from, senders)) return jsonResponse({ ok: true, outcome: 'filtered_sender' })
     if (subjectText(event.data?.subject) === null) return jsonResponse({ ok: true, outcome: 'filtered_subject' })
-    if (!intendedRecipient(event.data?.to, mailboxes)) return jsonResponse({ ok: true, outcome: 'filtered_recipient' })
+    if (!intendedRecipient([...(Array.isArray(event.data?.to) ? event.data.to : []), ...(!pilot && Array.isArray(event.data?.cc) ? event.data.cc : [])], mailboxes)) return jsonResponse({ ok: true, outcome: 'filtered_recipient' })
     const id = event.data?.email_id
     if (typeof id !== 'string' || !providerIdPattern.test(id)) return jsonResponse({ error: 'Invalid email identifier.' }, 400)
     try {
@@ -171,16 +173,17 @@ export async function receiveResendEmail(request: Request, makeAdmin = createAdm
         if (!response.ok) throw new Error('Email retrieval failed.')
         const input = await response.json()
         if (input.id !== id) throw new Error('Retrieved email ID mismatch.')
-        const routedMailbox = intendedRecipient(input.to, mailboxes)
+        const routedMailbox = intendedRecipient([...(Array.isArray(input.to) ? input.to : []), ...(!pilot && Array.isArray(input.cc) ? input.cc : [])], mailboxes)
         const row = routedMailbox ? extractInboundEmail(input, routedMailbox) : null
         const subject = subjectText(input.subject)
         if (!row || subject === null || (pilot && !allowedPilotSender(input.from, senders))) {
             return jsonResponse({ ok: true, outcome: 'filtered_retrieved_message' })
         }
         const files = await retrieveAttachments(input.attachments, endpoint, apiKey, setting('PDF_SHA256'))
-        const { data, error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, ...files }, {
+        const { data, error } = await admin.from('platform_inbound_email').upsert({ provider_id: id, ...row, subject, support_mailbox: !pilot, ...files }, {
             onConflict: 'provider_id', ignoreDuplicates: true,
         }).select('provider_id').maybeSingle()
+        if (!pilot && error?.code === '23505') return jsonResponse({ ok: true, outcome: 'duplicate' })
         if (error) throw error
         return jsonResponse({ ok: true, outcome: data ? 'ingested' : 'duplicate' })
     } catch {
