@@ -1,5 +1,4 @@
 import { SquadRegistrationSummary } from './SquadRegistrationSummary'
-import { StatusBadge } from '../../ui/StatusBadge'
 import { SquadGuardianMatch } from './SquadGuardianMatch'
 import { GuardianRegistrationDialog, emptyGuardian, type GuardianDraft } from './GuardianDialog'
 import {
@@ -16,7 +15,7 @@ import type {
 } from 'react'
 import {
     Download,
-    Pencil,
+    MoreVertical,
     Plus,
     RefreshCw,
     Search,
@@ -1333,20 +1332,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                         Export CSV
                     </button>
 
-                    <button
-                        type="button"
-                        disabled={
-                            !seasonId ||
-                            !teamId
-                        }
-                        onClick={
-                            openCreate
-                        }
-                        className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008] disabled:opacity-40"
-                    >
-                        <Plus className="h-4 w-4" />
-                        Add Player
-                    </button>
+
                 </div>
             </section>
 
@@ -1362,7 +1348,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 </div>
             )}
 
-            <section className="grid gap-3 md:grid-cols-[minmax(220px,320px)_1fr_auto]">
+            <section className="grid gap-3 md:grid-cols-[minmax(220px,320px)_auto] md:justify-start">
                 <label className="text-sm font-semibold text-slate-300">
                     Season
                     <select
@@ -1407,27 +1393,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                     </select>
                 </label>
 
-                <label className="text-sm font-semibold text-slate-300">
-                    Search squad
-                    <span className="mt-1 flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-[#071009] px-3">
-                        <Search className="h-4 w-4 text-slate-500" />
 
-                        <input
-                            value={
-                                search
-                            }
-                            onChange={event =>
-                                setSearch(
-                                    event
-                                        .target
-                                        .value,
-                                )
-                            }
-                            placeholder="Name, position or number"
-                            className="w-full bg-transparent text-sm text-white outline-none"
-                        />
-                    </span>
-                </label>
 
                 <button
                     type="button"
@@ -1468,44 +1434,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 />
             )}
 
-            <section className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-xl border border-white/10 bg-[#0b1510] p-4">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        Squad size
-                    </span>
-                    <strong className="mt-1 block text-2xl text-white">
-                        {
-                            members.length
-                        }
-                    </strong>
-                </div>
 
-                <div className="rounded-xl border border-white/10 bg-[#0b1510] p-4">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        Registered
-                    </span>
-                    <strong className="mt-1 block text-2xl text-white">
-                        {
-                            members.filter(
-                                member =>
-                                    member.registration_status ===
-                                    'registered',
-                            ).length
-                        }
-                    </strong>
-                </div>
-
-                <div className="rounded-xl border border-white/10 bg-[#0b1510] p-4">
-                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                        Signing-on fees to chase
-                    </span>
-                    <strong className="mt-1 block text-2xl text-white">
-                        {
-                            outstandingCount
-                        }
-                    </strong>
-                </div>
-            </section>
 
             {(() => {
                 const profile = members.find(member => member.id === profileMemberId)
@@ -1517,208 +1446,66 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                     status={registrationOptions.find(option=>option.value===profile.registration_status)?.label ?? profile.registration_status}
                     fee={profile.sign_on_fee_amount} feeStatus={paymentOptions.find(option=>option.value===profile.sign_on_fee_status)?.label ?? profile.sign_on_fee_status}
                     guardianName={guardianStatuses.find(item=>item.player_id===profile.player.id)?.guardian_name}
-                    onBack={()=>setProfileMemberId(null)} onEdit={()=>openEdit(profile)} onManageGuardian={()=>setGuardianPlayer(profile)} />
+                    photoUrl={profile.player.photo_url} onBack={()=>setProfileMemberId(null)} onEdit={()=>{setProfileMemberId(null); openEdit(profile)}} onManageGuardian={()=>{setProfileMemberId(null); setGuardianPlayer(profile)}} />
             })()}
-            {!members.some(member => member.id === profileMemberId) &&             <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1510]">
-                <div className="overflow-x-auto">
-                    <table className="min-w-full text-left text-sm">
-                        <thead className="border-b border-white/10 bg-black/20 text-xs uppercase tracking-wide text-slate-500">
-                            <tr>
-                                <th className="px-4 py-3">
-                                    #
-                                </th>
-                                <th className="px-4 py-3">
-                                    Player
-                                </th>
-                                <th className="px-4 py-3">
-                                    Position
-                                </th>
-                                <th className="px-4 py-3">
-                                    Registration
-                                </th>
-                                <th className="px-4 py-3">
-                                    Signing-on
-                                </th>
-                                <th className="px-4 py-3 text-right">
-                                    Actions
-                                </th>
+            <section className="registration-squad-profile squad-roster" aria-label="Squad players">
+                <header className="squad-roster-header">
+                    <div><h2>Squad management</h2><p>{selectedTeamSeason?.team.name ?? 'Squad'}{selectedSeason && ' · Season '+selectedSeason.season_label}</p></div>
+                    <button type="button" disabled={!seasonId || !teamId} onClick={openCreate}><Plus size={16} /> Add player</button>
+                </header>
+                <dl className="squad-roster-stats">
+                    <div><dt>Squad size</dt><dd>{members.length}</dd></div>
+                    <div><dt>Registered</dt><dd>{members.filter(member=>member.registration_status==='registered').length}</dd></div>
+                    <div><dt>Fees to chase</dt><dd>{outstandingCount}</dd></div>
+                </dl>
+                <label className="squad-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search players</span>
+                    <input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search players…" />
+                </label>
+                <table>
+                    <thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Position</th>
+                        <th scope="col">Registration</th><th scope="col">Guardian</th><th scope="col">Signing-on</th>
+                        <th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+                    <tbody>
+                        {filteredMembers.length === 0 && <tr><td colSpan={7} className="p-5 text-center">
+                            {loading ? 'Loading squad…' : !seasonId || !teamId ? 'Select a season and team to manage its squad.' : 'No players found.'}
+                        </td></tr>}
+                        {filteredMembers.map(member => {
+                            const name = [member.player.first_name,member.player.last_name].filter(Boolean).join(' ')
+                            const guardian = guardianStatuses.find(row=>row.player_id===member.player.id)
+                            const guardianLabels: Record<string,string> = {linked:'Linked', required:'Guardian required', contact_required:'Review required', direct:'Direct contact'}
+                            const registered = member.registration_status === 'registered'
+                            function openProfile() { setProfileMemberId(member.id) }
+                            return <tr key={member.id} className="squad-player-row">
+                                <td className="squad-number">{member.squad_number ?? '—'}</td>
+                                <td className="squad-player"><button type="button" onClick={openProfile}>
+                                    <span className="squad-avatar" aria-hidden="true">{member.player.photo_url
+                                        ? <img src={member.player.photo_url} alt="" loading="lazy" />
+                                        : <UserRound size={17} />}</span><strong>{name}</strong>
+                                </button></td>
+                                <td className="squad-position"><span className="squad-mobile-label">Position </span>{member.position ?? '—'}</td>
+                                <td className={'squad-registration'+(registered?' squad-success':'')}>
+                                    {registrationOptions.find(option=>option.value===member.registration_status)?.label ?? member.registration_status}
+                                </td>
+                                <td className={'squad-guardian '+(guardian?.guardian_status==='linked'?'squad-success':guardian?.guardian_status==='direct'?'':'squad-attention')}>
+                                    <span className="squad-mobile-label">Guardian </span>{guardianLabels[guardian?.guardian_status ?? ''] ?? 'Status unavailable'}
+                                </td>
+                                <td className="squad-fee"><span className="squad-mobile-label">Signing-on </span>£{member.sign_on_fee_amount.toFixed(2)} · {paymentOptions.find(option=>option.value===member.sign_on_fee_status)?.label}</td>
+                                <td className="squad-actions"><details onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open=false}}
+                                    onKeyDown={event=>{if(event.key==='Escape'){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus()}}}>
+                                    <summary aria-label={'Actions for '+name}><MoreVertical size={16} aria-hidden="true" /></summary>
+                                    <div onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open')}}>
+                                        <button type="button" onClick={openProfile}>View profile</button>
+                                        <button type="button" onClick={()=>openEdit(member)}>Edit player</button>
+                                        {guardian?.guardian_status!=='direct' && <button type="button" onClick={()=>setGuardianPlayer(member)}>Manage Parent / Guardian</button>}
+                                        <button type="button" className="squad-danger" onClick={()=>setMemberToRemove(member)}>Remove player</button>
+                                    </div>
+                                </details></td>
                             </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-white/10">
-                            {loading && (
-                                <tr>
-                                    <td
-                                        colSpan={
-                                            6
-                                        }
-                                        className="px-4 py-12 text-center text-slate-400"
-                                    >
-                                        Loading squad...
-                                    </td>
-                                </tr>
-                            )}
-
-                            {!loading &&
-                                (!seasonId ||
-                                    !teamId) && (
-                                    <tr>
-                                        <td
-                                            colSpan={
-                                                6
-                                            }
-                                            className="px-4 py-12 text-center text-slate-400"
-                                        >
-                                            Select a season and team to manage its squad.
-                                        </td>
-                                    </tr>
-                                )}
-
-                            {!loading &&
-                                seasonId &&
-                                teamId &&
-                                filteredMembers.length ===
-                                    0 && (
-                                    <tr>
-                                        <td
-                                            colSpan={
-                                                6
-                                            }
-                                            className="px-4 py-12 text-center"
-                                        >
-                                            <Users className="mx-auto h-7 w-7 text-[#8cf566]" />
-
-                                            <strong className="mt-3 block text-white">
-                                                No squad players yet.
-                                            </strong>
-
-                                            <button
-                                                type="button"
-                                                onClick={
-                                                    openCreate
-                                                }
-                                                className="mt-3 text-sm font-bold text-[#8cf566]"
-                                            >
-                                                Add the first player
-                                            </button>
-                                        </td>
-                                    </tr>
-                                )}
-
-                            {!loading &&
-                                filteredMembers.map(
-                                    member => (
-                                        <tr
-                                            key={
-                                                member.id
-                                            }
-                                            className="text-slate-300"
-                                        >
-                                            <td className="px-4 py-3 font-black text-white">
-                                                {member.squad_number ??
-                                                    '—'}
-                                            </td>
-
-                                            <td className="px-4 py-3">
-                                                <div className="flex items-center gap-3">
-                                                    <button type="button" aria-label={'View profile of '+member.player.first_name+' '+member.player.last_name}
-                                                        className="grid h-9 w-9 place-items-center rounded-full bg-white/5"
-                                                        onClick={()=>setProfileMemberId(member.id)}><UserRound className="h-4 w-4" /></button>
-
-                                                    <div>
-                                                        <button type="button" className="block text-left font-bold text-white hover:underline" onClick={()=>setProfileMemberId(member.id)}>
-                                                            {member.player.first_name} {member.player.last_name}
-                                                        </button>
-
-                                                        <span className="text-xs text-slate-500">
-                                                            {(() => {
-                                                                const guardian = guardianStatuses.find(row => row.player_id === member.player.id)
-                                                                if (guardian?.guardian_name) return 'Parent / Guardian: ' + guardian.guardian_name
-                                                                return guardian?.guardian_status === 'direct' ? member.player.email : null
-                                                            })()}
-                                                        </span>
-                                                    </div>
-                                                </div>
-                                            </td>
-
-                                            <td className="px-4 py-3">
-                                                {member.position ??
-                                                    '—'}
-                                            </td>
-
-                                            <td className="px-4 py-3">
-                                                {
-                                                    registrationOptions.find(
-                                                        option =>
-                                                            option.value ===
-                                                            member.registration_status,
-                                                    )
-                                                        ?.label
-                                                }
-                                            </td>
-
-                                            <td className="px-4 py-3">
-                                                £
-                                                {member.sign_on_fee_amount.toFixed(
-                                                    2,
-                                                )}{' '}
-                                                ·{' '}
-                                                {
-                                                    paymentOptions.find(
-                                                        option =>
-                                                            option.value ===
-                                                            member.sign_on_fee_status,
-                                                    )
-                                                        ?.label
-                                                }
-                                            </td>
-
-                                            <td className="px-4 py-3 text-right">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        openEdit(
-                                                            member,
-                                                        )
-                                                    }
-                                                    className="mr-2 inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-[#8cf566]"
-                                                    title="Edit player"
-                                                >
-                                                    <Pencil className="h-4 w-4" />
-                                                </button>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setMemberToRemove(
-                                                            member,
-                                                        )
-                                                    }
-                                                    className="rounded-lg border border-red-400/20 px-3 py-2 text-xs font-bold text-red-200"
-                                                >
-                                                    Remove
-                                                </button>
-                                                {(() => {
-                                                    const current = guardianStatuses.find(row => row.player_id === member.player.id)?.guardian_status
-                                                    const label = current === 'linked' ? 'Guardian linked' : current === 'required' ? 'Guardian required'
-                                                        : current === 'contact_required' ? 'Contact details required' : current === 'direct' ? 'Direct contact' : 'Status unavailable'
-                                                    return <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                        <StatusBadge theme="dark" status={current === 'linked' ? 'confirmed' : current === 'required' ? 'failed' : current === 'contact_required' ? 'pending' : 'unknown'} label={label} />
-                                                        {current && current !== 'direct' && <button type="button" className="text-xs font-semibold text-lime-300"
-                                                            onClick={() => setGuardianPlayer(member)}>{current === 'linked' || current === 'contact_required' ? 'Manage Parent / Guardian' : 'Add Parent / Guardian'}</button>}
-                                                    </div>
-                                                })()}
-                                                <button type="button" className="mt-2 text-xs font-semibold text-lime-300"
-                                                    onClick={()=>setProfileMemberId(member.id)}>View profile</button>
-                                            </td>
-                                        </tr>
-                                    ),
-                                )}
-                        </tbody>
-                    </table>
-                </div>
-            </section>}
-
+                        })}
+                    </tbody>
+                </table>
+                <p className="squad-count">Showing {filteredMembers.length} of {members.length} players</p>
+            </section>
             {showForm &&
                 selectedTeamSeason && (
                     <div className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4 backdrop-blur-sm">

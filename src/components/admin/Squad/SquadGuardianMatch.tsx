@@ -293,6 +293,8 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
                                 setDestinationsConfirmed(false)
                                 setDetails(current => current && { ...current, phone_e164: current.whatsapp_e164 })
                             }}>Use the existing WhatsApp number as the mobile number</button>}
+                        {!adding && guardian?.has_relationship && !guardian.linked && original && validGuardianPhone(original.phone_e164 ?? '') &&
+                            <p className="text-amber-200">Contact details are recorded. Review the contact details for this player before using them for communications.</p>}
                         {!validGuardianPhone(details.phone_e164 ?? '') && <p className="text-amber-200">Enter a valid mobile number to save.</p>}
                         {!sharedNumber && !validGuardianPhone(details.whatsapp_e164 ?? '') && <p className="text-amber-200">Enter a valid alternative WhatsApp number.</p>}
                         <GuardianPreferences value={details.squad_contact_preference ?? 'none'} disabled={busy}

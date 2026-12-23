@@ -42,6 +42,9 @@
 .registration-squad-profile {
     --profile-page: #0b140e;
     --profile-card: #17291c;
+    --profile-input: #14241a;
+    --profile-attention: #fcd34d;
+    --profile-danger: #fca5a5;
     --profile-border: #304335;
     --profile-text: #f5f7f5;
     --profile-muted: #aabcaf;
@@ -54,6 +57,9 @@
 #admin[data-thq-appearance="contrast"] .registration-squad-profile {
     --profile-page: var(--thq-admin-background);
     --profile-card: var(--thq-admin-surface);
+    --profile-input: var(--thq-admin-input);
+    --profile-attention: var(--thq-admin-text);
+    --profile-danger: var(--thq-admin-danger);
     --profile-border: var(--thq-admin-border);
     --profile-text: var(--thq-admin-text);
     --profile-muted: var(--thq-admin-muted);
@@ -61,3 +67,100 @@
     --profile-on-accent: var(--thq-action-primary-fg);
     --profile-success: var(--thq-admin-success, var(--thq-admin-text));
 }
+
+#admin .squad-roster,
+#admin .squad-profile-dialog {
+    background: var(--profile-page);
+    color: var(--profile-text);
+    border: 1px solid var(--profile-border);
+    border-radius: 16px;
+    padding: 16px;
+}
+#admin :is(.squad-roster,.squad-profile-dialog) :focus-visible { outline: 2px solid var(--profile-accent); outline-offset: 3px; }
+#admin .squad-roster-header,
+#admin .squad-profile-header { display: flex; align-items: flex-start; gap: 12px; }
+#admin .squad-roster-header { justify-content: space-between; }
+#admin .squad-roster-header h2,
+#admin .squad-profile-header h2 { font-size: 1.25rem; font-weight: 700; margin: 0 0 8px; }
+#admin .squad-roster-header p,
+#admin .squad-profile-header p,
+#admin .squad-profile-card dt,
+#admin .squad-count { color: var(--profile-muted); font-size: .875rem; }
+#admin .squad-roster-header button,
+#admin .squad-profile-footer button:last-child { display: inline-flex; align-items: center; gap: 5px; background: var(--profile-accent); color: var(--profile-on-accent); padding: 10px; border-radius: 8px; min-height: 44px; }
+#admin .squad-roster-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+#admin .squad-roster-stats > div,
+#admin .squad-profile-card { padding: 12px; border-radius: 12px; background: var(--profile-card); }
+#admin .squad-roster-stats dt { font-size: .875rem; }
+#admin .squad-roster-stats dd { font-size: 1.4rem; font-weight: 700; margin-top: 6px; }
+#admin .squad-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--profile-border); border-radius: 8px; background: var(--profile-input); color: var(--profile-muted); padding: 0 10px; margin-bottom: 14px; }
+#admin .squad-search input { background: transparent; color: var(--profile-text); width: 100%; min-height: 42px; }
+#admin .squad-roster table { width: 100%; text-align: left; font-size: .875rem; }
+#admin .squad-roster th { color: var(--profile-muted); font-size: .75rem; font-weight: 700; text-align: left; padding: 5px 8px; }
+#admin .squad-roster td { padding: 8px; border-top: 1px solid color-mix(in srgb,var(--profile-border) 64%,transparent); }
+#admin .squad-player-row { height: 68px; }
+#admin .squad-player button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; }
+#admin .squad-avatar,
+#admin .squad-profile-photo { display: grid; place-items: center; overflow: hidden; flex: none; border-radius: 50%; background: color-mix(in srgb,var(--profile-card) 83%,var(--profile-muted)); color: var(--profile-muted); }
+#admin .squad-avatar { width: 34px; height: 34px; }
+#admin .squad-profile-photo { width: 68px; height: 68px; }
+#admin :is(.squad-avatar,.squad-profile-photo) img { width: 100%; height: 100%; object-fit: cover; }
+#admin .squad-success { color: var(--profile-success); }
+#admin .squad-attention { color: var(--profile-attention); }
+#admin .squad-danger { color: var(--profile-danger); }
+#admin .squad-actions details { position: relative; }
+#admin .squad-actions summary { cursor: pointer; list-style: none; display: grid; place-items: center; width: 36px; min-height: 36px; border: 1px solid var(--profile-border); border-radius: 8px; }
+#admin .squad-actions details > div { position: absolute; z-index: 2; right: 0; min-width: 200px; background: var(--profile-card); border: 1px solid var(--profile-border); border-radius: 8px; padding: 4px; }
+#admin .squad-actions button { display: block; width: 100%; text-align: left; padding: 9px; }
+#admin .squad-actions button:hover { background: var(--profile-page); }
+#admin .squad-count { margin-top: 12px; }
+#admin .squad-mobile-label { display: none; }
+
+#admin .squad-profile-dialog { position: fixed; inset: 0; margin: auto; width: min(768px,calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; }
+#admin .squad-profile-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+#admin .squad-profile-header { position: relative; padding-right: 44px; padding-bottom: 24px; border-bottom: 1px solid var(--profile-border); }
+#admin .squad-profile-header h2 { font-size: 1.45rem; }
+#admin .squad-profile-header p { margin-top: 8px; }
+#admin .squad-profile-header p svg { display: inline-block; vertical-align: text-bottom; }
+#admin .squad-profile-dismiss { position: absolute; right: 0; top: -8px; min-width: 44px; min-height: 44px; display: grid; place-items: center; color: var(--profile-muted); }
+#admin .squad-profile-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 20px 0 12px; }
+#admin .squad-profile-nav button { background: var(--profile-card); padding: 8px; border-radius: 7px; min-height: 36px; font-size: .875rem; font-weight: 650; }
+#admin .squad-profile-nav button[aria-pressed="true"] { background: var(--profile-accent); color: var(--profile-on-accent); }
+#admin .squad-profile-card + .squad-profile-card { margin-top: 12px; }
+#admin .squad-profile-card h3 { font-weight: 700; margin-bottom: 12px; }
+#admin .squad-profile-card dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+#admin .squad-profile-card dd { margin-top: 3px; }
+#admin .squad-registration-journey { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; text-align: center; }
+#admin .squad-registration-journey li { display: grid; justify-items: center; gap: 4px; font-size: .75rem; color: var(--profile-success); }
+#admin .squad-registration-journey li > span:first-child { display: grid; place-items: center; border-radius: 50%; width: 30px; height: 30px; background: #166534; color: #f5f7f5; }
+#admin .squad-declaration summary { display: flex; align-items: center; gap: 8px; cursor: pointer; min-height: 28px; }
+#admin .squad-declaration summary span { margin-left: auto; color: var(--profile-accent); }
+#admin .squad-declaration p { margin-top: 10px; }
+#admin .squad-profile-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--profile-border); }
+#admin .squad-profile-footer button:first-child { border: 1px solid var(--profile-border); border-radius: 8px; padding: 8px; }
+
+@media (max-width: 680px) {
+    #admin .squad-roster thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #admin .squad-roster :is(table,tbody) { display: block; }
+    #admin .squad-player-row { display: grid; grid-template-columns: minmax(22px,auto) 1fr 1fr 44px; align-items: center; gap: 4px; height: auto; padding: 8px 0; border-top: 1px solid var(--profile-border); }
+    #admin .squad-player-row td { border: 0; padding: 2px; overflow-wrap: anywhere; }
+    #admin .squad-player { grid-column: 2 / 4; grid-row: 1; }
+    #admin .squad-actions { grid-column: 4; grid-row: 1; }
+    #admin .squad-actions summary { width: 44px; min-height: 44px; }
+    #admin .squad-registration { grid-column: 2; }
+    #admin .squad-guardian { grid-column: 3 / 5; }
+    #admin .squad-position { grid-column: 2; }
+    #admin .squad-fee { grid-column: 3 / 5; }
+    #admin .squad-mobile-label { display: inline; color: var(--profile-muted); }
+    #admin .squad-profile-dialog { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; }
+    #admin .squad-profile-nav button { min-height: 44px; }
+}
+
+#admin .squad-roster-header h2,
+#admin .squad-profile-header h2 { color: var(--profile-text); }
+#admin .squad-profile-header .squad-success { color: var(--profile-success); }
+#admin .squad-roster :is(thead,tr,th,td) { background: transparent; }
+#admin .squad-roster th { color: var(--profile-accent); }
+#admin .squad-roster td { border-color: color-mix(in srgb,var(--profile-border) 58%,transparent); }
+#admin .squad-profile-card h3 { color: var(--profile-text); }
+#admin .squad-declaration summary svg { color: var(--profile-accent); }

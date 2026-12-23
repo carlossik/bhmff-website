@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 
-export function PrivateRegistrationPhoto({ path }: { path: string }) {
+export function PrivateRegistrationPhoto({ path, compact = false }: { path: string; compact?: boolean }) {
     const [source, setSource] = useState('')
     const [failed, setFailed] = useState(false)
     useEffect(() => {
@@ -21,6 +21,7 @@ export function PrivateRegistrationPhoto({ path }: { path: string }) {
 
     if (failed) return <p role="status">The private photograph could not be loaded.</p>
     if (!source) return <p role="status">Loading private photograph…</p>
+    if (compact) return <img src={source} alt="Private player photograph" />
     return <figure className="space-y-2">
         <img src={source} alt="Private player photograph" className="h-28 w-28 rounded-xl object-cover" />
         <details>

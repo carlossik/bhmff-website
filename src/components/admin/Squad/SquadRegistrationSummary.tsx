@@ -1,6 +1,6 @@
 import '../../../pages/public/registrationWizard.css'
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Pencil, UserRound } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, CircleCheck, FileCheck, UserRound, X } from 'lucide-react'
 import { PublicRegistrationReview } from '../Registrations/PublicRegistrationReview'
 import { RegistrationConfirmationStatus } from '../Registrations/RegistrationConfirmationStatus'
 import { supabase } from '../../../lib/supabaseClient'
@@ -14,7 +14,7 @@ type DigitalRegistration = {
 type ProfileProps = {
     organisationId: string; memberId: string; name: string; club: string; team: string; season: string
     ageGroup?: string | null; status: string; number?: number | null; position?: string | null
-    fee: number; feeStatus: string; guardianName?: string | null; onBack: () => void; onEdit: () => void; onManageGuardian: () => void
+    photoUrl?: string | null; fee: number; feeStatus: string; guardianName?: string | null; onBack: () => void; onEdit: () => void; onManageGuardian: () => void
 }
 type Guardian = { contact_id: string; guardian_name: string; submitted_name: string; submission_id: string }
 type Candidate = { contact_id: string; display_name: string; owner_team: string }
@@ -24,6 +24,8 @@ export function SquadRegistrationSummary(props: ProfileProps) {
     const [summary, setSummary] = useState<DigitalRegistration | null>(null)
     const [guardians, setGuardians] = useState<Guardian[]>([])
     const [tab, setTab] = useState('Overview')
+    const dialog = useRef<HTMLDialogElement>(null)
+    useEffect(() => { dialog.current?.showModal() }, [])
     const [notice, setNotice] = useState('')
     const [correcting, setCorrecting] = useState<Guardian | null>(null)
     const [candidates, setCandidates] = useState<Candidate[]>([])
@@ -86,41 +88,49 @@ export function SquadRegistrationSummary(props: ProfileProps) {
 
     const card = 'space-y-3 rounded-xl border border-white/10 bg-[var(--profile-card)] p-4'
     const primary = 'rounded-lg bg-[var(--profile-accent)] px-4 py-2 font-semibold text-[var(--profile-on-accent)] disabled:opacity-50'
-    const tabs = ['Overview','Guardians','Safeguarding','Finance','Attendance'] as const
-    return <section className="registration-squad-profile space-y-5 rounded-2xl border border-[var(--profile-border)] bg-[var(--profile-page)] p-4 text-[var(--profile-text)] sm:p-6" aria-label="Player profile">
-        <button type="button" className="flex items-center gap-2 text-[var(--profile-accent)]" onClick={props.onBack}><ArrowLeft size={16} /> Back to Squad</button>
-        <header className="flex flex-wrap items-center gap-4">
-            {summary?.photoPath ? <PrivateRegistrationPhoto path={summary.photoPath} /> : <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#263b2b] text-[var(--profile-accent)]"><UserRound /></span>}
-            <div className="min-w-0 flex-1 space-y-1">
-                <h2 className="text-xl font-bold">{props.name}</h2>
-                <p className="text-[var(--profile-muted)]">{props.club} · {props.team}</p>
-                <p className={props.status === 'Registered' ? 'text-[var(--profile-success)]' : 'text-[var(--profile-muted)]'}>{props.status}</p>
+    const tabs = ['Overview','Guardians','Safeguarding','Finance','Attendance','Registration communications'] as const
+    const registrationDate = summary?.approvedAt ? new Date(summary.approvedAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}) : 'Not recorded'
+    return <dialog ref={dialog} className="registration-squad-profile squad-profile-dialog" aria-labelledby="squad-profile-title"
+        onCancel={event=>{event.preventDefault();props.onBack()}}>
+        <header className="squad-profile-header">
+            <div className="squad-profile-photo">
+                {summary?.photoPath ? <PrivateRegistrationPhoto path={summary.photoPath} compact /> : props.photoUrl
+                    ? <img src={props.photoUrl} alt="" /> : <UserRound size={28} aria-hidden="true" />}
             </div>
-            <button type="button" className={primary+' inline-flex items-center gap-2'} onClick={props.onEdit}><Pencil size={15} /> Edit player</button>
+            <div>
+                <h2 id="squad-profile-title">{props.name}</h2>
+                <p>{props.club} · {props.team}</p>
+                <span className="sr-only">Season {props.season}</span>
+                <p className={props.status==='Registered'?'squad-success':undefined}>
+                    {props.status==='Registered' && <CircleCheck size={15} aria-hidden="true" />} {props.status}
+                </p>
+            </div>
+            <button type="button" className="squad-profile-dismiss" aria-label="Close player profile" onClick={props.onBack}><X size={17} /></button>
         </header>
-        <dl className="grid gap-2 sm:grid-cols-3">
-            {[['Season',props.season],['Age group',props.ageGroup || 'Not assigned'],['Registration', summary ? 'Approved' : props.status]].map(([label,value]) =>
-                <div className={card} key={label}><dt className="text-sm text-[var(--profile-muted)]">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
-        </dl>
-        <nav className="flex flex-wrap gap-4 border-b border-[var(--profile-border)]" aria-label="Player profile sections">
-            {tabs.map(label => <button type="button" key={label} aria-current={tab===label?'page':undefined}
-                className={'border-b-2 px-1 pb-2 ' + (tab===label?'border-[var(--profile-accent)] text-[var(--profile-accent)]':'border-transparent text-[var(--profile-muted)]')}
-                onClick={()=>setTab(label)}>{label}</button>)}
+        <nav className="squad-profile-nav" aria-label="Player profile sections">
+            {tabs.map(label=><button type="button" key={label} aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}
         </nav>
         {notice && <p role="status">{notice}</p>}
-        {tab==='Overview' && <div className="grid gap-3 sm:grid-cols-2">
-            <div className={card}><h3 className="font-bold">Personal details</h3><p>{props.name}</p>
-                <p className="text-[var(--profile-muted)]">{props.position || 'Position not assigned'}{props.number == null ? '' : ' · Squad number '+props.number}</p></div>
-            <button type="button" className={card+' text-left'} onClick={()=>setTab('Guardians')}><strong>Parent / guardian</strong><p className="text-[var(--profile-muted)]">{guardians[0]?.guardian_name || props.guardianName || 'Guardian relationships'}</p></button>
-            <button type="button" className={card+' text-left'} onClick={()=>setTab('Safeguarding')}><strong>Emergency contacts</strong><p className="text-[var(--profile-muted)]">Contacts and residential details</p></button>
-            <button type="button" className={card+' text-left'} onClick={()=>setTab('Safeguarding')}><strong>Medical information</strong><p className="text-[var(--profile-muted)]">Restricted safeguarding information</p></button>
-            <div className={card}><h3 className="font-bold">Registration documents</h3>
-                {summary ? <><p>Declaration {summary.declarationVersion} signed by {summary.signatureName}</p>
-                    <p className="text-[var(--profile-muted)]">Submitted {new Date(summary.submittedAt).toLocaleDateString()} · Approved {new Date(summary.approvedAt).toLocaleDateString()}</p></>
-                    : <p className="text-[var(--profile-muted)]">No approved digital declaration recorded.</p>}</div>
-            <button type="button" className={card+' text-left'} onClick={()=>setTab('Safeguarding')}><strong>Media permissions</strong><p className="text-[var(--profile-muted)]">Consent preferences and withdrawal history</p></button>
-            <div className={card+' sm:col-span-2'}><RegistrationConfirmationStatus organisationId={organisationId} memberId={memberId} /></div>
-        </div>}
+        {tab==='Overview' && <>
+            <section className="squad-profile-card"><h3>Player information</h3>
+                <dl>{[['Team',props.team],['Season',props.season],['Squad number',props.number ?? 'Not assigned'],
+                    ['Position',props.position || 'Not assigned'],['Registration date',registrationDate],
+                    ['Registration method',summary?'Online registration':'Not recorded']].map(([label,value])=>
+                    <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            </section>
+            {summary && <>
+                <section className="squad-profile-card"><h3>Registration journey</h3>
+                    <ol className="squad-registration-journey">{['Submitted','Reviewed','Approved','Enrolled'].map(stage=>
+                        <li key={stage}><span><Check size={15} aria-hidden="true" /></span>{stage}<span className="sr-only"> completed</span></li>)}</ol>
+                </section>
+                <details className="squad-profile-card squad-declaration">
+                    <summary><FileCheck size={17} aria-hidden="true" /> Signed registration declaration <span>View</span></summary>
+                    <p>Declaration {summary.declarationVersion} signed by {summary.signatureName}</p>
+                    <p>Submitted {new Date(summary.submittedAt).toLocaleDateString('en-GB')}</p>
+                </details>
+            </>}
+        </>}
+        {tab==='Registration communications' && <div className="squad-profile-card"><RegistrationConfirmationStatus organisationId={organisationId} memberId={memberId} /></div>}
         {tab==='Guardians' && <div className={card}>
             <h3 className="font-bold">Parent / guardian</h3>
             {guardians.map((guardian,index)=><div key={guardian.contact_id} className="space-y-2 border-b border-[var(--profile-border)] pb-3">
@@ -153,5 +163,6 @@ export function SquadRegistrationSummary(props: ProfileProps) {
                 </dl>}
         </div>}
         {tab==='Finance' && <div className={card}><h3 className="font-bold">Signing-on fee</h3><p>£{props.fee.toFixed(2)} · {props.feeStatus}</p></div>}
-    </section>
+        <footer className="squad-profile-footer"><button type="button" onClick={props.onBack}>Close</button><button type="button" className={primary} onClick={props.onEdit}>Edit player</button></footer>
+    </dialog>
 }
