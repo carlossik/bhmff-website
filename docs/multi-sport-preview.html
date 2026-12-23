@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TournamentHQ · Competition preview</title>
+<link rel="stylesheet" href="../src/styles/adminTournamentHQTheme.css">
+<link rel="stylesheet" href="../src/styles/adminAppearance.css">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 "Segoe UI",sans-serif}
+#admin{--a:var(--thq-admin-accent);--panel:var(--thq-admin-surface);--edge:var(--thq-admin-border);--dim:var(--thq-admin-muted);min-height:100vh;color:var(--thq-admin-text);background:var(--thq-admin-background);font-variant-numeric:tabular-nums}
+header,nav,.row,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,article,aside{background:var(--panel);border:1px solid var(--edge)}
+header{padding:14px 5%}img{width:205px;display:block;background:#10190f;padding:8px;border-radius:8px}
+main{width:min(1120px,92%);margin:auto;padding:32px 0}
+button,select{color:inherit;background:var(--thq-admin-input);border:1px solid var(--edge);border-radius:9px;padding:10px 14px;font:600 14px/1.5 inherit;font-family:inherit;font-weight:600;cursor:pointer;min-height:44px}
+button[aria-pressed=true],.pill{background:var(--a);color:var(--thq-admin-on-accent)}
+.pill{padding:5px 12px;border-radius:24px;font-size:13px;font-weight:700}
+h1,h2,p{margin:0}h1{font-size:clamp(27px,4vw,39px);letter-spacing:-.035em}h2{font-size:20px;letter-spacing:-.02em}
+small,p,th,dt{color:var(--dim)}small,th{font-size:12px;text-transform:uppercase;letter-spacing:.09em;font-weight:700}
+nav{justify-content:start;margin:24px 0 16px}
+section{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+article,aside{border-radius:18px;padding:24px;min-width:0}
+.score{display:flex;align-items:center;justify-content:space-around;text-align:center;margin:26px 0}
+.score div{flex:1;font-weight:600}strong{font-size:clamp(32px,5vw,60px);letter-spacing:-.045em;line-height:1.2;color:var(--a)}
+i{display:grid;place-items:center;background:var(--thq-admin-surface-elevated);border:1px solid var(--edge);width:50px;height:50px;margin:0 auto 7px;border-radius:50%;font-style:normal;color:var(--a);font-weight:800}
+table{border-collapse:collapse;width:100%;text-align:right}td,th{border-top:1px solid var(--edge);padding:12px 5px}td:first-child,th:first-child{text-align:left}td:last-child{font-weight:700;color:var(--a)}
+dl{margin:12px 0 0}dl div{padding:10px 0;border-top:1px solid var(--edge)}dd{margin:0;font-weight:600}
+.note{border-left:3px solid var(--a);padding:12px 16px;background:var(--thq-admin-surface-elevated);margin-top:18px;border-radius:0 10px 10px 0}
+.note p{margin-top:4px}footer{margin-top:20px;color:var(--dim);font-size:13px}
+@media(max-width:800px){section{grid-template-columns:1fr}header,.row{flex-wrap:wrap}header{padding:12px 4%}img{width:155px}.controls{width:100%}select{max-width:50%}main{padding-top:20px}article,aside{padding:16px}nav{gap:6px}button{flex:1;padding:8px 5px}th{font-size:10px}td{font-size:13px}td,th{padding:11px 3px}.score{font-size:13px}.score div{max-width:30%}}
+</style>
+<body><div id="admin" data-thq-appearance="classic">
+<header><img alt="TournamentHQ" src="../public/assets/tournamenthq-logo.png"><small>Design preview</small>
+<div class="controls"><select id="sport" aria-label="Competition"><option>Basketball</option><option>Golf</option></select>
+<select id="mode" aria-label="Appearance"><option value="classic">TournamentHQ Classic</option><option value="light">Light mode</option><option value="dark">Dark mode</option><option value="contrast">High contrast</option><option value="system">System default</option></select></div></header>
+<main><small id="crumb"></small><h1 id="title"></h1><p id="subtitle"></p>
+<nav><button>Results</button><button>Fixtures</button><button>Standings</button></nav>
+<section aria-live="polite"><article id="board"></article><aside><h2>Competition rules</h2><dl id="rules"></dl></aside></section>
+<footer>Illustrative data only · Switch competitions or appearance to compare views. No changes are saved.</footer></main></div>
+<script>
+const el=id=>document.getElementById(id), tabs=[...document.querySelectorAll('nav button')]
+const dark=matchMedia('(prefers-color-scheme: dark)'), forced=matchMedia('(forced-colors: active)')
+function theme(){const m=el('mode').value;el('admin').dataset.thqAppearance=forced.matches?'contrast':m==='system'?(dark.matches?'dark':'light'):m}
+el('mode').onchange=theme;dark.onchange=forced.onchange=theme;theme()
+function table(data){return '<table>'+data.split('|').map((row,i)=>{const t=i?'td':'th';return '<tr>'+row.split(',').map(v=>'<'+t+'>'+v+'</'+t+'>').join('')+'</tr>'}).join('')+'</table>'}
+function note(label,body){return '<div class="note"><b>'+label+'</b><p>'+body+'</p></div>'}
+let page=0
+function render(){
+const golf=el('sport').selectedIndex===1
+el('crumb').textContent='Competitions  /  '+el('sport').value
+el('title').textContent=golf?'Meadow Open':'Riverside Cup'
+el('subtitle').textContent=golf?'Individual stroke play · 6 players · Meadow Links':'5v5 basketball · 4 teams · Riverside Arena'
+tabs[1].textContent=golf?'Tee times':'Fixtures'
+tabs[2].textContent=golf?'Leaderboard':'Standings'
+tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===page))
+const data=golf?['Entry|Individual','Format|9 holes · Par 36','Ranking|Lowest gross total','Ties|Share position','Officials|Starter and scorer']:['Entry|Team · 5 on court','Format|4 × 10 min · 5 min overtime','Ranking|Win 2 · Loss 1','Ties|Point difference, then points for','Officials|2 referees and a scorer']
+el('rules').innerHTML=data.map(x=>'<div><dt>'+x.replace('|','</dt><dd>')+'</dd></div>').join('')
+const head=(title,status)=>'<div class="row"><h2>'+title+'</h2><span class="pill">'+status+'</span></div>'
+el('board').innerHTML=golf?[
+head('Alex Reed · Scorecard','Verified')+'<div class="score"><strong>34</strong><div>Gross strokes</div><strong>−2</strong><div>To par</div></div>'+table('Hole,1,2,3,4,5,6,7,8,9|Par,4,4,3,5,4,4,3,5,4|Strokes,4,3,3,5,4,4,2,5,4')+note('Score checked','All nine holes recorded. The scorer confirmed the card.'),
+head('First tee','Round 1')+table('Start,Playing group|08:00,A. Reed · J. Park · R. Fox|08:12,S. Khan · T. Hill · E. Roy')+note('AI Tournament Director','Two groups of three, 12 minutes apart. Each player submits a separate card.'),
+head('Final leaderboard','9 holes')+table('Player,Rank,Gross,To par|Alex Reed,1,34,−2|Jo Park,2,35,−1|Sam Khan,2,35,−1|Rae Fox,4,36,E|Toni Hill,5,38,+2|Eli Roy,6,40,+4')
+][page]:[
+head('Round 1 · Court A','Final')+'<div class="score"><div><i>NH</i>North Hawks</div><strong>78 – 72</strong><div><i>CV</i>City Vipers</div></div>'+table('Team,Q1,Q2,Q3,Q4,Total|Hawks,18,21,17,22,78|Vipers,20,16,19,17,72')+note('Court B · Final','West Lions 64 – 61 East Bears'),
+head('Round 2 · Saturday','Draft')+table('Court,Start,Match|A,10:00,Hawks v Lions|B,10:00,Vipers v Bears')+note('AI Tournament Director','Both courts are available until 11:30. Assign a second referee on Court B before publishing.'),
+head('League table','Round 1')+table('Team,W,L,For,Agst,Diff,Pts|Hawks,1,0,78,72,+6,2|Lions,1,0,64,61,+3,2|Bears,0,1,61,64,−3,1|Vipers,0,1,72,78,−6,1')+note('How teams are ranked','Hawks and Lions have two league points each. Hawks lead on point difference.')
+][page]
+}
+tabs.forEach((b,i)=>b.onclick=()=>{page=i;render()});el('sport').onchange=render;render()
+</script></body></html>
