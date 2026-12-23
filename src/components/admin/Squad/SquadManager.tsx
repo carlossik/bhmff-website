@@ -308,6 +308,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [guardianChoices, setGuardianChoices] = useState<{ contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]>([])
     const [guardianLoadError, setGuardianLoadError] = useState(false)
     const [profileMemberId, setProfileMemberId] = useState<string | null>(null)
+    const [profileTab, setProfileTab] = useState('Overview')
     const [guardianPlayer, setGuardianPlayer] = useState<ClubSquadMember | null>(null)
     const [guardianStatuses, setGuardianStatuses] = useState<Awaited<ReturnType<typeof clubSquadService.guardianStatuses>>>([])
 
@@ -1444,8 +1445,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                     team={selectedTeamSeason?.team.name ?? 'Squad'} ageGroup={selectedTeamSeason?.team.age_group}
                     season={selectedSeason?.season_label ?? 'Current season'} position={profile.position} number={profile.squad_number}
                     status={registrationOptions.find(option=>option.value===profile.registration_status)?.label ?? profile.registration_status}
-                    fee={profile.sign_on_fee_amount} feeStatus={paymentOptions.find(option=>option.value===profile.sign_on_fee_status)?.label ?? profile.sign_on_fee_status}
-                    guardianName={guardianStatuses.find(item=>item.player_id===profile.player.id)?.guardian_name}
+                    playerId={profile.player.id} seasonId={seasonId} initialTab={profileTab} adult={profile.player.squad_age_classification==='adult'}
                     photoUrl={profile.player.photo_url} onBack={()=>setProfileMemberId(null)} onEdit={()=>{setProfileMemberId(null); openEdit(profile)}} onManageGuardian={()=>{setProfileMemberId(null); setGuardianPlayer(profile)}} />
             })()}
             <section className="registration-squad-profile squad-roster" aria-label="Squad players">
@@ -1472,12 +1472,12 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                         {filteredMembers.map(member => {
                             const name = [member.player.first_name,member.player.last_name].filter(Boolean).join(' ')
                             const guardian = guardianStatuses.find(row=>row.player_id===member.player.id)
-                            const guardianLabels: Record<string,string> = {linked:'Linked', required:'Guardian required', contact_required:'Review required', direct:'Direct contact'}
+                            const guardianLabels: Record<string,string> = {linked:'Linked', required:'Guardian missing', contact_required:'Review required', direct:'Not applicable'}
                             const registered = member.registration_status === 'registered'
-                            function openProfile() { setProfileMemberId(member.id) }
+                            function openProfile(tab='Overview') { setProfileTab(tab); setProfileMemberId(member.id) }
                             return <tr key={member.id} className="squad-player-row">
                                 <td className="squad-number">{member.squad_number ?? '—'}</td>
-                                <td className="squad-player"><button type="button" onClick={openProfile}>
+                                <td className="squad-player"><button type="button" onClick={()=>openProfile()}>
                                     <span className="squad-avatar" aria-hidden="true">{member.player.photo_url
                                         ? <img src={member.player.photo_url} alt="" loading="lazy" />
                                         : <UserRound size={17} />}</span><strong>{name}</strong>
@@ -1486,15 +1486,15 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                 <td className={'squad-registration'+(registered?' squad-success':'')}>
                                     {registrationOptions.find(option=>option.value===member.registration_status)?.label ?? member.registration_status}
                                 </td>
-                                <td className={'squad-guardian '+(guardian?.guardian_status==='linked'?'squad-success':guardian?.guardian_status==='direct'?'':'squad-attention')}>
-                                    <span className="squad-mobile-label">Guardian </span>{guardianLabels[guardian?.guardian_status ?? ''] ?? 'Status unavailable'}
+                                <td className={'squad-guardian '+(guardian?.guardian_status==='linked'?'squad-success':guardian?.guardian_status==='direct'?'':guardian?.guardian_status==='required'?'squad-danger':'squad-attention')}>
+                                    <span className="squad-mobile-label">Guardian </span>{guardian?.guardian_status==='contact_required' ? <button type="button" className="squad-profile-link" onClick={()=>openProfile('Guardians')} aria-label={'Review guardian details for '+name}>Review required ⓘ</button> : guardianLabels[guardian?.guardian_status ?? ''] ?? 'Status unavailable'}
                                 </td>
                                 <td className="squad-fee"><span className="squad-mobile-label">Signing-on </span>£{member.sign_on_fee_amount.toFixed(2)} · {paymentOptions.find(option=>option.value===member.sign_on_fee_status)?.label}</td>
                                 <td className="squad-actions"><details onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open=false}}
                                     onKeyDown={event=>{if(event.key==='Escape'){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus()}}}>
                                     <summary aria-label={'Actions for '+name}><MoreVertical size={16} aria-hidden="true" /></summary>
                                     <div onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open')}}>
-                                        <button type="button" onClick={openProfile}>View profile</button>
+                                        <button type="button" onClick={()=>openProfile()}>View profile</button>
                                         <button type="button" onClick={()=>openEdit(member)}>Edit player</button>
                                         {guardian?.guardian_status!=='direct' && <button type="button" onClick={()=>setGuardianPlayer(member)}>Manage Parent / Guardian</button>}
                                         <button type="button" className="squad-danger" onClick={()=>setMemberToRemove(member)}>Remove player</button>

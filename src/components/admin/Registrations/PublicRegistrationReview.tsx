@@ -8,10 +8,11 @@ type PublicReviewDetails = {
     media: Record<string, boolean>
     permissionVersion: string
     withdrawnMedia: string[]
-    medicalReviewRequired: boolean
+    medicalReviewRequired: boolean | null
+    participationClearance?: string
 }
 
-export function PublicRegistrationReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
+export function PublicRegistrationReview({ organisationId, submissionId, profile = false }: { organisationId: string; submissionId: string; profile?: boolean }) {
     const [details, setDetails] = useState<PublicReviewDetails | null>(null)
     const [finished, setFinished] = useState(false)
     const [medical, setMedical] = useState<{ medical: { choice: string; details?: string; instructions?: string; conditions?: string[] }; participationClearance: string } | null>(null)
@@ -95,9 +96,13 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
         highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
         promotion: 'Promotional and marketing materials',
     }
+    const clearance = medical?.participationClearance ?? details.participationClearance
+    const Card = profile ? 'details' : 'section'
+    const surface = profile ? 'squad-profile-card' : 'rounded-xl bg-[#17291c] p-3'
     return <div className="space-y-3">
-        <details className="rounded-xl bg-[#17291c] p-3">
-            <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
+        {profile && <section className="squad-profile-card"><h3>Participation clearance</h3><p>{clearance==='cleared'?'Cleared for participation':clearance==='hold'?'On hold':'Clearance not confirmed'}</p></section>}
+        <details className={surface}>
+            <summary className="cursor-pointer font-semibold">Emergency contacts{profile && ' · '+[details.emergencyPrimary,details.emergencySecondary].filter(Boolean).length+' recorded'}</summary>
             {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <section key={index} className="mt-3 space-y-1 break-words">
                 <h4 className="font-semibold">{index === 0 ? 'Primary emergency contact' : 'Secondary emergency contact'}</h4>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
@@ -108,8 +113,8 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                 </dl>
             </section>)}
         </details>
-        <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
-            <p>{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : 'Medical declaration recorded.'}</p>
+        <Card className={surface+' space-y-2'}>{profile && <summary>Medical declaration</summary>}
+            <p>{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : details.medicalReviewRequired===false?'Medical declaration recorded.':'Medical declaration not provided.'}</p>
             <button type="button" disabled={busy} className="font-semibold text-lime-300"
                 aria-expanded={Boolean(medical)} onClick={() => medical ? setMedical(null) : void reviewMedical()}>
                 {medical ? 'Close medical declaration' : 'Open restricted medical declaration'}
@@ -125,9 +130,9 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                     <button type="button" disabled={busy || medical.participationClearance === 'hold'} onClick={() => void reviewMedical('hold')}>Place on hold</button>
                 </div>
             </div>}
-        </section>
-        <details className="rounded-xl bg-[#17291c] p-3">
-            <summary className="cursor-pointer font-semibold">Media permissions</summary>
+        </Card>
+        <details className={surface}>
+            <summary className="cursor-pointer font-semibold">Media permissions{profile && ' · '+Object.values(details.media ?? {}).filter(Boolean).length+' permitted'}</summary>
             <dl className="mt-2 space-y-2">
                 {Object.entries(labels).map(([key, label]) => <div key={key} className="flex flex-wrap justify-between gap-2">
                     <dt>{label}</dt><dd>{details.withdrawnMedia.includes(key) ? 'Withdrawn' : details.media[key] ? 'Permitted' : 'Not permitted'}</dd>

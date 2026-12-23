@@ -1,6 +1,8 @@
+import { clubFinanceService } from '../../../services/clubFinanceService'
+import type { ClubFinanceLedger } from '../../../types/clubFinanceTypes'
 import '../../../pages/public/registrationWizard.css'
 import { useEffect, useRef, useState } from 'react'
-import { Check, CircleCheck, FileCheck, UserRound, X } from 'lucide-react'
+import { Check, CircleCheck, FileCheck, Mail, Phone, UserRound, Users, X } from 'lucide-react'
 import { PublicRegistrationReview } from '../Registrations/PublicRegistrationReview'
 import { RegistrationConfirmationStatus } from '../Registrations/RegistrationConfirmationStatus'
 import { supabase } from '../../../lib/supabaseClient'
@@ -14,16 +16,18 @@ type DigitalRegistration = {
 type ProfileProps = {
     organisationId: string; memberId: string; name: string; club: string; team: string; season: string
     ageGroup?: string | null; status: string; number?: number | null; position?: string | null
-    photoUrl?: string | null; fee: number; feeStatus: string; guardianName?: string | null; onBack: () => void; onEdit: () => void; onManageGuardian: () => void
+    photoUrl?: string | null; playerId: string; seasonId: string; initialTab?: string; adult: boolean; onBack: () => void; onEdit: () => void; onManageGuardian: () => void
 }
 type Guardian = { contact_id: string; guardian_name: string; submitted_name: string; submission_id: string }
+type LinkedGuardian = { contact_id: string; full_name: string; relationship: string | null; is_primary: boolean; email: string | null; phone: string | null; preference: string | null; contact_state: string; authority_recorded: boolean; review_reason: string | null }
+type Session = { id: string; title: string; event_type: string; starts_at: string; ends_at: string; timezone: string; status: string; response: string | null; attendance: string | null }
 type Candidate = { contact_id: string; display_name: string; owner_team: string }
 
 export function SquadRegistrationSummary(props: ProfileProps) {
     const { organisationId, memberId } = props
     const [summary, setSummary] = useState<DigitalRegistration | null>(null)
     const [guardians, setGuardians] = useState<Guardian[]>([])
-    const [tab, setTab] = useState('Overview')
+    const [tab, setTab] = useState(props.initialTab ?? 'Overview')
     const dialog = useRef<HTMLDialogElement>(null)
     useEffect(() => { dialog.current?.showModal() }, [])
     const [notice, setNotice] = useState('')
@@ -33,11 +37,21 @@ export function SquadRegistrationSummary(props: ProfileProps) {
     const [reason, setReason] = useState('')
     const [confirmed, setConfirmed] = useState(false)
     const [busy, setBusy] = useState(false)
-    const [attendance,setAttendance] = useState<{ attendance: string }[] | null>(null)
+    const [linked,setLinked] = useState<LinkedGuardian[] | null>(null)
+    const [guardianUnavailable,setGuardianUnavailable] = useState(false)
+    const [sessions,setSessions] = useState<Session[] | null>(null)
+    const [ledger,setLedger] = useState<ClubFinanceLedger | null>(null)
+    const [tabError,setTabError] = useState('')
+    const [historyType,setHistoryType] = useState('')
+    const [historyFrom,setHistoryFrom] = useState('')
+    const [historyVisible,setHistoryVisible] = useState(false)
 
     async function loadGuardians() {
         const { data } = await supabase.rpc('get_staff_registration_guardian_association', { p_org:organisationId,p_member:memberId })
         setGuardians(data ?? [])
+        const details = await supabase.rpc('get_squad_profile_guardians', { p_org:organisationId,p_member:memberId })
+        setGuardianUnavailable(Boolean(details.error))
+        setLinked(details.data ?? [])
     }
 
     useEffect(() => {
@@ -49,13 +63,22 @@ export function SquadRegistrationSummary(props: ProfileProps) {
     }, [organisationId,memberId])
 
     useEffect(() => {
-        if (tab!=='Attendance') return
         let active=true
-        void supabase.from('club_calendar_attendance').select('attendance').eq('squad_member_id',memberId).then(({data,error})=>{
-            if(active) setAttendance(error?null:data??[])
-        })
+        setTabError('')
+        if (tab==='Attendance') {
+            void supabase.rpc('get_squad_profile_sessions',{p_org:organisationId,p_member:memberId}).then(({data,error})=>{
+                if (!active) return
+                if (error) setTabError('Session history is unavailable.')
+                else setSessions(data ?? [])
+            })
+        }
+        if (tab==='Finance') {
+            void clubFinanceService.getMemberLedger(organisationId,props.playerId,props.seasonId).then(result=>{
+                if (active) setLedger(result)
+            },()=>{if(active) setTabError('Financial records are unavailable to your account.')})
+        }
         return ()=>{active=false}
-    },[tab,memberId])
+    },[tab,organisationId,memberId,props.playerId,props.seasonId])
 
     async function openCorrection(guardian: Guardian) {
         setCorrecting(guardian)
@@ -88,7 +111,7 @@ export function SquadRegistrationSummary(props: ProfileProps) {
 
     const card = 'space-y-3 rounded-xl border border-white/10 bg-[var(--profile-card)] p-4'
     const primary = 'rounded-lg bg-[var(--profile-accent)] px-4 py-2 font-semibold text-[var(--profile-on-accent)] disabled:opacity-50'
-    const tabs = ['Overview','Guardians','Safeguarding','Finance','Attendance','Registration communications'] as const
+    const tabs = ['Overview','Guardians','Safeguarding','Finance','Attendance'] as const
     const registrationDate = summary?.approvedAt ? new Date(summary.approvedAt).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}) : 'Not recorded'
     return <dialog ref={dialog} className="registration-squad-profile squad-profile-dialog" aria-labelledby="squad-profile-title"
         onCancel={event=>{event.preventDefault();props.onBack()}}>
@@ -99,8 +122,7 @@ export function SquadRegistrationSummary(props: ProfileProps) {
             </div>
             <div>
                 <h2 id="squad-profile-title">{props.name}</h2>
-                <p>{props.club} · {props.team}</p>
-                <span className="sr-only">Season {props.season}</span>
+                <p>{props.club} · {props.ageGroup || props.team} · {props.season}</p>
                 <p className={props.status==='Registered'?'squad-success':undefined}>
                     {props.status==='Registered' && <CircleCheck size={15} aria-hidden="true" />} {props.status}
                 </p>
@@ -110,12 +132,13 @@ export function SquadRegistrationSummary(props: ProfileProps) {
         <nav className="squad-profile-nav" aria-label="Player profile sections">
             {tabs.map(label=><button type="button" key={label} aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}
         </nav>
+        <div className="squad-profile-body">
         {notice && <p role="status">{notice}</p>}
         {tab==='Overview' && <>
             <section className="squad-profile-card"><h3>Player information</h3>
                 <dl>{[['Team',props.team],['Season',props.season],['Squad number',props.number ?? 'Not assigned'],
-                    ['Position',props.position || 'Not assigned'],['Registration date',registrationDate],
-                    ['Registration method',summary?'Online registration':'Not recorded']].map(([label,value])=>
+                    ['Position',props.position || 'Not assigned'],['Registration date',summary?.submittedAt ? new Date(summary.submittedAt).toLocaleDateString('en-GB') : 'Not recorded'],
+                    ['Registration method',summary?'Online registration':'Manual or historical'],['Approval date',registrationDate],['Declaration',summary?.signatureName?'Signed':'No digital declaration recorded']].map(([label,value])=>
                     <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
             </section>
             {summary && <>
@@ -129,16 +152,36 @@ export function SquadRegistrationSummary(props: ProfileProps) {
                     <p>Submitted {new Date(summary.submittedAt).toLocaleDateString('en-GB')}</p>
                 </details>
             </>}
+            <section className="squad-profile-card">
+                <RegistrationConfirmationStatus organisationId={organisationId} memberId={memberId} overview />
+                {summary && <button type="button" className="squad-profile-link" aria-expanded={historyVisible} onClick={()=>setHistoryVisible(!historyVisible)}>View registration history ›</button>}
+                {historyVisible && summary && <p>Submitted {new Date(summary.submittedAt).toLocaleString('en-GB')} · Approved {new Date(summary.approvedAt).toLocaleString('en-GB')}</p>}
+                {!summary && <p>Manual and historical registrations may have no confirmation history.</p>}
+            </section>
         </>}
-        {tab==='Registration communications' && <div className="squad-profile-card"><RegistrationConfirmationStatus organisationId={organisationId} memberId={memberId} /></div>}
-        {tab==='Guardians' && <div className={card}>
-            <h3 className="font-bold">Parent / guardian</h3>
-            {guardians.map((guardian,index)=><div key={guardian.contact_id} className="space-y-2 border-b border-[var(--profile-border)] pb-3">
-                <p><strong>{guardian.guardian_name}</strong> {index===0?' · Primary or first recorded':' · Additional'}</p>
-                {guardian.guardian_name.trim().toLowerCase()!==guardian.submitted_name.trim().toLowerCase() &&
-                    <p className="text-[#fcd34d]">Application submitted by {guardian.submitted_name}. Review this relationship before sending any correspondence.</p>}
-                <button className="font-semibold text-[var(--profile-accent)]" type="button" onClick={()=>void openCorrection(guardian)}>Correct this player’s guardian</button>
-            </div>)}
+        {tab==='Guardians' && <section className="squad-guardian-cards">
+            <header><h3>Linked guardians</h3><span>{linked ? linked.length+' '+(linked.length===1?'guardian':'guardians') : ''}</span></header>
+            {!linked && <p role="status">Loading linked guardians…</p>}
+            {guardianUnavailable && <p role="status">Guardian information is unavailable to your account.</p>}
+            {linked?.length===0 && !guardianUnavailable && <p>{props.adult ? 'Guardian not required for this participant.' : 'No guardian relationship recorded, or access is restricted.'}</p>}
+            {linked?.map(person=>{
+                const correction=guardians.find(guardian=>guardian.contact_id===person.contact_id)
+                return <article className="squad-profile-card" key={person.contact_id}>
+                    <header><span className="squad-avatar" aria-hidden="true">{person.full_name.split(/\s+/).slice(0,2).map(word=>word[0]).join('')}</span>
+                        <div><h4>{person.full_name}</h4><p>{[person.relationship ? person.relationship.charAt(0).toUpperCase()+person.relationship.slice(1) : null, person.is_primary?'Primary guardian':'Additional guardian'].filter(Boolean).join(' · ')}</p></div>
+                        {person.contact_state==='confirmed' && <CircleCheck className="squad-success" size={16} aria-hidden="true" />}
+                    </header>
+                    <div className="squad-guardian-contact">
+                        <p><Mail size={14} aria-hidden="true" /> {person.email || 'Email not recorded'}</p>
+                        <p><Phone size={14} aria-hidden="true" /> {person.phone || 'Telephone not recorded'}</p>
+                        <p>Preferred channel: {person.preference==='email'?'Email':person.preference==='whatsapp'?'WhatsApp':'No preference recorded'}</p>
+                        <p className={person.contact_state==='confirmed'?'squad-success':'squad-attention'}>{person.contact_state==='confirmed'?'Contact confirmed':person.review_reason} · {person.authority_recorded?'Authorised to respond':'Authority not recorded'}</p>
+                        {correction && correction.guardian_name.trim().toLowerCase()!==correction.submitted_name.trim().toLowerCase() &&
+                            <p className="squad-attention">Application submitted by {correction.submitted_name}. Review this relationship before sending correspondence.</p>}
+                        {correction && <button className="squad-profile-link" type="button" onClick={()=>void openCorrection(correction)}>Correct this player’s guardian</button>}
+                    </div>
+                </article>
+            })}
             {correcting && <div className="space-y-3 rounded-lg bg-[var(--profile-card)] p-3">
                 <p>Replace {correcting.guardian_name} for this player only. Other children’s relationships and shared contact details will stay intact.</p>
                 <label className="block">Replacement guardian<select className="ml-2 rounded-lg bg-[var(--profile-card)] p-2" value={target} onChange={event=>setTarget(event.target.value)}>
@@ -149,20 +192,64 @@ export function SquadRegistrationSummary(props: ProfileProps) {
                 <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={event=>setConfirmed(event.target.checked)} /> I confirmed this guardian’s identity and authority.</label>
                 <button type="button" className={primary} disabled={busy||!target||!reason.trim()||!confirmed} onClick={()=>void correctGuardian()}>Save guardian correction</button>
             </div>}
-            <button type="button" className={primary} onClick={props.onManageGuardian}>Manage Parent / Guardian</button>
-        </div>}
+        </section>}
         {tab==='Safeguarding' && <div className="space-y-3">
-            <SquadResidentialAddresses organisationId={organisationId} memberId={memberId} />
-            {summary?.publicSubmissionId && <PublicRegistrationReview organisationId={organisationId} submissionId={summary.publicSubmissionId} />}
+            <details className="squad-profile-card"><summary>Residential address</summary><SquadResidentialAddresses organisationId={organisationId} memberId={memberId} /></details>
+            {summary?.publicSubmissionId ? <PublicRegistrationReview organisationId={organisationId} submissionId={summary.publicSubmissionId} profile /> : <p>No digital emergency contacts, medical declaration or media permissions are available. Check the club’s safeguarding records.</p>}
+            <details className="squad-profile-card"><summary>Signed registration declarations</summary>{summary?.signatureName ? <p>{summary.declarationVersion} signed by {summary.signatureName}</p> : <p>No signed digital declaration recorded.</p>}</details>
         </div>}
-        {tab==='Attendance' && <div className={card}><h3 className="font-bold">Recorded attendance</h3>
-            {!attendance?.length ? <p className="text-[var(--profile-muted)]">No attendance records are available.</p> :
-                <dl className="grid gap-2 sm:grid-cols-4">
-                    {['present','absent','late','excused'].map(status=><div key={status}><dt className="capitalize">{status}</dt>
-                        <dd className="font-bold">{attendance.filter(item=>item.attendance===status).length}</dd></div>)}
-                </dl>}
-        </div>}
-        {tab==='Finance' && <div className={card}><h3 className="font-bold">Signing-on fee</h3><p>£{props.fee.toFixed(2)} · {props.feeStatus}</p></div>}
+        {tabError && <p role="status">{tabError}</p>}
+        {tab==='Attendance' && !tabError && <section className="squad-profile-card">
+            <h3>Session history</h3>
+            {!sessions && <p>Loading session history…</p>}
+            {sessions && <>
+                <dl>{['present','absent','late','excused'].map(status=><div key={status}><dt className="capitalize">{status}</dt>
+                    <dd>{sessions.filter(item=>item.status!=='cancelled' && new Date(item.ends_at).getTime()<=Date.now() && item.attendance===status).length}</dd></div>)}</dl>
+                <div className="my-3 flex flex-wrap gap-3"><label>Session type <select value={historyType} onChange={event=>setHistoryType(event.target.value)}>
+                    <option value="">All sessions</option>{[...new Set(sessions.map(item=>item.event_type))].map(type=><option key={type} value={type}>{type.replaceAll('_',' ')}</option>)}
+                </select></label><label>From <input type="date" value={historyFrom} onChange={event=>setHistoryFrom(event.target.value)} /></label></div>
+                {sessions.filter(item=>(!historyType || item.event_type===historyType) && (!historyFrom || item.starts_at.slice(0,10)>=historyFrom)).map(item=>{
+                    const completed=item.status==='played' || new Date(item.ends_at).getTime()<=Date.now()
+                    return <article className="squad-profile-row" key={item.id}><strong>{item.title}</strong>
+                        <p>{new Date(item.starts_at).toLocaleString('en-GB',{timeZone:item.timezone})} · {item.event_type.replaceAll('_',' ')} · {item.status==='cancelled'?'Cancelled':completed?'Completed':new Date(item.starts_at).getTime()<=Date.now()?'In progress':'Upcoming'}</p>
+                        <p>RSVP: {item.response==='yes'?'Available':item.response==='no'?'Unavailable':item.response==='maybe'?'Maybe':'No response'} · Attendance: {!completed || item.status==='cancelled' ? 'Not applicable' : item.attendance && item.attendance!=='unknown' ? item.attendance : 'Not recorded'}</p>
+                    </article>
+                })}
+                {sessions.length===0 && <p>No sessions recorded for this team and season.</p>}
+            </>}
+        </section>}
+        {tab==='Finance' && !tabError && <SquadProfileFinance ledger={ledger} />}
+        </div>
+        {tab==='Guardians' && <button type="button" className="squad-guardian-manage" onClick={props.onManageGuardian}><Users size={16} aria-hidden="true" /> Manage parents / guardians</button>}
         <footer className="squad-profile-footer"><button type="button" onClick={props.onBack}>Close</button><button type="button" className={primary} onClick={props.onEdit}>Edit player</button></footer>
     </dialog>
+}
+
+function SquadProfileFinance({ledger}:{ledger:ClubFinanceLedger | null}) {
+    if (!ledger) return <p role="status">Loading player finances…</p>
+    const format=(amount:number,currency=ledger.summary.currency)=>new Intl.NumberFormat(undefined,{style:'currency',currency}).format(amount)
+    const totals=ledger.summary
+    const outstanding=(charge:Record<string,unknown>)=>Math.max(0,Number(charge.amount_due)-Number(charge.amount_paid)-Number(charge.waived_amount))
+    const today=new Date().toISOString().slice(0,10)
+    const overdue=ledger.charges.filter(charge=>typeof charge.due_date==='string' && charge.due_date<today && !['cancelled','refunded','waived'].includes(String(charge.payment_status)))
+        .reduce((sum,charge)=>sum+outstanding(charge),0)
+    return <section className="squad-profile-card"><h3>Player finances</h3>
+        {ledger.charges.length===0 ? <p>No payment commitments recorded for this season.</p> : <>
+            <dl>{[['Total charged',totals.totalDue],['Paid',totals.totalPaid],['Outstanding',totals.outstanding],['Overdue',overdue]].map(([label,amount])=>
+                <div key={label}><dt>{label}</dt><dd>{format(Number(amount))}</dd></div>)}</dl>
+            <h4 className="mt-4 font-semibold">Payment commitments</h4>
+            {ledger.charges.map(charge=>{
+                const currency=String(charge.currency ?? totals.currency)
+                const status=String(charge.payment_status)
+                const balance=outstanding(charge)
+                const overdue=typeof charge.due_date==='string' && charge.due_date<today && balance>0 && !['cancelled','refunded','waived'].includes(status)
+                return <article className="squad-profile-row" key={String(charge.id)}><strong>{String(charge.description ?? charge.charge_type).replaceAll('_',' ')}</strong>
+                    <p>{format(Number(charge.amount_due),currency)} · Paid {format(Number(charge.amount_paid),currency)} · Outstanding {format(balance,currency)}</p>
+                    <p>Due {String(charge.due_date ?? 'date not set')} · <span className="capitalize">{status.replaceAll('_',' ')}{overdue && status!=='overdue'?' · Overdue':''}</span></p>
+                </article>
+            })}
+            <details className="mt-4"><summary>View full payment history</summary>{ledger.ledger.map((entry,index)=>
+                <p key={index}>{new Date(entry.date).toLocaleDateString('en-GB')} · {entry.description} · {format(entry.debit-entry.credit)}</p>)}</details>
+        </>}
+    </section>
 }

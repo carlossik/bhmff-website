@@ -164,3 +164,36 @@
 #admin .squad-roster td { border-color: color-mix(in srgb,var(--profile-border) 58%,transparent); }
 #admin .squad-profile-card h3 { color: var(--profile-text); }
 #admin .squad-declaration summary svg { color: var(--profile-accent); }
+
+#admin .squad-profile-dialog { --squad-modal-page: #0b160f; --squad-inactive-tab: #192b1e; background: var(--squad-modal-page); }
+#admin[data-thq-appearance="light"] .squad-profile-dialog,
+#admin[data-thq-appearance="contrast"] .squad-profile-dialog { --squad-modal-page: var(--profile-page); --squad-inactive-tab: var(--profile-card); }
+#admin .squad-profile-dialog[open] { display: flex; flex-direction: column; height: min(780px,calc(100% - 32px)); overflow: hidden; }
+#admin .squad-profile-header, #admin .squad-profile-nav, #admin .squad-profile-footer { flex-shrink: 0; }
+#admin .squad-profile-body { flex: 1; min-height: 0; overflow: auto; padding: 0 2px 2px; }
+#admin .squad-profile-nav button:not([aria-pressed="true"]) { background: var(--squad-inactive-tab); }
+#admin .squad-profile-link { color: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+#admin .squad-guardian-cards > header { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 16px; font-weight: 650; }
+#admin .squad-guardian-cards > header span { color: var(--thq-admin-accent,var(--profile-accent)); font-size: .875rem; }
+#admin .squad-guardian-cards article > header { display: flex; gap: 8px; align-items: center; }
+#admin .squad-guardian-cards article header .squad-avatar { width: 40px; height: 40px; font-size: .875rem; font-weight: 650; }
+#admin .squad-guardian-cards h4 { font-weight: 700; }
+#admin .squad-guardian-cards article header svg { margin-left: auto; }
+#admin .squad-guardian-cards article header p { color: var(--profile-muted); font-size: .875rem; }
+#admin .squad-guardian-contact { display: grid; gap: 5px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--profile-border); font-size: .875rem; overflow-wrap: anywhere; }
+#admin .squad-guardian-contact svg { display: inline-block; vertical-align: text-bottom; }
+#admin .squad-guardian-manage { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin-top: 16px; border-radius: 8px; border: 1px solid var(--profile-accent); color: var(--thq-admin-accent,var(--profile-accent)); font-weight: 650; }
+#admin .squad-profile-row { margin-top: 10px; border-top: 1px solid var(--profile-border); padding-top: 10px; }
+#admin .squad-profile-row p { color: var(--profile-muted); font-size: .875rem; }
+#admin .squad-discard-dialog { position: fixed; inset: 0; margin: auto; width: min(730px,calc(100% - 32px)); padding: 16px; border: 1px solid var(--profile-border); border-radius: 16px; background: var(--profile-card); color: var(--profile-text); }
+#admin .squad-discard-dialog::backdrop { background: rgb(0 0 0 / 72%); }
+#admin .squad-discard-dialog > svg { color: var(--profile-attention); background: color-mix(in srgb,var(--profile-attention) 22%,var(--profile-card)); box-sizing: content-box; padding: 10px; border-radius: 50%; }
+#admin .squad-discard-dialog h3 { margin: 14px 0; color: var(--profile-text); font-weight: 700; }
+#admin .squad-discard-dialog p { color: var(--profile-muted); font-size: .875rem; }
+#admin .squad-discard-dialog footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+#admin .squad-discard-dialog button { min-height: 44px; padding: 8px; border-radius: 8px; background: var(--profile-border); color: var(--profile-text); }
+#admin .squad-discard-dialog button:last-child { background: var(--profile-accent); color: var(--profile-on-accent); }
+@media (max-width: 680px) {
+    #admin .squad-profile-dialog[open] { height: 100dvh; }
+    #admin .squad-profile-footer { margin-top: 12px; padding-top: 12px; }
+}

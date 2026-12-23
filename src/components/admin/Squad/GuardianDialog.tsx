@@ -1,3 +1,4 @@
+import { AlertTriangle } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 export function normaliseGuardianPhone(input: string) {
@@ -27,12 +28,14 @@ export function GuardianDialog({ title, player, onClose, footer, children, dirty
 }) {
     const dialog = useRef<HTMLDialogElement>(null)
     const heading = useId()
+    const discard = useRef<HTMLDialogElement>(null)
     useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal() }, [])
     function requestClose() {
-        if (busy || (dirty && !window.confirm('Discard unsaved guardian details?'))) return
+        if (busy) return
+        if (dirty) { discard.current?.showModal(); return }
         dialog.current?.close()
     }
-    return <dialog ref={dialog} aria-labelledby={heading} onClose={onClose} onCancel={event => {
+    return <><dialog ref={dialog} aria-labelledby={heading} onClose={onClose} onCancel={event => {
         event.preventDefault()
         requestClose()
     }}
@@ -49,6 +52,16 @@ export function GuardianDialog({ title, player, onClose, footer, children, dirty
             </footer>
         </div>
     </dialog>
+    <dialog ref={discard} className="registration-squad-profile squad-discard-dialog" aria-labelledby={heading+'-discard'}
+        aria-describedby={heading+'-description'}>
+        <AlertTriangle aria-hidden="true" size={21} />
+        <h3 id={heading+'-discard'}>Discard unsaved changes?</h3>
+        <p id={heading+'-description'}>You have changed guardian information that has not been saved. Leaving now will discard those changes.</p>
+        <footer>
+            <button type="button" autoFocus onClick={()=>discard.current?.close()}>Continue editing</button>
+            <button type="button" onClick={()=>{discard.current?.close();dialog.current?.close()}}>Discard changes</button>
+        </footer>
+    </dialog></>
 }
 
 export const guardianSaveStyle = 'thq-action-primary rounded-lg px-4 py-2 font-semibold'

@@ -39,7 +39,10 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
     }
     const destinationChanged = normalised && original && (normalised.email !== original.email
         || normalised.phone_e164 !== original.phone_e164 || normalised.whatsapp_e164 !== original.whatsapp_e164)
-    const dirty = normalised && (!original || (Object.keys(normalised) as (keyof GuardianDetails)[]).some(key => normalised[key] !== original[key]))
+    const baseline = original ?? { display_name: '', email: null, phone_e164: null, whatsapp_e164: null,
+        squad_contact_preference: 'none', operational_email_enabled: false, operational_whatsapp_enabled: false }
+    const dirty = Boolean(normalised && (Object.keys(normalised) as (keyof GuardianDetails)[]).some(key => normalised[key] !== baseline[key]))
+        || Boolean(adding && (relationship || replace || confirmed))
     const valid = normalised && normalised.display_name && validGuardianPhone(normalised.phone_e164 ?? '')
         && (sharedNumber || validGuardianPhone(normalised.whatsapp_e164 ?? ''))
         && (!normalised.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalised.email))
