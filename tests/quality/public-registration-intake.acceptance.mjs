@@ -93,7 +93,7 @@ const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logL
 try {
     await server.listen()
     const app = 'http://127.0.0.1:' + server.httpServer.address().port
-    const firstContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    const firstContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme:'dark' })
     const secondContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const staffSession = (await staff.client.auth.getSession()).data.session
     assert.ok(staffSession)
@@ -162,9 +162,10 @@ try {
         await page.getByRole('radio', { name: 'No known relevant conditions' }).check()
         await next()
         await capture('registration-5-media')
-        for (const radio of await page.getByRole('radio', { name: 'I do not consent', exact: true }).all()) await radio.check()
-        if (name === 'First') await page.getByRole('radio', {name:'I consent',exact:true}).first().check()
-        await next()
+        const choices = page.getByRole('region', { name: 'Media permission choices' }).getByRole('group')
+        for (const choice of await choices.all()) await choice.getByText('No', {exact:true}).click()
+        if (name === 'First') await choices.first().getByText('Yes', {exact:true}).click()
+        await page.getByRole('button', { name: 'Continue to review', exact: true }).click()
         await capture('registration-6-review')
         await page.getByLabel(/I confirm I am authorised/).check()
         await page.getByLabel('Electronic signature').fill('Fictional Guardian')
@@ -369,8 +370,32 @@ try {
         assert.equal((await service.from('articles').update({status:'published'}).eq('id',article)).error?.code,'42501')
         assert.equal((await service.from('media').update({status:'published'}).eq('id',media)).error?.code,'42501')
     }
+    if (process.env.THQ_LOCAL_MANUAL_REVIEW) {
+        const staffReviewedPayload = {...siblingPayload,p_first:'Manually reviewed',p_request:randomUUID(),
+            p_applicant_email:'manual-conflict-' + suffix + '@example.invalid'}
+        const applicationId = await rpc(anon,'submit_public_club_registration',staffReviewedPayload)
+        const matches = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:applicationId})
+        assert.ok(matches.some(match=>match.contact_id===candidates[0].contact_id && match.phone_matches && !match.email_matches))
+        const correction = {p_org:org,p_submission:applicationId,p_changes:{mobile:'07700 900833'},
+            p_reason:'Synthetic guardian confirmed the corrected telephone',p_confirmed_via:'telephone'}
+        assert.equal((await other.client.rpc('correct_staff_reviewed_registration',correction)).error?.code,'42501')
+        await rpc(staff.client,'correct_staff_reviewed_registration',correction)
+        assert.equal(sql(`select count(*) from public.club_registration_staff_amendments
+            where submission_id=${iso(applicationId)} and updated_values->>'mobile'='+447700900833';`).trim(),'1')
+        const reviewed = {p_org:org,p_submission:applicationId,p_existing_guardian:candidates[0].contact_id,p_resolution:'retain',
+            p_reason:'Synthetic staff confirmed guardian authority and retained existing contact.',p_confirmed:true}
+        assert.equal((await other.client.rpc('approve_staff_reviewed_registration',reviewed)).error?.code,'42501')
+        assert.equal((await staff.client.rpc('approve_staff_reviewed_registration',{...reviewed,p_confirmed:false})).error?.code,'42501')
+        const approved = await rpc(staff.client,'approve_staff_reviewed_registration',reviewed)
+        assert.equal(await rpc(staff.client,'approve_staff_reviewed_registration',reviewed),approved)
+        assert.equal(sql(`select count(*) from public.club_registration_submissions r
+            join public.club_squad_members sm on sm.id=r.member_id
+            join public.club_calendar_guardians g on g.player_id=sm.player_id
+            where r.id=${iso(applicationId)} and r.public_email_verified_at is null and g.email is null and g.whatsapp_phone is null
+            and g.staff_reviewed_registration and g.contact_id=${iso(candidates[0].contact_id)};`).trim(),'1')
+    }
     const linked = await rpc(staff.client,'get_squad_residential_addresses',{p_org:org,p_member:siblingMember})
-    assert.equal(linked.length,3)
+    assert.equal(linked.length,process.env.THQ_LOCAL_MANUAL_REVIEW ? 4 : 3)
     assert.equal(linked.find(record=>record.subject_type==='guardian').address.line1,'12 Fictional Lane')
     assert.equal(linked.find(record=>record.display_name==='Sibling Fictional').address.line1,'8 Fictional Avenue')
     const selected = linked.filter(record => record.subject_type==='guardian' || record.display_name==='Sibling Fictional')

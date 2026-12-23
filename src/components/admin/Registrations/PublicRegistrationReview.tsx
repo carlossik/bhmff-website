@@ -89,7 +89,7 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
             }, () => { if (active) setFinished(true) })
         return () => { active = false }
     }, [organisationId, submissionId])
-    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summaryâ€¦'}</p>
+    if (!details) return <p role="status">{finished ? 'Safeguarding summary is unavailable.' : 'Loading safeguarding summary…'}</p>
     const labels: Record<string, string> = {
         website: 'Club website and match reports', social: 'Social media publications',
         highlights: 'Match photographs and video highlights', livestream: 'Public livestreams',
@@ -98,9 +98,15 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
     return <div className="space-y-3">
         <details className="rounded-xl bg-[#17291c] p-3">
             <summary className="cursor-pointer font-semibold">Emergency contacts</summary>
-            {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <p key={index} className="mt-2 break-words">
-                {index === 0 ? 'Primary' : 'Secondary'} Â· {contact.name} Â· {contact.relationship} Â· {contact.phone}{contact.email && ' Â· ' + contact.email}
-            </p>)}
+            {[details.emergencyPrimary, details.emergencySecondary].map((contact, index) => contact && <section key={index} className="mt-3 space-y-1 break-words">
+                <h4 className="font-semibold">{index === 0 ? 'Primary emergency contact' : 'Secondary emergency contact'}</h4>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
+                    <dt>Name</dt><dd>{contact.name}</dd>
+                    <dt>Relationship</dt><dd>{contact.relationship}</dd>
+                    <dt>Telephone</dt><dd>{contact.phone}</dd>
+                    {contact.email && <><dt>Email</dt><dd>{contact.email}</dd></>}
+                </dl>
+            </section>)}
         </details>
         <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
             <p>{details.medicalReviewRequired ? 'Restricted medical review required before participation clearance.' : 'Medical declaration recorded.'}</p>
@@ -109,11 +115,11 @@ export function PublicRegistrationReview({ organisationId, submissionId }: { org
                 {medical ? 'Close medical declaration' : 'Open restricted medical declaration'}
             </button>
             {medical && <div className="space-y-2 break-words">
-                <p>Declaration Â· {{ none: 'No known relevant conditions', conditions: 'Relevant conditions declared', private: 'Prefers to discuss privately' }[medical.medical.choice]}</p>
+                <p>Declaration · {{ none: 'No known relevant conditions', conditions: 'Relevant conditions declared', private: 'Prefers to discuss privately' }[medical.medical.choice]}</p>
                 {Array.isArray(medical.medical.conditions) && <p>{medical.medical.conditions.join(', ')}</p>}
                 {medical.medical.details && <p>{medical.medical.details}</p>}
                 {medical.medical.instructions && <p>{medical.medical.instructions}</p>}
-                <p>Participation clearance Â· {medical.participationClearance}</p>
+                <p>Participation clearance · {medical.participationClearance}</p>
                 <div className="flex flex-wrap gap-3">
                     <button type="button" disabled={busy || medical.participationClearance === 'cleared'} onClick={() => void reviewMedical('cleared')}>Mark cleared</button>
                     <button type="button" disabled={busy || medical.participationClearance === 'hold'} onClick={() => void reviewMedical('hold')}>Place on hold</button>
