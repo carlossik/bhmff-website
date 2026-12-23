@@ -677,12 +677,64 @@ function applySocialMetadata(
     return nextHtml
 }
 
+type RegistrationShare = {
+    club: string; team: string; season: string; crest?: string; primaryColour?: string; sport?: string
+}
+
+export function registrationSharePath(pathname: string): string | null {
+    return pathname.match(/^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i)?.[1] ?? null
+}
+
+export function registrationShareMetadata(html: string, preview: RegistrationShare, url: URL): string {
+    const canonical = new URL(url.pathname, url.origin).href
+    const title = preview.club + ' · Player registration'
+    const description = [preview.sport, preview.team, preview.season, 'Complete the club registration form on TournamentHQ.'].filter(Boolean).join(' · ')
+    const colour = preview.primaryColour && /^#[0-9a-f]{6}$/i.test(preview.primaryColour) ? preview.primaryColour : '#0b140e'
+    let image = new URL('/assets/tournamenthq-social-preview.png', url.origin).href
+    if (preview.crest) {
+        try { const crest = new URL(preview.crest); if (crest.protocol === 'https:') image = crest.href } catch { /* use fallback */ }
+    }
+    html = setCanonical(setTitle(html,title),canonical)
+    for (const [attribute,name,content] of [
+        ['name','description',description], ['name','theme-color',colour], ['name','robots','noindex, nofollow'],
+        ['property','og:title',title], ['property','og:description',description], ['property','og:site_name','TournamentHQ'],
+        ['property','og:type','website'], ['property','og:url',canonical], ['property','og:image',image],
+        ['property','og:image:secure_url',image], ['property','og:image:alt',preview.club+' crest'],
+        ['name','twitter:card','summary'], ['name','twitter:title',title], ['name','twitter:description',description],
+        ['name','twitter:image',image],
+    ] as const) html=setMeta(html,attribute,name,content)
+    return html
+}
+
+async function registrationShareResponse(requestUrl: URL, reference: string, context: Context) {
+    const response = await context.next()
+    const credentials = getSupabaseCredentials()
+    if (!response.ok || !credentials || !response.headers.get('content-type')?.includes('text/html')) return response
+    const result = await fetch(credentials.url+'/rest/v1/rpc/get_registration_share_preview', {
+        method:'POST',signal:AbortSignal.timeout(2500),
+        headers:{apikey:credentials.anonKey,Authorization:'Bearer '+credentials.anonKey,'Content-Type':'application/json'},
+        body:JSON.stringify({p_link:reference}),
+    }).catch(()=>null)
+    const preview: RegistrationShare | null = result?.ok ? await result.json().catch(()=>null) : null
+    if (!preview?.club) return response
+    const html = registrationShareMetadata(await response.text(),preview,requestUrl)
+    const headers = new Headers(response.headers)
+    headers.delete('content-length')
+    headers.delete('content-encoding')
+    headers.set('Cache-Control','no-store')
+    headers.set('Referrer-Policy','no-referrer')
+    return new Response(html,{status:response.status,headers})
+}
+
 export default async function handler(
     request: Request,
     context: Context,
 ): Promise<Response> {
     const requestUrl =
         new URL(request.url)
+
+    const reference = registrationSharePath(requestUrl.pathname)
+    if (reference && APP_HOSTS.has(requestUrl.hostname)) return registrationShareResponse(requestUrl,reference,context)
 
     const route =
         getOrganisationRoute(

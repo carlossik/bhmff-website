@@ -308,6 +308,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [guardianDrafts, setGuardianDrafts] = useState<GuardianDraft[]>([])
     const [guardianChoices, setGuardianChoices] = useState<{ contact_id: string; display_name: string; destination_hint: string; linked: boolean }[]>([])
     const [guardianLoadError, setGuardianLoadError] = useState(false)
+    const [profileMemberId, setProfileMemberId] = useState<string | null>(null)
     const [guardianPlayer, setGuardianPlayer] = useState<ClubSquadMember | null>(null)
     const [guardianStatuses, setGuardianStatuses] = useState<Awaited<ReturnType<typeof clubSquadService.guardianStatuses>>>([])
 
@@ -1506,7 +1507,19 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 </div>
             </section>
 
-            <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1510]">
+            {(() => {
+                const profile = members.find(member => member.id === profileMemberId)
+                if (!profile || !organisationId) return null
+                return <SquadRegistrationSummary key={profile.id} organisationId={organisationId} memberId={profile.id}
+                    name={profile.player.first_name+' '+profile.player.last_name} club={currentOrganisation?.name ?? 'Club'}
+                    team={selectedTeamSeason?.team.name ?? 'Squad'} ageGroup={selectedTeamSeason?.team.age_group}
+                    season={selectedSeason?.season_label ?? 'Current season'} position={profile.position} number={profile.squad_number}
+                    status={registrationOptions.find(option=>option.value===profile.registration_status)?.label ?? profile.registration_status}
+                    fee={profile.sign_on_fee_amount} feeStatus={paymentOptions.find(option=>option.value===profile.sign_on_fee_status)?.label ?? profile.sign_on_fee_status}
+                    guardianName={guardianStatuses.find(item=>item.player_id===profile.player.id)?.guardian_name}
+                    onBack={()=>setProfileMemberId(null)} onEdit={()=>openEdit(profile)} onManageGuardian={()=>setGuardianPlayer(profile)} />
+            })()}
+            {!members.some(member => member.id === profileMemberId) &&             <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1510]">
                 <div className="overflow-x-auto">
                     <table className="min-w-full text-left text-sm">
                         <thead className="border-b border-white/10 bg-black/20 text-xs uppercase tracking-wide text-slate-500">
@@ -1608,23 +1621,14 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
 
                                             <td className="px-4 py-3">
                                                 <div className="flex items-center gap-3">
-                                                    <span className="grid h-9 w-9 place-items-center rounded-full bg-white/5">
-                                                        <UserRound className="h-4 w-4" />
-                                                    </span>
+                                                    <button type="button" aria-label={'View profile of '+member.player.first_name+' '+member.player.last_name}
+                                                        className="grid h-9 w-9 place-items-center rounded-full bg-white/5"
+                                                        onClick={()=>setProfileMemberId(member.id)}><UserRound className="h-4 w-4" /></button>
 
                                                     <div>
-                                                        <strong className="block text-white">
-                                                            {
-                                                                member
-                                                                    .player
-                                                                    .first_name
-                                                            }{' '}
-                                                            {
-                                                                member
-                                                                    .player
-                                                                    .last_name
-                                                            }
-                                                        </strong>
+                                                        <button type="button" className="block text-left font-bold text-white hover:underline" onClick={()=>setProfileMemberId(member.id)}>
+                                                            {member.player.first_name} {member.player.last_name}
+                                                        </button>
 
                                                         <span className="text-xs text-slate-500">
                                                             {(() => {
@@ -1704,9 +1708,8 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                                             onClick={() => setGuardianPlayer(member)}>{current === 'linked' || current === 'contact_required' ? 'Manage Parent / Guardian' : 'Add Parent / Guardian'}</button>}
                                                     </div>
                                                 })()}
-                                                {organisationId && import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' &&
-                                                    (!import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID || organisationId === import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID) &&
-                                                    <SquadRegistrationSummary key={member.id} organisationId={organisationId} memberId={member.id} />}
+                                                <button type="button" className="mt-2 text-xs font-semibold text-lime-300"
+                                                    onClick={()=>setProfileMemberId(member.id)}>View profile</button>
                                             </td>
                                         </tr>
                                     ),
@@ -1714,7 +1717,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                         </tbody>
                     </table>
                 </div>
-            </section>
+            </section>}
 
             {showForm &&
                 selectedTeamSeason && (

@@ -38,3 +38,26 @@
     --review-pending: #304335;
     --review-ink: #142018;
 }
+
+.registration-squad-profile {
+    --profile-page: #0b140e;
+    --profile-card: #17291c;
+    --profile-border: #304335;
+    --profile-text: #f5f7f5;
+    --profile-muted: #aabcaf;
+    --profile-accent: #a3e635;
+    --profile-on-accent: #142018;
+    --profile-success: #86efac;
+}
+
+#admin[data-thq-appearance="light"] .registration-squad-profile,
+#admin[data-thq-appearance="contrast"] .registration-squad-profile {
+    --profile-page: var(--thq-admin-background);
+    --profile-card: var(--thq-admin-surface);
+    --profile-border: var(--thq-admin-border);
+    --profile-text: var(--thq-admin-text);
+    --profile-muted: var(--thq-admin-muted);
+    --profile-accent: var(--thq-action-primary-bg);
+    --profile-on-accent: var(--thq-action-primary-fg);
+    --profile-success: var(--thq-admin-success, var(--thq-admin-text));
+}

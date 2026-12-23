@@ -1,3 +1,4 @@
+import { RegistrationConfirmationStatus } from './RegistrationConfirmationStatus'
 import { StaffRegistrationCorrection } from './StaffRegistrationCorrection'
 import { Check } from 'lucide-react'
 import '../../../pages/public/registrationWizard.css'
@@ -95,7 +96,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         }), data => {
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
-                setIssued(location.origin + '/register/player#token=' + row.secret)
+                setIssued(location.origin + (email.trim() ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret)
                 if (email.trim()) setEmailOffer({ id: row.link_id, secret: row.secret, recipient: email.trim().toLowerCase() })
             }
         })
@@ -289,6 +290,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     {application.approved_at && <div className="rounded-xl bg-[#17291c] p-4 text-[#86efac]" role="status">
                         <strong>Player successfully registered</strong>
                         <p>{application.player_first_name} {application.player_last_name} has been added to the Squad.</p>
+                        <RegistrationConfirmationStatus organisationId={organisationId} submissionId={application.id} />
                     </div>}
                     <header className="flex items-center gap-4 rounded-xl bg-[#17291c] p-4">
                         {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}

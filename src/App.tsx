@@ -107,7 +107,7 @@ function App() {
         useLocation()
 
 
-    if (import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && location.pathname === '/register/player') return <ParentRegistrationPage />
+    if (import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && (location.pathname === '/register/player' || /^\/r\/[0-9a-f-]{36}\/?$/i.test(location.pathname))) return <ParentRegistrationPage />
 
     if (location.pathname === '/calendar/respond') return <CalendarResponsePage />
 

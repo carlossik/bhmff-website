@@ -78,7 +78,7 @@ const reviewPreview = {
             "import {ClubRegistrations} from '/src/components/admin/Registrations/ClubRegistrations.tsx'",
             "import {SquadRegistrationSummary} from '/src/components/admin/Squad/SquadRegistrationSummary.tsx'",
             "const memberId = new URLSearchParams(location.search).get('member')",
-            "if (memberId) createRoot(document.getElementById('root')).render(createElement(SquadRegistrationSummary,{organisationId:" + JSON.stringify(org) + ",memberId}))",
+            "if (memberId) createRoot(document.getElementById('root')).render(createElement(SquadRegistrationSummary,{organisationId:" + JSON.stringify(org) + ",memberId,name:\"First Fictional\",club:\"Synthetic Academy FC\",team:\"Test Team A\",season:\"2026/27\",ageGroup:\"U15\",status:\"Registered\",fee:0,feeStatus:\"Not due\",onBack:()=>{},onEdit:()=>{},onManageGuardian:()=>{}}))",
             "else createRoot(document.getElementById('root')).render(createElement(ClubRegistrations,{organisationId:" + JSON.stringify(org) + "}))",
         ].join('\n')
     },
@@ -177,6 +177,12 @@ try {
         assert.ok(originalSession === null || JSON.parse(originalSession).user.id === staff.id)
         return payload
     }
+    if (process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
+        const preview = await rpc(client(publicKey), 'get_registration_share_preview', {p_link:reusable.link_id})
+        assert.equal(preview.club,'Synthetic Academy FC')
+        assert.equal('secret' in preview,false)
+        assert.equal('applicant' in preview,false)
+    }
     const firstPayload = await enter(firstContext, 'First', 'first-public-' + suffix + '@example.invalid')
     const secondPayload = await enter(secondContext, 'Second', 'second-public-' + suffix + '@example.invalid')
     const workspace = await rpc(staff.client, 'list_club_registration_workspace', { p_org: org })
@@ -251,6 +257,35 @@ try {
     await verify(reusable,firstPayload,first.id)
     const member = await approve(first.id)
     assert.equal(await approve(first.id),member)
+    if (process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
+        const args = {p_org:org,p_submission:first.id,p_member:null}
+        const notifications = await rpc(staff.client,'list_registration_confirmations',args)
+        assert.deepEqual(notifications.map(({channel,status})=>({channel,status})),[{channel:'email',status:'queued'}])
+        assert.deepEqual(await rpc(other.client,'list_registration_confirmations',args),[])
+        assert.equal((await staff.client.rpc('claim_registration_confirmation',{p_submission:first.id})).error?.code,'42501')
+        const claim = await rpc(service,'claim_registration_confirmation',{p_submission:first.id})
+        assert.equal(claim.email,firstPayload.p_applicant_email)
+        assert.equal(claim.club,'Synthetic Academy FC')
+        assert.equal('medical' in claim,false)
+        assert.equal('address' in claim,false)
+        assert.equal(await rpc(service,'claim_registration_confirmation',{p_submission:first.id}),null)
+        await rpc(service,'finish_registration_confirmation',{p_submission:first.id,p_status:'failed',p_provider_id:null})
+        assert.equal((await rpc(staff.client,'list_registration_confirmations',args))[0].status,'failed')
+        assert.equal(await approve(first.id),member)
+        if (process.env.THQ_PUBLIC_REGISTRATION_VISUALS) {
+            for (const [label,width,height] of [['mobile',390,844],['desktop',1280,950]]) {
+                const context = await browser.newContext({viewport:{width,height},colorScheme:'dark'})
+                await context.addInitScript(session=>localStorage.setItem('sb-127-auth-token',JSON.stringify(session)),staffSession)
+                const page=await context.newPage()
+                await page.goto(app+'/__registration_review_preview?member='+member)
+                await page.getByText('Declaration Draft Academy UAT', {exact:false}).waitFor()
+                await page.screenshot({path:process.env.THQ_PUBLIC_REGISTRATION_VISUALS+'/squad-profile-'+label+'.png',fullPage:true})
+                await context.close()
+            }
+        }
+
+    }
+
     if (process.env.THQ_LOCAL_PHOTO_EDGE) {
         const summary = await rpc(staff.client,'get_squad_digital_registration',{p_org:org,p_member:member})
         assert.equal(summary.photoPath, first.photo_path)
@@ -259,7 +294,6 @@ try {
         assert.equal(stored.data.type, 'image/jpeg')
         const squad = await firstContext.newPage()
         await squad.goto(app + '/__registration_review_preview?member=' + member)
-        await squad.getByRole('button', {name: 'Registration details'}).click()
         const image = squad.getByRole('img', {name: 'Private player photograph', exact:true})
         await image.waitFor()
         await image.evaluate(element => element.decode())
@@ -370,9 +404,10 @@ try {
         assert.equal((await service.from('articles').update({status:'published'}).eq('id',article)).error?.code,'42501')
         assert.equal((await service.from('media').update({status:'published'}).eq('id',media)).error?.code,'42501')
     }
+    let manualMember
     if (process.env.THQ_LOCAL_MANUAL_REVIEW) {
         const staffReviewedPayload = {...siblingPayload,p_first:'Manually reviewed',p_request:randomUUID(),
-            p_applicant_email:'manual-conflict-' + suffix + '@example.invalid'}
+            p_applicant_email:'manual-conflict-' + suffix + '@example.invalid',p_guardian:'Different Fictional Guardian'}
         const applicationId = await rpc(anon,'submit_public_club_registration',staffReviewedPayload)
         const matches = await rpc(staff.client,'list_public_registration_guardian_candidates',{p_org:org,p_submission:applicationId})
         assert.ok(matches.some(match=>match.contact_id===candidates[0].contact_id && match.phone_matches && !match.email_matches))
@@ -387,7 +422,14 @@ try {
         assert.equal((await other.client.rpc('approve_staff_reviewed_registration',reviewed)).error?.code,'42501')
         assert.equal((await staff.client.rpc('approve_staff_reviewed_registration',{...reviewed,p_confirmed:false})).error?.code,'42501')
         const approved = await rpc(staff.client,'approve_staff_reviewed_registration',reviewed)
+        manualMember=approved
         assert.equal(await rpc(staff.client,'approve_staff_reviewed_registration',reviewed),approved)
+        if (process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
+            const notifications = await rpc(staff.client,'list_registration_confirmations',{p_org:org,p_submission:applicationId,p_member:null})
+            assert.equal(notifications[0].status,'unavailable')
+            assert.equal(await rpc(service,'claim_registration_confirmation',{p_submission:applicationId}),null)
+        }
+
         assert.equal(sql(`select count(*) from public.club_registration_submissions r
             join public.club_squad_members sm on sm.id=r.member_id
             join public.club_calendar_guardians g on g.player_id=sm.player_id
@@ -442,7 +484,23 @@ try {
     assert.equal(withdrawn.media.website,false)
     assert.deepEqual(withdrawn.withdrawnMedia,['website'])
 
+    if (manualMember && process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
+        const beforeCorrection = await rpc(staff.client,'get_staff_registration_guardian_association',{p_org:org,p_member:manualMember})
+        assert.equal(beforeCorrection[0].contact_id,candidates[0].contact_id)
+        const correction={p_org:org,p_member:manualMember,p_previous:candidates[0].contact_id,p_next:null,
+            p_reason:'Synthetic guardian identity checked independently.',p_confirmed:true}
+        assert.equal((await other.client.rpc('correct_registered_guardian',correction)).error?.code,'42501')
+        const replacement=await rpc(staff.client,'correct_registered_guardian',correction)
+        assert.notEqual(replacement,candidates[0].contact_id)
+        const otherChild=await rpc(staff.client,'get_staff_registration_guardian_association',{p_org:org,p_member:siblingMember})
+        assert.equal(otherChild[0].contact_id,candidates[0].contact_id)
+    }
     await rpc(staff.client, 'revoke_club_registration_link', { p_org: org, p_link: reusable.link_id })
+    if (process.env.THQ_LOCAL_REGISTRATION_CONFIRMATIONS) {
+        assert.equal(await rpc(anon,'get_registration_share_preview',{p_link:reusable.link_id}),null)
+        assert.equal(await rpc(anon,'get_registration_share_preview',{p_link:individual.link_id}),null)
+    }
+
     assert.equal(await rpc(anon, 'get_public_registration_context', { p_secret: reusable.secret }), null)
     const rivalTeam = randomUUID(), rivalSeason = randomUUID()
     sql(`begin;
