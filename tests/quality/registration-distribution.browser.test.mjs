@@ -55,13 +55,25 @@ test('manages Academy invitations without exposing saved link secrets or using n
                     import '/src/styles.css'
                     import React from 'react'
                     import {createRoot} from 'react-dom/client'
+                    import {InternationalTelephoneInput} from '/src/components/common/InternationalTelephoneInput'
                     import {ClubRegistrations} from '/src/components/admin/Registrations/ClubRegistrations'
-                    createRoot(document.getElementById('root')).render(React.createElement(ClubRegistrations,{organisationId:'synthetic'}))
+                    function TelephoneFixture() {
+                        const [saved,setSaved]=React.useState('+233241234567')
+                        const [legacy,setLegacy]=React.useState('0241234567')
+                        const [empty,setEmpty]=React.useState('')
+                        return React.createElement(React.Fragment, null,
+                            React.createElement(InternationalTelephoneInput, {label:'Saved telephone', fieldClassName:'block', value:saved, onChange:setSaved, organisationCountry:'NG'}),
+                            React.createElement(InternationalTelephoneInput, {label:'Legacy telephone', fieldClassName:'block', value:legacy, onChange:setLegacy, organisationCountry:'GH', preserveLegacy:true}),
+                            React.createElement(InternationalTelephoneInput, {label:'New telephone', fieldClassName:'block', value:empty, onChange:setEmpty, organisationCountry:'NG'}),
+                            React.createElement('output', {'data-testid':'canonical'}, empty))
+                    }
+                    createRoot(document.getElementById('root')).render(location.search
+                        ? React.createElement(TelephoneFixture) : React.createElement(ClubRegistrations,{organisationId:'synthetic'}))
                 `
             },
             configureServer(vite){
                 vite.middlewares.use(async(request,response,next)=>{
-                    if(request.url!=='/distribution-test') return next()
+                    if(!request.url?.startsWith('/distribution-test')) return next()
                     response.setHeader('Content-Type','text/html')
                     response.end(await vite.transformIndexHtml(request.url,'<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/distribution-fixture.tsx"></script>'))
                 })
@@ -85,7 +97,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
         assert.equal(await page.getByLabel('Complete registration URL').count(),0)
         await screenshot('registration-links-mobile')
         await page.getByRole('button',{name:'Send via WhatsApp'}).click()
-        await page.getByLabel('Country or region for recipient telephone').selectOption('GH')
+        await page.getByText(/Local numbers use \+233/).waitFor()
         await page.getByLabel('Recipient telephone',{exact:true}).fill('0241234567')
         await page.getByLabel('The recipient agreed to receive this registration invitation.').check()
         await page.getByRole('button',{name:'Prepare manual invitation'}).click()
@@ -95,8 +107,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await screenshot('whatsapp-invitation-mobile')
         await page.keyboard.press('Escape')
         await page.getByRole('button',{name:'Send via SMS'}).click()
-        await page.getByLabel('Country or region for recipient telephone').selectOption('NG')
-        await page.getByLabel('Recipient telephone',{exact:true}).fill('08021234567')
+        await page.getByLabel('Recipient telephone',{exact:true}).fill('+234 802 123 4567')
         await page.getByLabel('The recipient agreed to receive this registration invitation.').check()
         await page.getByRole('button',{name:'Prepare manual invitation'}).click()
         assert.match(await page.getByRole('link',{name:'Open SMS composer'}).getAttribute('href'),/^sms:\+2348021234567\?body=/)
@@ -132,5 +143,25 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await eligibility.check()
         await approve.click()
         await page.getByText('Synthetic Adult has been added to the Squad.').waitFor()
+        const fallback=await browser.newPage({locale:'en'})
+        await fallback.route('**/.netlify/functions/telephone-region',route=>route.fulfill({status:503}))
+        await fallback.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test?telephone')
+        const saved=fallback.getByLabel('Saved telephone',{exact:true})
+        assert.equal(await saved.inputValue(),'+233241234567')
+        assert.match(await saved.getAttribute('placeholder'),/^\+233/)
+        const legacy=fallback.getByLabel('Legacy telephone',{exact:true})
+        await legacy.fill('0241234568')
+        await legacy.blur()
+        assert.equal(await legacy.evaluate(field=>field.validity.valid),false)
+        await legacy.fill('+233 24 123 4568')
+        await legacy.blur()
+        assert.equal(await legacy.evaluate(field=>field.validity.valid),true)
+        const empty=fallback.getByLabel('New telephone',{exact:true})
+        assert.match(await empty.getAttribute('placeholder'),/^\+234/)
+        await empty.fill('08021234567')
+        await empty.blur()
+        assert.equal(await fallback.getByTestId('canonical').textContent(),'+2348021234567')
+        assert.equal(await saved.inputValue(),'+233241234567')
+        await fallback.close()
     } finally { await browser?.close();await server.close() }
 })
