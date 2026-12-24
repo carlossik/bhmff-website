@@ -9,6 +9,7 @@ insert into public.sports(id,name,slug) values(md5('sport')::uuid,'Basketball','
 insert into public.venues(id,organisation_id,name) values(md5('venue')::uuid,md5('org1')::uuid,'Riverside Arena');
 insert into public.competitions(id,organisation_id,sport_id,name,slug,format,published,start_date)
 select md5('cup'||i)::uuid,md5('org1')::uuid,md5('sport')::uuid,case i when 1 then 'Riverside Cup' else 'Winter Knockout' end,'cup-'||i,case i when 1 then 'LEAGUE' else 'KNOCKOUT' end,true,'2027-01-09'::date+i from generate_series(1,2)i;
+update public.competitions set season='2027';
 insert into public.teams(id,name,organisation_id,published) select md5('team'||i)::uuid,(array['North Hawks','City Vipers','East Bears','West Lions','Vale Storm'])[i],md5('org1')::uuid,true from generate_series(1,5)i;
 insert into public.competition_teams(id,competition_id,team_id,status) select md5('ct'||j||i)::uuid,md5('cup'||j)::uuid,md5('team'||i)::uuid,'confirmed' from generate_series(1,2)j cross join generate_series(1,5)i where i<=3+j;
 insert into public.competition_team_official_assignments(organisation_id,competition_id,user_id,competition_team_id) values(md5('org1')::uuid,md5('cup1')::uuid,md5('user3')::uuid,md5('ct11')::uuid);
@@ -38,11 +39,11 @@ begin
  rev:=(d->>'revision')::uuid;
  select value into strict g from jsonb_array_elements(d->'games') where value->>'home'=md5('ct11')::uuid::text or value->>'away'=md5('ct11')::uuid::text limit 1;
  perform set_config('request.jwt.claim.sub',md5('user3')::uuid::text,true);
- args:=jsonb_build_object('id',g->>'id','version',0,'revision',rev,'score','{"parts":[[2,2],[4,3],[1,1],[1,2],[3,0]],"shots":[]}'::jsonb);
+ args:=jsonb_build_object('id',g->>'id','version',0,'drawToken',d->>'drawToken','revision',rev,'score','{"parts":[[2,2],[4,3],[1,1],[1,2],[3,0]],"shots":[]}'::jsonb);
  d:=public.contest_workspace(cid,'score',args);
  if jsonb_array_length(d->'games')<>3 then raise exception 'Official assignment scope';end if;
  begin
- perform public.contest_workspace(cid,'score',jsonb_set(args,'{version}','1'));
+ perform public.contest_workspace(cid,'score',jsonb_set(jsonb_set(args,'{drawToken}',d->'drawToken'),'{version}','1'));
  raise exception 'Official corrected final';
  exception when others then if sqlerrm<>'Stale result or manager correction required' then raise;end if;end;
  begin
@@ -63,34 +64,34 @@ begin
  d:=public.contest_workspace(cid,'generate',jsonb_build_object('rules',cfg,'venue',md5('venue')::uuid,'count',2,'entries',(select jsonb_agg(md5('ct2'||i)::uuid order by i) from generate_series(1,5)i),'games',jsonb_build_array(first_game)));
  rev:=(d->>'revision')::uuid; saved:=(d#>>'{games,0,id}')::uuid;
  if saved is null then raise exception 'Missing first round';end if;
- d:=public.contest_workspace(cid,'revise',jsonb_build_object('revision',rev,'rules',jsonb_set(cfg,'{minutes}','7')));
+ d:=public.contest_workspace(cid,'revise',jsonb_build_object('drawToken',d->>'drawToken','revision',rev,'rules',jsonb_set(cfg,'{minutes}','7')));
  if d->>'revisionNo' is distinct from '2' or (d#>>'{games,0,id}')::uuid<>saved then raise exception 'Revision lost fixture';end if;
  rev:=(d->>'revision')::uuid;
  score:=jsonb_set(score,'{shots,0,player}',to_jsonb(md5('member4')::uuid));
  begin
- perform public.contest_workspace(cid,'score',jsonb_build_object('id',saved,'version',0,'revision',rev,'score',jsonb_set(score,'{shots,0,player}',to_jsonb(md5('member5')::uuid))));
+ perform public.contest_workspace(cid,'score',jsonb_build_object('id',saved,'version',0,'drawToken',d->>'drawToken','revision',rev,'score',jsonb_set(score,'{shots,0,player}',to_jsonb(md5('member5')::uuid))));
  raise exception 'Wrong roster accepted';
  exception when others then if sqlerrm<>'Invalid shot or roster member' then raise;end if;end;
  for k in 0..1 loop
  if k=1 then score:=jsonb_set(jsonb_set(score,'{parts,4,0}','2'),'{shots,0,value}','2');end if;
- d:=public.contest_workspace(cid,'score',jsonb_build_object('id',saved,'version',k,'revision',rev,'score',score));
+ d:=public.contest_workspace(cid,'score',jsonb_build_object('id',saved,'version',k,'drawToken',d->>'drawToken','revision',rev,'score',score));
  end loop;
  begin
- perform public.contest_workspace(cid,'revise',jsonb_build_object('revision',rev,'rules',cfg));
+ perform public.contest_workspace(cid,'revise',jsonb_build_object('drawToken',d->>'drawToken','revision',rev,'rules',cfg));
  raise exception 'Historical rules changed';
  exception when others then if sqlerrm<>'Revision frozen or stale' then raise;end if;end;
  if d#>>'{games,0,version}' is distinct from '2' then raise exception 'Missing correction';end if;
- d:=public.contest_workspace(cid,'advance',jsonb_build_object('revision',rev,'games',jsonb_build_array(
+ d:=public.contest_workspace(cid,'advance',jsonb_build_object('drawToken',d->>'drawToken','revision',rev,'games',jsonb_build_array(
  jsonb_build_object('home',md5('ct21')::uuid,'away',md5('ct22')::uuid,'group','Knockout','round',2,'court',1,'start',600),
  jsonb_build_object('home',md5('ct23')::uuid,'away',md5('ct24')::uuid,'group','Knockout','round',2,'court',2,'start',600))));
  if jsonb_array_length(d->'games')<>3 or (d#>>'{games,0,id}')::uuid<>saved then raise exception 'Bye progression';end if;
  begin
- perform public.contest_workspace(cid,'move',jsonb_build_object('revision',rev,'games',jsonb_build_array(jsonb_build_object('id',d#>>'{games,2,id}','start',600,'court',1))));
+ perform public.contest_workspace(cid,'move',jsonb_build_object('drawToken',d->>'drawToken','revision',rev,'games',jsonb_build_array(jsonb_build_object('id',d#>>'{games,2,id}','start',600,'court',1))));
  raise exception 'Court overlap accepted';
  exception when others then if sqlerrm<>'Court conflict or insufficient recovery' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',md5('user2')::uuid::text,true);
  begin
- perform public.contest_workspace(cid,'publish',jsonb_build_object('revision',rev));
+ perform public.contest_workspace(cid,'publish',jsonb_build_object('drawToken',d->>'drawToken','revision',rev));
  raise exception 'Cross-tenant publish accepted';
  exception when others then if sqlerrm<>'Access denied' then raise;end if;end;
  update public.results set home_score=999 where fixture_id=saved;
@@ -100,7 +101,7 @@ begin
  perform public.contest_workspace(cid,'public');
  raise exception 'Unpublished draw exposed';
  exception when others then if sqlerrm<>'Not published' then raise;end if; end;
- perform public.contest_workspace(cid,'publish',jsonb_build_object('revision',rev));
+ perform public.contest_workspace(cid,'publish',jsonb_build_object('drawToken',d->>'drawToken','revision',rev));
 end $$;
 reset role;
 do $$ begin

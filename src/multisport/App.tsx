@@ -109,6 +109,12 @@ function Centre({
             {r.detailed && (
                 <>
                     <h2>Shot log</h2>
+                    {pair.some((t) => !t.members?.length) && (
+                        <p role="alert">
+                            No eligible roster for one or both teams. Check the competition season,
+                            registrations and eligibility permissions.
+                        </p>
+                    )}
                     {sides.map((team, j) => (
                         <p key={team}>
                             {team} · Made FT / 2 / 3 ·{' '}
@@ -240,6 +246,7 @@ type Board = {
     date: string
     format: string
     revisionNo: number
+    drawToken: string
     revision: string
     rules: Rules
     count: number
@@ -373,7 +380,10 @@ function Setup({ data, send }: { data: Board; send: Command }) {
                     </label>
                     <label>
                         Scoring
-                        <select value={r.detailed ? "Shots" : "Period totals"} onChange={(e) => set({ ...r, detailed: e.target.value === 'Shots' })}>
+                        <select
+                            value={r.detailed ? 'Shots' : 'Period totals'}
+                            onChange={(e) => set({ ...r, detailed: e.target.value === 'Shots' })}
+                        >
                             <option>Period totals</option>
                             <option>Shots</option>
                         </select>
@@ -437,7 +447,7 @@ export function Contest({ id, tab }: { id: string; tab: string }) {
             const response = await supabase.rpc('contest_workspace', {
                 cid: id,
                 op,
-                payload: { ...payload, revision: data?.revision },
+                payload: { ...payload, revision: data?.revision, drawToken: data?.drawToken },
             })
             if (response.error) throw Error(response.error.message)
             load(response.data)
@@ -645,7 +655,7 @@ export function Contest({ id, tab }: { id: string; tab: string }) {
                                         <button
                                             onClick={() =>
                                                 window.confirm(
-                                                    'Publish this competition, its fixtures and all confirmed scores?',
+                                                    'Activate and publish this competition, its fixtures and all confirmed scores?',
                                                 ) && void send('publish', {}).catch(() => {})
                                             }
                                         >

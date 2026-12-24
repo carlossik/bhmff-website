@@ -3,6 +3,7 @@ create schema contest_private;
 revoke all on schema contest_private from public,anon,authenticated;
 create table contest_private.rules (
  id uuid primary key default gen_random_uuid(), competition_id uuid not null references public.competitions,
+ season_id uuid references public.club_seasons, draw_token uuid not null default gen_random_uuid(),
  revision int not null, settings jsonb not null, approved_by uuid not null, approved_at timestamptz default now(),
  origin timestamptz not null, entrants uuid[] not null, areas uuid[] not null,
  unique(competition_id,revision)
@@ -45,6 +46,14 @@ create policy contest_scope on public.competitions as restrictive for update to 
 create policy contest_delete on public.competitions as restrictive for delete to authenticated,anon
  using(public.contest_admin_scope(organisation_id,sport_id));
 grant execute on function public.contest_locked(uuid), public.uses_contest_engine(uuid), public.contest_admin_scope(uuid,uuid) to anon,authenticated;
+-- Before the draw, legacy organisation membership alone must not grant entrant management.
+create policy contest_team_insert on public.competition_teams as restrictive for insert to authenticated
+ with check(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
+create policy contest_team_update on public.competition_teams as restrictive for update to authenticated
+ using(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id))
+ with check(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
+create policy contest_team_delete on public.competition_teams as restrictive for delete to authenticated
+ using(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
 -- Narrow legacy permissive policies only for managed competitions.
 do $$
 declare t text; k text;
@@ -68,14 +77,32 @@ create function public.published_contests(org uuid) returns table(id uuid,name t
 language sql stable security definer set search_path='' as $$
  select c.id,c.name,c.slug,c.format::text,c.start_date,c.end_date,c.description,c.organisation_id,s.slug
  from public.competitions c join public.sports s on s.id=c.sport_id join public.organisations o on o.id=c.organisation_id
- where c.organisation_id=org and o.public_site_enabled and c.published and exists(
+ where c.organisation_id=org and o.status='active' and o.public_site_enabled and c.status='ACTIVE' and c.published and exists(
  select from contest_private.rules r join contest_private.booking b on b.rule_id=r.id
  join public.fixtures f on f.id=b.fixture_id where r.competition_id=c.id and f.published)
 $$;
 revoke all on function public.published_contests(uuid) from public;
 grant execute on function public.published_contests(uuid) to anon,authenticated;
 
-create function contest_private.validate_score(cfg jsonb,score jsonb,org uuid,home uuid,away uuid)
+-- The season FK is resolved once at approval. Never infer it from the latest roster.
+create function contest_private.eligible_member(cid uuid, season uuid, member_id uuid)
+returns boolean language plpgsql stable set search_path='' as $$
+declare c public.competitions;
+begin
+ select * into strict c from public.competitions where id=cid;
+ if not exists(
+    select from public.club_squad_members m
+    join public.club_team_seasons ts on ts.team_id=m.team_id and ts.season_id=m.season_id and ts.organisation_id=m.organisation_id
+    join public.club_players p on p.id=m.player_id and p.organisation_id=m.organisation_id
+    where m.id=member_id and m.organisation_id=c.organisation_id and m.season_id=season
+      and m.active and m.registration_status='registered'
+ ) then return false; end if;
+ if c.eligibility_sex_rule is null and c.eligibility_born_from is null and c.eligibility_born_through is null then return true; end if;
+ return (public.check_competition_participant_eligibility(cid,c.organisation_id,member_id)->>'status')='configured_checks_met';
+exception when insufficient_privilege then return false;
+end $$;
+
+create function contest_private.validate_score(cid uuid,season uuid,cfg jsonb,score jsonb,org uuid,home uuid,away uuid)
 returns int[] language plpgsql set search_path='' as $$
 declare
  p jsonb; s jsonb; n int:=0; a int:=0; b int:=0; x int; y int;
@@ -89,7 +116,7 @@ begin
  and (s->>'period')::int < jsonb_array_length(score->'parts') and exists(
  select from public.club_squad_members m join public.competition_teams ct on ct.team_id=m.team_id
  where ct.id=case s->>'side' when '0' then home else away end and m.organisation_id=org
- and m.id=(s->>'player')::uuid and m.active and m.registration_status='registered'),false)
+ and m.id=(s->>'player')::uuid and contest_private.eligible_member(cid,season,m.id)),false)
  then raise exception 'Invalid shot or roster member';end if;
  end loop;
  for p in select value from jsonb_array_elements(score->'parts') loop
@@ -112,9 +139,10 @@ declare
  c public.competitions; r contest_private.rules; cfg jsonb; manager boolean; spectator boolean:=op='public';
  entries uuid[]; areas uuid[]:='{}'; area uuid; venue uuid; item jsonb; f public.fixtures;
  games jsonb; seq int; rnd int; h uuid; a uuid; v int; idx int; starts timestamptz;
- result uuid; points int[]; pool text; expected uuid[]; used uuid[]:='{}'; n int; slots int; gap int;
+ result uuid; points int[]; pool text; expected uuid[]; used uuid[]:='{}'; n int; slots int; season_key uuid;
 begin
  if op is null or op not in ('read','public','generate','revise','advance','score','publish','move') then raise exception 'Invalid action';end if;
+ -- Serialise across competitions sharing courts. Re-read the current revision after taking the lock.
  if op not in ('read','public') then perform pg_advisory_xact_lock(6000,60); end if;
  select co.* into strict c from public.competitions co join public.sports s on s.id=co.sport_id where co.id=cid and s.slug='basketball';
  manager:=public.can_manage_competition_fixture(cid) and not spectator;
@@ -122,6 +150,9 @@ begin
  if spectator then
  if not exists(select from public.published_contests(c.organisation_id) pc where pc.id=cid) or r.id is null or not exists(select from public.organisations where id=c.organisation_id and public_site_enabled) then raise exception 'Not published';end if;
  elsif not manager and (op not in ('score','read') or not exists(select from public.fixtures ff where ff.competition_id=cid and public.can_write_competition_match(cid,ff.id))) then raise exception 'Access denied';end if;
+ if op in ('move','publish','advance','revise','score') and r.draw_token is distinct from (payload->>'drawToken')::uuid then
+   raise exception 'Draw changed. Reload before saving.';
+ end if;
  if op in ('generate','revise') then
  if op='generate' and (r.id is not null or exists(select from public.fixtures where competition_id=cid)) then raise exception 'Draw already exists';end if;
  if op='revise' and (r.id is null or r.id is distinct from (payload->>'revision')::uuid or exists(select from public.results where competition_id=cid)) then raise exception 'Revision frozen or stale';end if;
@@ -134,9 +165,15 @@ begin
  if not coalesce(jsonb_typeof(cfg->pool)='number' and (cfg->>pool) ~ '^[0-9]{1,4}$' and (cfg->>pool)::int between
  case when pool in ('periods','minutes','overtime') then 1 else 0 end and case pool when 'periods' then 12 when 'minutes' then 120 when 'overtime' then 60 else 1440 end,false) then raise exception 'Invalid rule %',pool;end if;
  end loop;
+ season_key:=r.season_id;
+ if season_key is null then
+   select case when count(*)=1 then (array_agg(id))[1] end into season_key from public.club_seasons cs
+   where cs.organisation_id=c.organisation_id and nullif(btrim(c.season),'')=btrim(cs.season_label);
+ end if;
+ if (cfg->>'detailed')::boolean and season_key is null then raise exception 'Detailed scoring requires a unique matching club season label';end if;
  if op='revise' then
- insert into contest_private.rules(competition_id,revision,settings,approved_by,origin,entrants,areas)
- values(cid,r.revision+1,cfg,auth.uid(),r.origin,r.entrants,r.areas) returning * into r;
+ insert into contest_private.rules(season_id,competition_id,revision,settings,approved_by,origin,entrants,areas)
+ values(season_key,cid,r.revision+1,cfg,auth.uid(),r.origin,r.entrants,r.areas) returning * into r;
  update contest_private.booking set rule_id=r.id where rule_id=(payload->>'revision')::uuid;
  else
  entries:=array(select value::uuid from jsonb_array_elements_text(payload->'entries'));
@@ -148,8 +185,8 @@ begin
  insert into contest_private.area(venue_id,label) values(venue,'Court '||idx) on conflict(venue_id,label) do update set label=excluded.label returning id into area;
  areas:=array_append(areas,area);
  end loop;
- insert into contest_private.rules(competition_id,revision,settings,approved_by,origin,entrants,areas)
- values(cid,1,cfg,auth.uid(),coalesce(c.start_date,current_date)::timestamp at time zone 'UTC',entries,areas) returning * into r;
+ insert into contest_private.rules(season_id,competition_id,revision,settings,approved_by,origin,entrants,areas)
+ values(season_key,cid,1,cfg,auth.uid(),coalesce(c.start_date,current_date)::timestamp at time zone 'UTC',entries,areas) returning * into r;
  end if;
  elsif op not in ('read','public') and (r.id is null or r.id is distinct from (payload->>'revision')::uuid) then raise exception 'Reload rules';end if;
  cfg:=r.settings;
@@ -175,7 +212,9 @@ begin
  starts:=r.origin+make_interval(mins=>(item->>'start')::int);
  area:=r.areas[(item->>'court')::int];
  if area is null or starts is null or starts<r.origin then raise exception 'Invalid start or area';end if;
- select venue_id into venue from contest_private.area ar where ar.id=area;
+ select ar.venue_id into venue from contest_private.area ar join public.venues ve on ve.id=ar.venue_id
+ where ar.id=area and ve.organisation_id=c.organisation_id and (ve.competition_id is null or ve.competition_id=cid);
+ if venue is null then raise exception 'Unknown venue';end if;
  if op='move' then
  select ff.* into strict f from public.fixtures ff join contest_private.booking b on b.fixture_id=ff.id where ff.id=(item->>'id')::uuid and b.rule_id=r.id and not exists(select from public.results where fixture_id=ff.id);
  update public.fixtures set kickoff_time=starts,published=false where id=f.id;
@@ -210,14 +249,15 @@ begin
  select id into result from public.results where fixture_id=f.id;
  select count(*) into v from contest_private.detail where result_id=result;
  if (v>0 and not manager) or v is distinct from (payload->>'version')::int then raise exception 'Stale result or manager correction required';end if;
- points:=contest_private.validate_score(cfg,payload->'score',c.organisation_id,f.home_competition_team_id,f.away_competition_team_id);
+ points:=contest_private.validate_score(cid,r.season_id,cfg,payload->'score',c.organisation_id,f.home_competition_team_id,f.away_competition_team_id);
  insert into public.results(competition_id,fixture_id,home_score,away_score,published) values(cid,f.id,points[1],points[2],false)
  on conflict(fixture_id) do update set home_score=excluded.home_score,away_score=excluded.away_score,published=false returning id into result;
  insert into contest_private.detail values(result,v+1,r.id,payload->'score'->'parts',payload->'score'->'shots',auth.uid(),now());
  update public.fixtures set status='completed',duration_minutes=slots+greatest(0,(jsonb_array_length(payload->'score'->'parts')-(cfg->>'periods')::int)*(cfg->>'overtime')::int-(cfg->>'reserve')::int) where id=f.id;
  elsif op='publish' then
  if exists(select from public.competition_teams ct join public.teams t on t.id=ct.team_id where ct.id=any(r.entrants) and t.published is not true) then raise exception 'Publish entered teams before the draw';end if;
- update public.competitions set published=true where id=cid;
+ if c.status not in ('ACTIVE','DRAFT') then raise exception 'Only active competitions can be published';end if;
+ update public.competitions set published=true,status='ACTIVE' where id=cid;
  update public.fixtures set published=true where competition_id=cid;
  update public.results set published=true where competition_id=cid;
  end if;
@@ -230,18 +270,22 @@ begin
  (b.area_id=ob.area_id and ff.kickoff_time<other.kickoff_time+make_interval(mins=>other.duration_minutes) and other.kickoff_time<ff.kickoff_time+make_interval(mins=>ff.duration_minutes))
  or (exists(select from public.competition_teams t join public.competition_teams t2 on t.team_id=t2.team_id where t.id in (ff.home_competition_team_id,ff.away_competition_team_id) and t2.id in (other.home_competition_team_id,other.away_competition_team_id))
  and ff.kickoff_time<other.kickoff_time+make_interval(mins=>other.duration_minutes+(rr.settings->>'rest')::int) and other.kickoff_time<ff.kickoff_time+make_interval(mins=>ff.duration_minutes+(cfg->>'rest')::int))
- or (cfg->>'stage'='Knockout' and ob.rule_id=b.rule_id and ob.round_no<b.round_no and other.kickoff_time>=ff.kickoff_time))) then raise exception 'Court conflict or insufficient recovery';end if;
+ or (cfg->>'stage'='Knockout' and ob.rule_id=b.rule_id and ob.round_no<b.round_no and other.kickoff_time+make_interval(mins=>other.duration_minutes)>ff.kickoff_time))) then raise exception 'Court conflict or insufficient recovery';end if;
  if op in ('advance','generate','move','publish','revise') and exists(
  select from contest_private.booking b join public.fixtures ff on ff.id=b.fixture_id
  join public.fixtures other on other.venue_id=ff.venue_id and other.status is distinct from 'cancelled' and other.competition_id<>cid
  where b.rule_id=r.id and not exists(select from contest_private.booking ob where ob.fixture_id=other.id)
  and ff.kickoff_time<other.kickoff_time+make_interval(mins=>coalesce(other.duration_minutes,90))
  and other.kickoff_time<ff.kickoff_time+make_interval(mins=>ff.duration_minutes)) then raise exception 'Existing venue booking'; end if;
- return jsonb_build_object('name',c.name,'manager',manager,'format',c.format,'revision',r.id,'revisionNo',r.revision,'rules',cfg,'count',cardinality(r.areas),'date',coalesce(r.origin::date,c.start_date,current_date),
+ -- Rules stay immutable. Rotate the optimistic token only after the write and conflict checks succeeded.
+ if op in ('move','publish','advance','score') then
+   update contest_private.rules set draw_token=gen_random_uuid() where id=r.id returning * into r;
+ end if;
+ return jsonb_build_object('drawToken',case when not spectator then r.draw_token end,'name',c.name,'manager',manager,'format',c.format,'revision',r.id,'revisionNo',r.revision,'rules',cfg,'count',cardinality(r.areas),'date',coalesce(r.origin::date,c.start_date,current_date),
  'venues',case when manager then (select jsonb_agg(jsonb_build_object('id',id,'name',name)) from public.venues where organisation_id=c.organisation_id and (competition_id is null or competition_id=cid)) end,
  'teams',(select jsonb_agg(jsonb_build_object('id',ct.id,'name',case when spectator and not t.published then 'Team' else t.name end,'override',case when not spectator or t.published then t.logo_url end,'clubName',o.name,'crest',o.logo_url,
  'members',case when not spectator and (manager or exists(select from public.fixtures ff where ff.competition_id=cid and ct.id in (ff.home_competition_team_id,ff.away_competition_team_id) and public.can_write_competition_match(cid,ff.id))) then
- (select jsonb_agg(jsonb_build_object('id',m.id,'number',m.squad_number)) from public.club_squad_members m where m.team_id=t.id and m.organisation_id=c.organisation_id and m.active and m.registration_status='registered') end)
+ (select jsonb_agg(jsonb_build_object('id',m.id,'number',m.squad_number)) from public.club_squad_members m where m.team_id=t.id and m.organisation_id=c.organisation_id and contest_private.eligible_member(cid,r.season_id,m.id)) end)
  order by array_position(r.entrants,ct.id),t.name) from public.competition_teams ct join public.teams t on t.id=ct.team_id join public.organisations o on o.id=t.organisation_id where ct.competition_id=cid and t.organisation_id=c.organisation_id and ((r.id is null and ct.status in ('registered','confirmed')) or ct.id=any(r.entrants)) ),
  'games',(select jsonb_agg(jsonb_build_object('id',ff.id,'home',ff.home_competition_team_id,'away',ff.away_competition_team_id,
  'group',b.pool,'round',b.round_no,'court',ar.label,'start',extract(epoch from ff.kickoff_time-r.origin)/60,
