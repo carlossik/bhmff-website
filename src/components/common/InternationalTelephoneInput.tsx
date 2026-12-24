@@ -45,7 +45,7 @@ export function InternationalTelephoneInput({ label, value, onChange, fieldClass
     const [edited, setEdited] = useState(false)
     const [query, setQuery] = useState('')
     const [touched, setTouched] = useState(false)
-    const [country, setCountry] = useState(() => resolveTelephoneCountry({
+    const [country, setCountry] = useState(() => (isInternationalTelephone(value) ? parseTelephone(value)?.country : undefined) ?? resolveTelephoneCountry({
         preferred: rememberedCountry(), number: value, locales: navigator.languages,
         organisation: organisationCountry, fallback: import.meta.env.VITE_TELEPHONE_FALLBACK_COUNTRY,
     }))

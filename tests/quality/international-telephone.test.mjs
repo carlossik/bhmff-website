@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseTelephone, resolveTelephoneCountry } from '../../src/lib/telephone.ts'
+import { hasInternationalTelephoneShape } from '../../supabase/functions/_shared/internationalTelephone.ts'
 import region from '../../netlify/functions/telephone-region.mjs'
 
 test('country suggestion follows preference, saved number, hosting, browser, club and fallback', () => {
@@ -20,6 +21,10 @@ test('national trunks, shared calling codes and international pastes are canonic
     assert.equal(parseTelephone('00233 24 123 4567','GB')?.number,'+233241234567')
     assert.equal(parseTelephone('+1 416 234 5678','US')?.country,'CA')
     assert.equal(parseTelephone('0241234567'),undefined)
+    assert.equal(parseTelephone('+6903101')?.number,'+6903101')
+    assert.equal(hasInternationalTelephoneShape('+6903101'),true)
+    assert.equal(hasInternationalTelephoneShape('+12345'),false)
+    assert.equal(hasInternationalTelephoneShape('+44 7400123456'),false)
     assert.equal(parseTelephone('000','NG'),undefined)
     assert.equal(parseTelephone('Call +233 24 123 4567'),undefined)
 })

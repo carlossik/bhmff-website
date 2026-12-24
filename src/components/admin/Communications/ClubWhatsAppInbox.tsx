@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import { useEffect, useState } from 'react'
 import { Archive, CircleAlert, FileText, Inbox as InboxIcon, MailPlus, Send, Clock3 } from 'lucide-react'
 import { supabase } from '../../../lib/supabaseClient'
@@ -176,12 +177,12 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
             <button type="button" className="text-sm font-bold text-lime-300" onClick={() => setRefresh(value => value + 1)}>Refresh inbox</button>
         </div>
         {composing && prepareReply && <form className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3"
-            onSubmit={event => { event.preventDefault(); if (/^\+[1-9]\d{7,14}$/.test(newPhone.trim())) { prepareReply(newPhone.trim()); setComposing(false); setNewPhone('') } }}>
+            onSubmit={event => { event.preventDefault(); if (hasInternationalTelephoneShape(newPhone.trim())) { prepareReply(newPhone.trim()); setComposing(false); setNewPhone('') } }}>
             <label className="min-w-0 flex-1 text-sm">WhatsApp number
                 <input required type="tel" placeholder="+44…" value={newPhone} onChange={event => setNewPhone(event.target.value)}
                     className="mt-1 block w-full rounded-lg border border-white/20 bg-[#142019] p-2" />
             </label>
-            <button type="submit" disabled={!/^\+[1-9]\d{7,14}$/.test(newPhone.trim())}
+            <button type="submit" disabled={!hasInternationalTelephoneShape(newPhone.trim())}
                 className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">Choose approved template</button>
         </form>}
         <div className="mt-3 grid min-w-0 gap-3 lg:grid-cols-[9rem_minmax(0,1fr)]">

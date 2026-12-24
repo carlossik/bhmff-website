@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
 import { MetaRequestError, MetaSubmissionUnconfirmed, renderWhatsAppTemplate, templateFields, type MetaFailure } from '../_shared/clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
@@ -5,7 +6,6 @@ import { validateDocuments, readJson } from './documents.ts'
 import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'
 
 const emailPattern = /^[^\s@<>,;"()\\]+@[^\s@<>,;"()\\]+\.[^\s@<>,;"()\\]+$/
-const phonePattern = /^\+[1-9][0-9]{7,14}$/
 const contactFields = 'id,name,email,phone,organisation_id,email_allowed,sms_allowed,whatsapp_allowed'
 const messageFields = 'id,contact_id,sender_id,recipient,channel,cc,bcc,subject,body,status,created_at,submitted_at,sent_at,scheduled_at,document_names,provider_failure,whatsapp_reply,operational_email'
 type Admin = ReturnType<typeof createAdminClient>
@@ -23,7 +23,7 @@ function address(input: unknown): string {
 }
 function phone(input: unknown) {
     const number = value(input, 40).replace(/[\s()-]/g, '')
-    if (!phonePattern.test(number)) throw new HttpError(400, 'Enter an international number beginning with +.')
+    if (!hasInternationalTelephoneShape(number)) throw new HttpError(400, 'Enter an international number beginning with +.')
     return number
 }
 function id(input: unknown): string {

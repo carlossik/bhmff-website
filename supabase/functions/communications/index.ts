@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { clubAnnouncementDeliveryKey } from '../_shared/clubAnnouncementDelivery.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
@@ -807,7 +808,7 @@ function normalisePhone(
         e164 = `+${defaultCountryCode}${e164}`
     }
 
-    return /^\+[1-9][0-9]{6,14}$/.test(e164)
+    return hasInternationalTelephoneShape(e164)
         ? e164
         : null
 }
@@ -1560,7 +1561,7 @@ async function handleControlledWhatsAppTest(context: AccessContext, connection: 
     const allowed = Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()
     const recipient = Deno.env.get('THQ_WHATSAPP_TEST_RECIPIENT_E164')?.trim() ?? ''
     if (allowed !== context.organisationId || context.organisationType !== 'club' || context.competitionId ||
-        !/^\+[1-9]\d{7,14}$/.test(recipient)) {
+        !hasInternationalTelephoneShape(recipient)) {
         if (action === 'whatsapp_controlled_test_status') return jsonResponse({ configured: false })
         throw new CommunicationsError(403, 'This workspace has no authorised synthetic WhatsApp recipient.')
     }
