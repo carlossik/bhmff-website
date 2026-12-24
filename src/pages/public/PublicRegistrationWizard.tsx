@@ -324,7 +324,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                         <span>{mediaLabels[key]}</span>
                         <div className="flex gap-2">
                             {[true, false].map(value => <label key={String(value)} className={'flex min-h-9 cursor-pointer items-center rounded-lg border px-2.5 focus-within:outline focus-within:outline-2 ' +
-                                (media[key] === value ? 'border-[var(--registration-progress-accent)] bg-[var(--registration-current-card)]' : 'border-[var(--registration-pending)]')}>
+                                (media[key] === value ? 'registration-choice-selected' : 'border-[var(--registration-progress-muted)]')}>
                                 <input className="sr-only" type="radio" name={key} aria-label={value ? 'I consent' : 'I do not consent'}
                                     checked={media[key] === value} onChange={() => setMedia({ ...media, [key]: value })} />
                                 <span>{value ? 'Yes' : 'No'}</span>

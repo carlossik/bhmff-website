@@ -13,6 +13,7 @@
     --registration-success-fill: #166534;
     --registration-success-ink: #ffffff;
     --registration-error: #991b1b;
+    color-scheme: light;
     background: var(--registration-page);
     color: var(--registration-text);
 }
@@ -207,11 +208,55 @@
 .registration-wizard { accent-color: var(--registration-accent); }
 .registration-wizard :is(input:not([type=radio],[type=checkbox]),select,textarea) {
     background-color: var(--registration-input);
-    border-color: var(--registration-pending);
+    border-color: color-mix(in srgb, var(--registration-text) 48%, var(--registration-input));
     color: var(--registration-text);
     color-scheme: inherit;
 }
-.registration-wizard :is(input[type=radio],input[type=checkbox]) { accent-color: var(--registration-accent); }
+/* Leave visually hidden radios to their visible labels. */
+.registration-wizard :is(input[type=radio],input[type=checkbox]):not(.sr-only) {
+    appearance: none;
+    display: inline-grid;
+    flex: none;
+    place-content: center;
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+    margin: 0;
+    border: 1px solid var(--registration-progress-muted);
+    background: var(--registration-input);
+    color: var(--registration-action-text);
+    border-radius: .28rem;
+}
+.registration-wizard input[type=radio]:not(.sr-only) { border-radius: 50%; }
+.registration-wizard :is(input[type=radio],input[type=checkbox]):not(.sr-only):checked {
+    border-color: var(--registration-progress-muted);
+    background: var(--registration-accent);
+}
+.registration-wizard :is(input[type=radio],input[type=checkbox]):not(.sr-only):checked::after {
+    content: '';
+    inline-size: .55rem;
+    block-size: .55rem;
+    background: currentColor;
+}
+.registration-wizard input[type=radio]:not(.sr-only):checked::after { border-radius: 50%; }
+.registration-wizard input[type=checkbox]:not(.sr-only):checked::after {
+    clip-path: polygon(0 48%, 20% 28%, 42% 52%, 82% 5%, 100% 23%, 44% 90%);
+}
+.registration-wizard select option {
+    color: var(--registration-text);
+    background: var(--registration-input);
+}
+.registration-wizard .registration-choice-selected {
+    background: var(--registration-accent);
+    color: var(--registration-action-text);
+    border-color: var(--registration-progress-muted);
+}
+.registration-wizard :is(button,input,select,textarea):disabled:not(.sr-only) {
+    opacity: 1;
+    cursor: not-allowed;
+    background-color: var(--registration-card);
+    color: var(--registration-progress-muted);
+    border-color: var(--registration-pending);
+}
 .registration-wizard :focus-visible { outline: 2px solid var(--registration-text); outline-offset: 2px; }
 .registration-wizard .registration-primary {
     background: var(--registration-accent);
