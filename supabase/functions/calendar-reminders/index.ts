@@ -38,8 +38,10 @@ Deno.serve(async (request: Request): Promise<Response> => {
       throw new Error("Configure the HTTPS TournamentHQ application URL.");
     const expiry = await admin.rpc("expire_season_pilots");
     if (expiry.error) throw expiry.error;
+    const academyOrganisationId = "c9dfebb2-b512-4f51-a635-68c1038f8a88";
+    const crossTeamEnabled = Deno.env.get("THQ_ACADEMY_CROSS_TEAM_REMINDERS_ENABLED") === "true";
     const { data: claims, error } = await admin.rpc(
-      Deno.env.get("THQ_ACADEMY_CROSS_TEAM_REMINDERS_ENABLED") === "true"
+      crossTeamEnabled
         ? "claim_calendar_reminders_with_academy_guardians"
         : "claim_calendar_reminders",
       { p_limit: 25 },
@@ -102,7 +104,8 @@ Deno.serve(async (request: Request): Promise<Response> => {
         // Recheck opt-outs and cancellations immediately before submitting to a provider.
         if (
           !contact.active ||
-          contact.team_id !== event.team_id ||
+          (contact.team_id !== event.team_id && !(crossTeamEnabled && !claim.roster_email &&
+            event.organisation_id === academyOrganisationId && job.squad_member_id)) ||
           event.status !== "scheduled" ||
           new Date(event.starts_at).getTime() <= Date.now() ||
           org?.status !== "active" ||
@@ -163,7 +166,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
             throw new Error(
               "Connect your organisation WhatsApp account before using session reminders.",
             );
-          const interactive = event.organisation_id === "c9dfebb2-b512-4f51-a635-68c1038f8a88" && Boolean(job.squad_member_id) &&
+          const interactive = event.organisation_id === academyOrganisationId && Boolean(job.squad_member_id) &&
             Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_ENABLED") === "true";
           const name = interactive ? Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_TEMPLATE")?.trim() :
             (Deno.env.get("THQ_CALENDAR_WHATSAPP_TEMPLATE")?.trim() || "thq_session_reminder");

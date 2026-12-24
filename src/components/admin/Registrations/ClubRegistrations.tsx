@@ -153,8 +153,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         })
         return () => { current = false }
     }, [organisationId, selected, manualReview])
+    const selfRegistration = application?.relationship_type === 'self'
     const requiresResolution = Boolean(candidates?.length)
     const approvalBlocker = busy ? 'A registration change is being saved.'
+        : selfRegistration && !application?.date_of_birth ? 'Confirm and record the player’s date of birth before approving.'
         : manualReview && candidateError ? 'Guardian matching is unavailable. Reopen this application and retry.'
         : manualReview && !candidates ? 'Checking for existing guardians.'
         : manualReview && requiresResolution && !resolution ? 'Resolve the possible family match.'
@@ -162,7 +164,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         : manualReview && resolution && !resolutionReason.trim() ? 'Record how you confirmed the guardian decision.'
         : !manualReview && (application?.guardian_conflict || application?.guardian_matches?.length) && !guardian ? 'Select the verified guardian or request a correction.'
         : editingApplication ? 'Save or cancel the application correction.'
-        : !confirmed ? 'Confirm that you reviewed guardian authority, contact details and possible duplicates.'
+        : !confirmed ? (selfRegistration ? 'Confirm that you reviewed age eligibility, contact details and possible duplicates.' : 'Confirm that you reviewed guardian authority, contact details and possible duplicates.')
         : ''
 
     const submissions = workspace?.submissions ?? []
@@ -320,8 +322,8 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         </div>
                     </header>
                     <section className="space-y-1 rounded-xl bg-[#17291c] p-4">
-                        <h5 className="font-bold">Parent / guardian</h5>
-                        <p>{application.guardian_name} · {application.relationship_type}</p>
+                        <h5 className="font-bold">{selfRegistration ? 'Player contact details' : 'Parent / guardian'}</h5>
+                        <p>{application.guardian_name}{!selfRegistration && ' · ' + application.relationship_type}</p>
                         <p className="break-words">{application.applicant_email || application.verified_email} · {application.guardian_mobile}</p>
                         <p className="text-sm text-[#aabcaf]">Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
                             {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
@@ -409,10 +411,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                                 <li className="text-[#86efac]">✓ Player information submitted</li>
                                 <li className="text-[#86efac]">✓ Signed declaration recorded</li>
                                 <li className={approvalBlocker ? 'text-[#fde68a]' : 'text-[#86efac]'}>
-                                    {approvalBlocker || '✓ Guardian and application review confirmed'}
+                                    {approvalBlocker || (selfRegistration ? '✓ Application review confirmed' : '✓ Guardian and application review confirmed')}
                                 </li>
                             </ul>
-                            <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> I checked guardian authority, contact details and possible duplicates.</label>
+                            <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> {selfRegistration ? 'I checked age eligibility, contact details and possible duplicates.' : 'I checked guardian authority, contact details and possible duplicates.'}</label>
                             <button type="button" className={action + ' bg-[#a3e635] text-[#142018]'} disabled={Boolean(approvalBlocker)}
                                 onClick={() => void mutate(() => manualReview ? supabase.rpc('approve_staff_reviewed_registration', {
                                     p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,

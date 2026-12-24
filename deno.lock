@@ -665,6 +665,8 @@
     "packageJson": {
       "dependencies": [
         "npm:@electric-sql/pglite@~0.5.8",
+        "npm:@expo-google-fonts/inter@~0.4.3",
+        "npm:@resvg/resvg-js@^2.6.2",
         "npm:@supabase/supabase-js@^2.108.2",
         "npm:@tailwindcss/vite@^4.3.3",
         "npm:@types/node@^26.6.3",

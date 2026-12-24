@@ -20,3 +20,15 @@ Deno.test('approved-shape quick replies round trip without trusting displayed la
     try {calendarRsvpButtons({...template,category:'MARKETING'},token)} catch {rejected=true}
     if(!rejected) throw new Error('Unapproved template shape accepted')
 })
+
+Deno.test('a template may omit Maybe but must keep Yes and No in order',()=>{
+    const firstTwo=template.components[1].buttons!.slice(0,2)
+    const withButtons=(buttons:typeof firstTwo)=>({...template,components:[template.components[0],{type:'BUTTONS',buttons}]})
+    const result=calendarRsvpButtons(withButtons(firstTwo),token)
+    if(result.length!==2 || readCalendarRsvpButton({type:'button',button:{payload:result[1].parameters[0].payload}})?.response!=='no'){
+        throw new Error('Incorrect two-button RSVP payloads')
+    }
+    let rejected=false
+    try {calendarRsvpButtons(withButtons([...firstTwo].reverse()),token)} catch {rejected=true}
+    if(!rejected) throw new Error('Reordered buttons must be rejected')
+})

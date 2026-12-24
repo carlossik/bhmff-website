@@ -6,14 +6,15 @@ const prefix='thq-calendar-rsvp'
 const tokenPattern=/^[a-f0-9]{64}$/
 
 export function calendarRsvpButtons(template:WhatsAppTemplate,token:string) {
-    const buttons=template.components.filter(component=>component.type==='BUTTONS')
+    const buttonComponents=template.components.filter(component=>component.type==='BUTTONS')
+    const buttons=buttonComponents[0]?.buttons ?? []
     const fields=templateFields(template).map(field=>field.key).sort().join(',')
     if (!tokenPattern.test(token) || template.category!=='UTILITY' || fields!=='body:1,body:2,body:3,body:4,body:5,body:6' ||
-        buttons.length!==1 || buttons[0].buttons?.length!==labels.length ||
-        !buttons[0].buttons.every((button,index)=>button.type==='QUICK_REPLY' && button.text===labels[index])) {
+        buttonComponents.length!==1 || ![2,labels.length].includes(buttons.length) ||
+        !buttons.every((button,index)=>button.type==='QUICK_REPLY' && button.text===labels[index])) {
         throw new Error('The approved calendar RSVP template does not match the configured message fields and reply buttons.')
     }
-    return responses.map((response,index)=>({
+    return responses.slice(0,buttons.length).map((response,index)=>({
         type:'button',sub_type:'quick_reply',index:String(index),
         parameters:[{type:'payload',payload:prefix+':'+response+':'+token}],
     }))

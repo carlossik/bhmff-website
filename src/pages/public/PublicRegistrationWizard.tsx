@@ -64,6 +64,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const request = useRef(crypto.randomUUID())
     const focus = useRef<HTMLHeadingElement>(null)
     const adult = context.registrationMode === 'adult'
+    const stageLabels = adult ? stages : stages.map((stage, index) => index === 1 ? 'Parent or guardian details' : stage)
     const dateRequired = !adult || context.minimumAge != null || context.maximumAge != null
     const crest = context.crest && /^https:\/\//i.test(context.crest) ? context.crest : ''
     const {accent,onAccent}=resolveClubBranding(context)
@@ -115,8 +116,10 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             const birth = new Date(player.dob + 'T00:00:00')
             const today = new Date()
             const adultCutoff = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate())
-            if (birth > today || (adult ? birth > adultCutoff : birth <= adultCutoff)) {
-                setError(adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.')
+            if (!Number.isFinite(birth.getTime()) || birth > today || (adult ? birth > adultCutoff : birth <= adultCutoff)) {
+                setError(adult && birth <= today && birth > adultCutoff
+                    ? 'Ask the club for a registration link for players under 18. A parent or guardian must complete the application.'
+                    : adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.')
                 return
             }
             if (context.ageCutoff) {
@@ -220,13 +223,14 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 <p>{adult ? 'Complete this form to register with our club.' : 'Complete this form to register a player with our club.'}</p>
                 <div className={panel}><h3 className="font-semibold! normal-case! text-[var(--registration-text)]!">To complete this form, you will need:</h3>
                     <ul className="mt-2 list-inside list-disc space-y-2 text-sm">
-                        {[adult ? 'Your personal details and a recent photograph' : "The player's personal details and a recent photograph",
+                        {[adult ? 'Your personal details' : "The player's personal details",
+                            'A recent photograph (optional)',
                             adult ? 'Your contact details' : 'Parent or guardian contact details',
                             'Emergency contact details', 'Details of any medical conditions or allergies',
                             'Your preferences for photography and media consent'].map(value => <li key={value}>{value}</li>)}
                     </ul>
                 </div>
-                <p className="text-sm text-[var(--registration-progress-muted)]">A photograph is optional. The club will review your application before approving registration.</p>
+                <p className="text-sm text-[var(--registration-progress-muted)]">The club will review your application before approving registration.</p>
                 <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>
                 <p className="text-center text-sm text-[var(--registration-progress-muted)]">You do not need an account to register.</p>
             </section> : <form className="space-y-4" onSubmit={advance}>
@@ -237,29 +241,30 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                         <div className="h-full rounded-full bg-[var(--registration-progress-accent)]" style={{ width: ((step + 1) / stages.length * 100) + '%' }} />
                     </div>
                     <ol className="space-y-2">
-                        {stages.map((stage, index) => <li key={stage} aria-current={index === step ? 'step' : undefined}
+                        {stageLabels.map((stage, index) => <li key={stage} aria-current={index === step ? 'step' : undefined}
                             className={'flex min-h-11 items-center gap-3 rounded-xl p-2 ' + (index === step ? 'border border-[var(--registration-accent)] bg-[var(--registration-current-card)]' : 'bg-[var(--registration-card)]')}>
                             <span className={'grid h-8 w-8 shrink-0 place-items-center rounded-full ' +
                                 (index < step ? 'bg-[var(--registration-success-fill)] text-[var(--registration-success-ink)]' : index === step ? 'bg-[var(--registration-progress-accent)] text-[var(--registration-progress-ink)]' : 'bg-[var(--registration-pending)] text-[var(--registration-progress-muted)]')}>
                                 {index < step ? <Check size={16} aria-hidden="true" /> : index + 1}
                             </span>
-                            <span className="flex-1 text-sm">{index === 1 && !adult ? 'Parent / guardian' : stage}</span>
+                            <span className="flex-1 text-sm">{stage}</span>
                             <span className={'text-xs ' + (index < step ? 'text-[var(--registration-completed)]' : index === step ? 'text-[var(--registration-text)]' : 'text-[var(--registration-progress-muted)]')}>
                                 {index < step ? 'Completed' : index === step ? 'In progress' : 'Pending'}
                             </span>
                         </li>)}
                     </ol>
                 </div>
-                <h2 ref={focus} tabIndex={-1} className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">{step === 1 && !adult ? 'Parent or guardian details' : stages[step]}</h2>
+                <h2 ref={focus} tabIndex={-1} className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">{stageLabels[step]}</h2>
                 <fieldset disabled={busy} className="min-w-0 space-y-4">
                 {step === 0 && <>
                     <div className={panel}><RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || uploaded} /></div>
                     <label className="block">First name<input className={field} required maxLength={100} value={player.first} onChange={e => setPlayer({ ...player, first: e.target.value })} /></label>
                     <label className="block">Last name<input className={field} required maxLength={100} value={player.last} onChange={e => setPlayer({ ...player, last: e.target.value })} /></label>
                     <label className="block">Date of birth{!dateRequired && ' (optional)'}<input className={field} type="date" required={dateRequired} max={new Date().toISOString().slice(0, 10)} value={player.dob} onChange={e => setPlayer({ ...player, dob: e.target.value })} /></label>
+                    {adult && !dateRequired && <p className="text-sm text-[var(--registration-progress-muted)]">If you leave your date of birth blank, the club must confirm your age before approving your application.</p>}
                     <ParticipantSexField value={sex} onChange={setSex} disabled={busy} />
                 </>}
-                {step === 0 && <RegistrationAddressFields label="Player residential address" field={field} address={playerAddress} onChange={setPlayerAddress} />}
+                {step === 0 && <RegistrationAddressFields label={adult ? 'Your residential address' : 'Player residential address'} field={field} address={playerAddress} onChange={setPlayerAddress} />}
                 {step === 1 && <>
                     {!adult && <>
                         <label className="block">Parent or guardian full name<input className={field} required maxLength={160} value={contact.name} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
@@ -333,14 +338,14 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <p className={panel}>Player address · {playerAddress.line1}, {playerAddress.town} {playerAddress.postcode}, {playerAddress.country}
                         {!adult && !sameAddress && <span className="block">Guardian address · {guardianAddress.line1}, {guardianAddress.town} {guardianAddress.postcode}, {guardianAddress.country}</span>}
                     </p>
-                    {stages.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
+                    {stageLabels.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
                         <span>{label}</span><button type="button" className="underline" onClick={() => navigate(index)} aria-label={'Edit ' + label}>Edit</button>
                     </div>)}
                     <section className={panel}><h3 className="font-semibold! text-[var(--registration-text)]!">Registration declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
                     </section>
                     <label className="flex gap-2"><input type="checkbox" required checked={authority} onChange={e => setAuthority(e.target.checked)} />
-                        {adult ? 'I am at least 18 and confirm I am registering myself.' : 'I confirm I am authorised to register this player and the details provided are accurate.'}</label>
+                        {adult ? 'I am at least 18, am registering myself and confirm that these details are accurate.' : 'I confirm I am authorised to register this player and the details provided are accurate.'}</label>
                     <label className="block">Electronic signature<input className={field} required maxLength={160} value={signature} onChange={e => setSignature(e.target.value)} /></label>
                 </>}
                 </fieldset>
