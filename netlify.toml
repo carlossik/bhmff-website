@@ -5,3 +5,8 @@
   VITE_REGISTRATION_AUTH_EMAIL_PREVIEW = "false"
   VITE_REGISTRATION_INVITE_EMAIL_PREVIEW = "false"
   VITE_ACADEMY_REGISTRATION_ORGANISATION_ID = "c9dfebb2-b512-4f51-a635-68c1038f8a88"
+
+[functions.registration-share-card]
+  node_bundler = "esbuild"
+  external_node_modules = ["@resvg/resvg-js", "@expo-google-fonts/inter"]
+  included_files = ["node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf"]

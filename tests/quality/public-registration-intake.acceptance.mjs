@@ -45,6 +45,7 @@ select set_config('request.jwt.claim.role','service_role',true);
 insert into public.organisations(id,name,slug,organisation_type,status,subscription_status,subscription_plan,enabled_modules)
 values (${iso(org)},'Synthetic Academy FC','academy-${suffix}','club','active','active','professional',array['Squad','Calendar','Communications']),
 (${iso(rival)},'Synthetic other club','other-${suffix}','club','active','active','professional',array['Squad','Calendar','Communications']);
+update public.organisations set primary_colour='#0f766e' where id=${iso(org)};
 insert into public.profiles(id,active) values (${iso(staff.id)},true),(${iso(other.id)},true)
 on conflict(id) do update set active=true;
 insert into public.organisation_memberships(organisation_id,user_id,role,active) values
@@ -114,6 +115,10 @@ try {
         const originalSession = await page.evaluate(() => localStorage.getItem('sb-127-auth-token'))
         await page.getByRole('button', { name: 'Start registration' }).click()
         await capture('registration-1-player')
+        const progress = await page.getByRole('progressbar').locator('div').evaluate(el=>getComputedStyle(el).backgroundColor)
+        const button = await page.getByRole('button',{name:'Continue',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor)
+        assert.equal(progress,'rgb(15, 118, 110)')
+        assert.equal(button,progress)
         if (name === 'First' && process.env.THQ_LOCAL_PHOTO_EDGE) {
             const edge = new URL(process.env.THQ_LOCAL_PHOTO_EDGE)
             assert.equal(edge.hostname, '127.0.0.1')
@@ -173,7 +178,7 @@ try {
         await page.getByLabel(/I confirm I am authorised/).check()
         await page.getByLabel('Electronic signature').fill('Fictional Guardian')
         const submission = page.waitForRequest(request => request.url().endsWith('/rpc/submit_public_registration_with_participant_sex'))
-        await page.getByRole('button', { name: 'Submit registration' }).click()
+        await page.getByRole('button', { name: 'Submit application' }).click()
         const payload = (await submission).postDataJSON()
         await page.getByRole('heading', { name: 'Application submitted' }).waitFor()
         assert.equal(await page.evaluate(() => localStorage.getItem('sb-127-auth-token')), originalSession)

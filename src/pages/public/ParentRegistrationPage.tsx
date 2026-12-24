@@ -1,8 +1,9 @@
+import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
 import { PublicRegistrationWizard, type PublicRegistrationContext } from './PublicRegistrationWizard'
 import { RegistrationPhoto } from './RegistrationPhoto'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type CSSProperties } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 
 type RegistrationContext = {
@@ -11,8 +12,8 @@ type RegistrationContext = {
     registrationMode?: 'adult' | 'youth'; ageCutoff?: string | null; minimumAge?: number | null; maximumAge?: number | null
 }
 const steps = ['Player', 'Parent / Guardian', 'Permissions', 'Review and sign']
-const field = 'mt-1 block w-full rounded-lg border border-white/25 bg-[#102017] px-3 py-2 text-white [color-scheme:dark]'
-const primary = 'rounded-lg bg-lime-300 px-4 py-2 font-bold text-[#102017] disabled:bg-slate-700 disabled:text-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2'
+const field = 'mt-1 block min-h-11 w-full rounded-lg border px-3 py-2'
+const primary = 'registration-primary min-h-11 rounded-lg px-4 py-2 font-bold disabled:opacity-50'
 const initial = { first: '', last: '', dob: '', guardian: '', mobile: '', relationship: '', signature: '',
     authority: false, email: false, whatsapp: false, publicity: false }
 
@@ -269,16 +270,18 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         } finally { setPassword(''); setBusy(false) }
     }
 
-    return <main className="min-h-screen bg-[#07130e] p-4 text-white sm:p-8">
-        <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-white/20 bg-[#0c1b14] p-5 sm:p-8">
+    const {accent,onAccent}=resolveClubBranding(branding)
+    return <main className="registration-wizard min-h-screen p-4 sm:p-8"
+        style={{'--registration-accent':accent,'--registration-action-text':onAccent} as CSSProperties}>
+        <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-surface)] p-5 sm:p-8">
             <header className="space-y-2 text-center">
                 {branding.crest && /^https:\/\//i.test(branding.crest) &&
                     <img src={branding.crest} alt="" referrerPolicy="no-referrer" className="mx-auto h-16 w-16 object-contain" />}
                 <h1 className="text-2xl font-bold">{branding.club}</h1>
                 <p className="text-lg font-semibold">Player Registration</p>
-                <p className="text-slate-200">{branding.team} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
+                <p className="text-[var(--registration-progress-muted)]">{branding.team} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
             </header>
-            {error && <p role="alert" className="rounded-lg border border-red-400/30 p-3 text-red-200">{error}</p>}
+            {error && <p role="alert" className="registration-validation rounded-lg border p-3">{error}</p>}
             {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
             {signIn && <form className="space-y-3" onSubmit={submitAccount}>
                 <p>{accountAction === 'create' ? 'Create a verified account to continue.' :
@@ -292,27 +295,27 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 <button className={primary} disabled={busy}>{accountAction === 'create' ? 'Create account' : accountAction === 'recover' ? 'Request reset link' : 'Sign in'}</button>
                 {registrationAuthEnabled && <div className="flex flex-wrap gap-4">
                     {accountAction === 'signIn' ? <>
-                        <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('create') }}>Create an account</button>
-                        <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('recover') }}>Forgot password</button>
-                    </> : <button type="button" className="text-lime-300" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('signIn') }}>Back to sign in</button>}
+                        <button type="button" className="registration-text-action" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('create') }}>Create an account</button>
+                        <button type="button" className="registration-text-action" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('recover') }}>Forgot password</button>
+                    </> : <button type="button" className="registration-text-action" disabled={busy} onClick={() => { setPassword(''); setError(''); setAccountAction('signIn') }}>Back to sign in</button>}
                 </div>}
             </form>}
             {!context && busy && !signIn && <p role="status">Checking registration link…</p>}
             {receipt && <section className="space-y-2" aria-label="Submission receipt">
                 <h2 className="text-xl font-bold">{registered ? 'Registration complete' : 'Application submitted'}</h2>
-                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review this application.'} Reference {receipt}.</p>
+                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review your application and let you know the outcome. Registration is complete once the club approves it.'} Reference {receipt}.</p>
                 <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
             </section>}
             {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-white/20 p-4" aria-label="Registration account">
                 <p>Signed in as <strong className="break-all">{signedInEmail}</strong></p>
                 <div className="flex flex-wrap gap-3">
                     {context && !accountAccepted && <button type="button" className={primary} disabled={!signedInEmail || busy} onClick={() => setAccountAccepted(true)}>Continue with this account</button>}
-                    <button type="button" className="rounded-lg border border-white/25 px-4 py-2" disabled={busy} onClick={() => void switchAccount()}>Switch account</button>
+                    <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => void switchAccount()}>Switch account</button>
                 </div>
-                {!accountAccepted && <p className="text-sm text-slate-300">Use the verified account of the person completing this application.</p>}
+                {!accountAccepted && <p className="text-sm text-[var(--registration-progress-muted)]">Use the verified account of the person completing this application.</p>}
             </section>}
             {context && accountAccepted && !receipt && <form className="space-y-4" onSubmit={next}>
-                <progress className="w-full accent-lime-300" max={steps.length} value={step + 1} aria-label="Registration progress" />
+                <progress className="registration-native-progress w-full" max={steps.length} value={step + 1} aria-label="Registration progress" />
                 <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Step {step + 1} of {steps.length} · {adult && step === 1 ? 'Player contact' : steps[step]}</h2>
                 {step === 0 && <div className="space-y-3">
                     <label className="block">First name<input className={field} required maxLength={100} value={draft.first} onChange={e => change('first', e.target.value)} /></label>
@@ -336,7 +339,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                         <input className={field} type="email" required maxLength={254} autoComplete="email"
                             value={applicantEmail} onChange={event => setApplicantEmail(event.target.value)} />
                     </label>
-                    <p className="text-sm text-slate-300">The address must match the verified account completing this application.</p>
+                    <p className="text-sm text-[var(--registration-progress-muted)]">The address must match the verified account completing this application.</p>
                 </div>}
                 {step === 2 && <div className="space-y-3">
                     <fieldset className="space-y-2"><legend className="font-semibold">Operational messages</legend>
@@ -353,17 +356,18 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
                         <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
-                        <p className="mt-2 text-sm text-slate-300">The submission time is recorded when you sign.</p>
+                        <p className="mt-2 text-sm text-[var(--registration-progress-muted)]">The submission time is recorded when you sign.</p>
                     </section>
                     <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> {adult ? 'I am at least 18, am registering myself and confirm these details are accurate.' : 'I am authorised to register this child and confirm the details are accurate.'}</label>
                     <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
                 </div>}
                 <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
-                    {step > 0 && <button type="button" className="rounded-lg border border-white/25 px-4 py-2" disabled={busy} onClick={() => goTo(step - 1)}>Back</button>}
+                    {step > 0 && <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => goTo(step - 1)}>Back</button>}
+                    {step === 3 && <p className="text-sm">If your invitation requires club approval, the club will review your application before registration is complete.</p>}
                     <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
                 </footer>
             </form>}
-            <p className="text-center text-sm text-slate-300">Powered by TournamentHQ</p>
+            <p className="text-center text-sm text-[var(--registration-progress-muted)]">Powered by TournamentHQ</p>
         </section>
     </main>
 }

@@ -18,10 +18,7 @@ import {
     type TeamModalDraft,
 } from './TeamModal'
 import { TeamsTable } from './TeamsTable'
-import {
-    deleteTeamLogo,
-    replaceTeamLogo,
-} from './teamService'
+import { discardStagedTeamLogo, uploadTeamLogo } from './teamService'
 import type {
     ClubOption,
     DbTeam,
@@ -83,6 +80,13 @@ export function TeamsManager({
 
     const isClubOrganisation =
         currentOrganisation.organisation_type === 'club'
+    const [clubCrest,setClubCrest]=useState<string|null>(null)
+    useEffect(()=>{
+        let active=true
+        if(isClubOrganisation) void supabase.from('organisations').select('logo_url').eq('id',currentOrganisation.id).maybeSingle()
+            .then(({data})=>{if(active)setClubCrest(data?.logo_url ?? null)})
+        return ()=>{active=false}
+    },[currentOrganisation.id,isClubOrganisation])
 
     const [seasonOptions, setSeasonOptions] = useState<Awaited<ReturnType<typeof clubFixtureService.getSeasons>>>([])
     const [seasonId, setSeasonId] = useState('')
@@ -369,108 +373,6 @@ export function TeamsManager({
         setShowTeamModal(true)
     }
 
-    async function resolveHomeVenueId(
-        draft: TeamModalDraft
-    ) {
-        if (!draft.createNewVenue) {
-            if (!draft.primaryHomeVenueId) {
-                throw new Error(
-                    'A primary home venue is required.'
-                )
-            }
-
-            return draft.primaryHomeVenueId
-        }
-
-        if (
-            !draft.newVenueDraft
-                .groundName
-                .trim()
-        ) {
-            throw new Error(
-                'Enter the ground or venue name.'
-            )
-        }
-
-        const venueName =
-            buildVenueName(
-                draft.newVenueDraft
-            )
-
-        const existingVenue =
-            venues.find(
-                (venue) =>
-                    venue.name
-                        .localeCompare(
-                            venueName,
-                            undefined,
-                            {
-                                sensitivity:
-                                    'base',
-                            }
-                        ) === 0
-            )
-
-        if (existingVenue) {
-            return existingVenue.id
-        }
-
-        const { data, error } =
-            await supabase
-                .from('venues')
-                .insert({
-                    organisation_id:
-                    currentOrganisation.id,
-                    competition_id: null,
-                    name: venueName,
-                    address: null,
-                    postcode: null,
-                    notes: null,
-                })
-                .select('id, name')
-                .single()
-
-        if (error) {
-            console.error(
-                'Failed to create organisation home venue:',
-                error
-            )
-
-            throw new Error(
-                [
-                    error.message,
-                    error.details,
-                    error.hint,
-                ]
-                    .filter(
-                        (value): value is string =>
-                            typeof value === 'string' &&
-                            value.trim().length > 0
-                    )
-                    .join(' · ')
-            )
-        }
-
-        const createdVenue =
-            data as TeamVenueOption
-
-        setVenues((current) =>
-            [...current, createdVenue]
-                .sort((left, right) =>
-                    left.name.localeCompare(
-                        right.name,
-                        undefined,
-                        {
-                            sensitivity:
-                                'base',
-                        }
-                    )
-                )
-        )
-
-        return createdVenue.id
-    }
-
     async function saveTeam(
         draft: TeamModalDraft
     ) {
@@ -544,21 +446,9 @@ export function TeamsManager({
         setIsSaving(true)
 
         try {
-            const finalHomeVenueId =
-                await resolveHomeVenueId(
-                    draft
-                )
-
-            let finalLogoUrl =
-                logoUrl
-
-            if (draft.selectedLogo) {
-                finalLogoUrl =
-                    await replaceTeamLogo(
-                        draft.selectedLogo,
-                        editingTeam?.logo_url
-                    )
-            }
+            const uploaded = draft.selectedLogo && draft.useCustomLogo
+                ? await uploadTeamLogo(currentOrganisation.id,draft.selectedLogo) : null
+            const finalLogoUrl = draft.useCustomLogo ? uploaded?.url ?? logoUrl : null
 
             const payload = {
                 organisation_id:
@@ -593,41 +483,20 @@ export function TeamsManager({
                 published:
                 draft.published,
                 primary_home_venue_id:
-                finalHomeVenueId,
+                draft.primaryHomeVenueId || null,
             }
 
-            if (editingTeam) {
-                const { error } =
-                    await supabase
-                        .from('teams')
-                        .update(payload)
-                        .eq(
-                            'id',
-                            editingTeam.id
-                        )
-                        .eq(
-                            'organisation_id',
-                            currentOrganisation.id
-                        )
-
-                if (error) {
-                    throw error
+            const {data,error,status} = await supabase.rpc('save_team_setup',{
+                p_org:currentOrganisation.id,p_team:editingTeam?.id ?? null,
+                p_season:isClubOrganisation && seasonId ? seasonId : null,p_data:payload,
+                p_new_venue:draft.createNewVenue ? buildVenueName(draft.newVenueDraft) : null,
+            })
+            if(error || !data) {
+                // Only remove a staged file if Postgres definitively rejected the transaction.
+                if(uploaded && error && status>=400 && status<500 && /^[0-9A-Z]{5}$/.test(error.code ?? '')) {
+                    await discardStagedTeamLogo(uploaded.path)
                 }
-            } else {
-                const { data, error } = await supabase
-                    .from('teams').insert(payload).select('id').single()
-                if (error) throw error
-
-                if (isClubOrganisation && seasonId && data) {
-                    try {
-                        await clubTeamSeasonService.ensureTeamSeason(currentOrganisation.id, seasonId, data.id)
-                    } catch {
-                        await onTeamCreated()
-                        closeTeamModal()
-                        showToast('Team created. Use Manage Squad on its card to retry the season link.', 'info')
-                        return
-                    }
-                }
+                throw new Error(error?.message ?? 'The team save could not be verified.')
             }
 
             const wasEditing =
@@ -719,11 +588,7 @@ export function TeamsManager({
                 throw error
             }
 
-            if (team.logo_url) {
-                await deleteTeamLogo(
-                    team.logo_url
-                )
-            }
+
 
             setTeamToDelete(null)
 
@@ -790,6 +655,7 @@ export function TeamsManager({
                 teams={teams}
                 clubs={clubs}
                 clubWorkspaceName={isClubOrganisation ? currentOrganisation.name : undefined}
+                inheritedLogoUrl={isClubOrganisation ? clubCrest : null}
                 onManageSquad={onManageSquad ? team => void manageSquad(team) : undefined}
                 squadActionDisabled={!seasonId || Boolean(linkingTeam)}
                 onEdit={
@@ -826,6 +692,7 @@ export function TeamsManager({
                     }
                     notes={notes}
                     logoUrl={logoUrl}
+                    inheritedLogoUrl={isClubOrganisation ? clubCrest : null}
                     participationStatus={
                         participationStatus
                     }

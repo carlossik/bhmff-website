@@ -111,10 +111,10 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
         }, 'image/jpeg', .85)
     }
 
-    return <fieldset className="space-y-3 rounded-lg border border-white/25 p-3" disabled={disabled}>
+    return <fieldset className="registration-photo space-y-3 rounded-lg border border-white/25 p-3" disabled={disabled}>
         <legend className="font-semibold">Private player photograph (optional)</legend>
-        <p className="text-sm text-slate-300">Only authorised club staff can access a submitted photo.</p>
-        {error && <p role="alert" className="text-red-200">{error}</p>}
+        <p className="text-sm text-[var(--registration-progress-muted,var(--profile-muted,#cbd5e1))]">Only authorised club staff can access a submitted photo.</p>
+        {error && <p role="alert" className="registration-validation text-red-200">{error}</p>}
         <label className="block">Choose a photo file
             <input type="file" className={input} accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
                 onChange={event => { const file = event.target.files?.[0]; if (file) void load(file); event.target.value = '' }} />
