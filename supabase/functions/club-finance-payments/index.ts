@@ -1,5 +1,6 @@
 import {
     ClubFinanceError,
+    validateFinanceAmounts,
     errorResponse,
     isRecord,
     jsonResponse,
@@ -48,6 +49,7 @@ type PaymentAllocationRow = {
 
 
 type MatchPaymentRow = {
+    currency: string
     id: string
     season_id: string | null
     team_id: string | null
@@ -56,6 +58,7 @@ type MatchPaymentRow = {
 }
 
 type MatchChargeRow = {
+    currency: string
     id: string
     season_id: string
     team_id: string
@@ -249,9 +252,7 @@ Deno.serve(async (request) => {
             const playerId = optionalString(body, 'playerId')
             const accountId = optionalString(body, 'accountId')
             const amount = requiredNumber(body, 'amount')
-            const currency =
-                optionalString(body, 'currency') ??
-                context.currency
+            const currency = validateFinanceAmounts(optionalString(body, 'currency') ?? context.currency, amount)
             const paymentDate = optionalDate(
                 body,
                 'paymentDate',
@@ -274,6 +275,7 @@ Deno.serve(async (request) => {
             )
             const notes = optionalString(body, 'notes')
             const allocations = parseAllocations(body)
+            validateFinanceAmounts(currency, ...allocations.map(allocation => allocation.amount))
 
             if (amount <= 0) {
                 throw new ClubFinanceError(
@@ -330,7 +332,7 @@ Deno.serve(async (request) => {
             const { data: paymentData, error: paymentError } =
                 await context.client
                     .from('club_finance_payments')
-                    .select('id,season_id,team_id,player_id,amount')
+                    .select('id,season_id,team_id,player_id,amount,currency')
                     .eq('id', paymentId)
                     .eq('organisation_id', organisationId)
                     .maybeSingle()
@@ -347,7 +349,7 @@ Deno.serve(async (request) => {
             const { data: chargeData, error: chargeError } =
                 await context.client
                     .from('club_player_charges')
-                    .select('id,season_id,team_id,player_id,amount_due,amount_paid,waived_amount')
+                    .select('id,season_id,team_id,player_id,amount_due,amount_paid,waived_amount,currency')
                     .eq('id', chargeId)
                     .eq('organisation_id', organisationId)
                     .maybeSingle()
@@ -360,6 +362,8 @@ Deno.serve(async (request) => {
             }
 
             const charge = chargeData as unknown as MatchChargeRow
+            if (payment.currency !== charge.currency) throw new ClubFinanceError(400, 'A payment can only be matched to a fee in the same currency.')
+            validateFinanceAmounts(payment.currency, amount)
 
             if (
                 payment.team_id !== charge.team_id ||

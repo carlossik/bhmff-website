@@ -1,3 +1,4 @@
+import { formatCurrency as money } from '../../../../supabase/functions/_shared/currency'
 import {
     type ReactNode,
     useCallback,
@@ -144,17 +145,7 @@ function monthLabel(value: string): string {
     })
 }
 
-function money(value: number, currency: string): string {
-    try {
-        return new Intl.NumberFormat('en-GB', {
-            style: 'currency',
-            currency,
-            maximumFractionDigits: 2,
-        }).format(value)
-    } catch {
-        return `${currency} ${value.toFixed(2)}`
-    }
-}
+
 
 function shortDate(value: string | null): string {
     if (!value) return '—'
@@ -259,6 +250,7 @@ function exportReportCsv(report: ClubFinanceReport): void {
         ['TournamentHQ Club Finance Report'],
         ['From', report.period.fromDate ?? ''],
         ['To', report.period.toDate ?? ''],
+        ['Currency', report.currency],
         [],
         ['Income by category', 'Amount'],
         ...report.incomeByCategory.map((item) => [
@@ -399,7 +391,7 @@ export function ClubFinanceDashboard() {
     const [reportFromDate, setReportFromDate] = useState('')
     const [reportToDate, setReportToDate] = useState(today())
 
-    const currency = dashboard?.summary.currency ?? 'GBP'
+    const currency = dashboard?.summary?.currency ?? dashboard?.operatingCurrency ?? 'GBP'
 
     const availableTeams = useMemo(() => {
         if (!selectedSeasonId) return referenceData.teams
@@ -1304,8 +1296,10 @@ export function ClubFinanceDashboard() {
                     : null,
             ].filter((value): value is string => Boolean(value)).join('\n')
 
+            const recordedCurrency = chargeToAllocate?.currency ?? currency
             await clubFinanceService.recordPayment({
                 organisationId,
+                currency: recordedCurrency,
                 seasonId: player.seasonId,
                 teamId: player.teamId,
                 playerId: player.id,
@@ -1329,7 +1323,7 @@ export function ClubFinanceDashboard() {
             if (unallocatedAmount > 0 || !allocationChargeId) {
                 setNotice(
                     allocationAmount > 0
-                        ? `Payment recorded. ${money(allocationAmount, currency)} was matched and ${money(unallocatedAmount, currency)} is waiting to be matched.`
+                        ? `Payment recorded. ${money(allocationAmount, recordedCurrency)} was matched and ${money(unallocatedAmount, recordedCurrency)} is waiting to be matched.`
                         : 'Payment recorded successfully. It is waiting to be matched to a fee.',
                 )
             } else {
@@ -2079,6 +2073,8 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
+            {tab === 'overview' && dashboard?.currencyWarning && <p role="status">{dashboard.currencyWarning}</p>}
+
             {tab === 'overview' && summary && (
                 <div className="space-y-5">
                     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -2430,9 +2426,9 @@ export function ClubFinanceDashboard() {
                                         </td>
                                         <td className="py-3 pr-4 text-slate-300">{chargeTypeLabel(charge.chargeType)}</td>
                                         <td className="py-3 pr-4 text-slate-400">{shortDate(charge.dueDate)}</td>
-                                        <td className="py-3 pr-4 text-slate-300">{money(charge.amountDue, currency)}</td>
-                                        <td className="py-3 pr-4 text-emerald-300">{money(charge.amountPaid, currency)}</td>
-                                        <td className="py-3 pr-4 font-black text-white">{money(charge.outstandingAmount, currency)}</td>
+                                        <td className="py-3 pr-4 text-slate-300">{money(charge.amountDue, charge.currency)}</td>
+                                        <td className="py-3 pr-4 text-emerald-300">{money(charge.amountPaid, charge.currency)}</td>
+                                        <td className="py-3 pr-4 font-black text-white">{money(charge.outstandingAmount, charge.currency)}</td>
                                         <td className="py-3 pr-4"><span className={classNames('rounded-full border px-2 py-1 text-xs font-black', statusBadge(charge.status))}>{label(charge.status)}</span></td>
                                         <td className="py-3 text-right">
                                             <div className="flex flex-wrap items-center justify-end gap-3">
@@ -2949,7 +2945,7 @@ function PaymentForm(props: {
                         </option>
                         {props.charges.map((item) => (
                             <option key={item.id} value={item.id}>
-                                {chargeTypeLabel(item.chargeType)} • {money(item.outstandingAmount, props.currency)} due
+                                {chargeTypeLabel(item.chargeType)} • {money(item.outstandingAmount, item.currency)} due
                                 {item.dueDate ? ` • due ${shortDate(item.dueDate)}` : ''}
                             </option>
                         ))}
@@ -3120,7 +3116,7 @@ function MatchPaymentForm(props: {
                 <option value="">{props.loading ? 'Loading unpaid fees...' : props.charges.length === 0 ? 'No unpaid fees available' : 'Select an unpaid fee...'}</option>
                 {props.charges.map((charge) => (
                     <option key={charge.id} value={charge.id}>
-                        {chargeTypeLabel(charge.chargeType)} • {money(charge.outstandingAmount, props.payment.currency)} due
+                        {chargeTypeLabel(charge.chargeType)} • {money(charge.outstandingAmount, charge.currency)} due
                         {charge.description ? ` • ${charge.description}` : ''}
                     </option>
                 ))}
@@ -3321,7 +3317,7 @@ function ChargeForm(props: {
                     <Field title={amountLabel}>
                         <div className="relative">
                             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-500">
-                                {props.currency === 'GBP' ? '£' : props.currency}
+                                {props.currency}
                             </span>
                             <input
                                 type="number"
@@ -3352,7 +3348,7 @@ function ChargeForm(props: {
                     ) : (
                         <div className="flex items-end pb-2 text-xs leading-5 text-slate-500">
                             {props.kind === 'match_sub'
-                                ? 'This is the team default. The amount can be changed for an individual payment, for example £5 for a half.'
+                                ? 'This is the team default. The amount can be changed for an individual payment, for example, half the usual amount.'
                                 : 'This one-off fee applies to the team for the selected season.'}
                         </div>
                     )}
@@ -3387,7 +3383,7 @@ function ChargeForm(props: {
 function LedgerView({ ledger, loading, playerId }: { ledger: ClubFinanceLedger | null; loading: boolean; playerId: string | null }) {
     if (loading && !ledger) return <div className="py-16 text-center"><LoaderCircle className="mx-auto h-7 w-7 animate-spin text-[#8cf566]" /><p className="mt-3 text-sm text-slate-400">Loading member ledger...</p></div>
     if (!ledger) return <p className="py-12 text-center text-slate-500">No ledger available for {playerId ?? 'this member'}.</p>
-    return <div className="space-y-5"><div className="rounded-2xl border border-white/10 bg-black/20 p-5"><div className="flex items-start justify-between gap-4"><div><p className="text-lg font-black text-white">{ledger.player.fullName}</p><p className="mt-1 text-xs text-slate-500">{ledger.player.email ?? ledger.player.phone ?? 'No contact details'}</p></div><div className="text-right"><p className="text-xs font-bold uppercase text-slate-500">Outstanding</p><p className="mt-1 text-2xl font-black text-white">{money(ledger.summary.outstanding, ledger.summary.currency)}</p></div></div></div><div className="grid gap-3 sm:grid-cols-3"><MiniMetric title="Total due" value={money(ledger.summary.totalDue, ledger.summary.currency)} /><MiniMetric title="Paid" value={money(ledger.summary.totalPaid, ledger.summary.currency)} /><MiniMetric title="Waived" value={money(ledger.summary.totalWaived, ledger.summary.currency)} /></div><div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Entry</th><th className="pb-3 pr-4">Debit</th><th className="pb-3 pr-4">Credit</th><th className="pb-3">Balance</th></tr></thead><tbody className="divide-y divide-white/5">{ledger.ledger.map((entry) => <tr key={`${entry.kind}-${entry.referenceId}-${entry.date}`}><td className="py-3 pr-4 text-slate-400">{shortDate(entry.date)}</td><td className="py-3 pr-4"><p className="font-bold text-white">{entry.description}</p><p className="text-xs text-slate-500">{label(entry.kind)}</p></td><td className="py-3 pr-4 text-slate-300">{entry.debit > 0 ? money(entry.debit, ledger.summary.currency) : '—'}</td><td className="py-3 pr-4 text-emerald-300">{entry.credit > 0 ? money(entry.credit, ledger.summary.currency) : '—'}</td><td className="py-3 font-black text-white">{money(entry.runningBalance, ledger.summary.currency)}</td></tr>)}{ledger.ledger.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-slate-500">No ledger entries yet.</td></tr>}</tbody></table></div></div>
+    return <div className="space-y-5"><div className="rounded-2xl border border-white/10 bg-black/20 p-5"><div className="flex items-start justify-between gap-4"><div><p className="text-lg font-black text-white">{ledger.player.fullName}</p><p className="mt-1 text-xs text-slate-500">{ledger.player.email ?? ledger.player.phone ?? 'No contact details'}</p></div><div className="text-right"><p className="text-xs font-bold uppercase text-slate-500">Outstanding</p><p className="mt-1 text-2xl font-black text-white">{ledger.summary.mixedCurrency ? 'Multiple currencies' : money(ledger.summary.outstanding, ledger.summary.currency)}</p></div></div></div>{!ledger.summary.mixedCurrency && <div className="grid gap-3 sm:grid-cols-3"><MiniMetric title="Total due" value={money(ledger.summary.totalDue, ledger.summary.currency)} /><MiniMetric title="Paid" value={money(ledger.summary.totalPaid, ledger.summary.currency)} /><MiniMetric title="Waived" value={money(ledger.summary.totalWaived, ledger.summary.currency)} /></div>}<div className="overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Entry</th><th className="pb-3 pr-4">Debit</th><th className="pb-3 pr-4">Credit</th><th className="pb-3">Balance</th></tr></thead><tbody className="divide-y divide-white/5">{ledger.ledger.map((entry) => <tr key={`${entry.kind}-${entry.referenceId}-${entry.date}`}><td className="py-3 pr-4 text-slate-400">{shortDate(entry.date)}</td><td className="py-3 pr-4"><p className="font-bold text-white">{entry.description}</p><p className="text-xs text-slate-500">{label(entry.kind)}</p></td><td className="py-3 pr-4 text-slate-300">{entry.debit > 0 ? money(entry.debit, entry.currency ?? ledger.summary.currency) : '—'}</td><td className="py-3 pr-4 text-emerald-300">{entry.credit > 0 ? money(entry.credit, entry.currency ?? ledger.summary.currency) : '—'}</td><td className="py-3 font-black text-white">{money(entry.runningBalance, entry.currency ?? ledger.summary.currency)}</td></tr>)}{ledger.ledger.length === 0 && <tr><td colSpan={5} className="py-10 text-center text-slate-500">No ledger entries yet.</td></tr>}</tbody></table></div></div>
 }
 
 function MiniMetric({ title, value }: { title: string; value: string }) {

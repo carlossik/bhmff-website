@@ -1,5 +1,6 @@
 import {
     ClubFinanceError,
+    validateFinanceAmounts,
     errorResponse,
     jsonResponse,
     logClubFinanceFailure,
@@ -169,6 +170,7 @@ Deno.serve(async (request) => {
         if (action === 'create') {
             const amount = requiredNumber(body, 'amount')
             const taxAmount = optionalNumber(body, 'taxAmount') ?? 0
+            const currency = validateFinanceAmounts(optionalString(body, 'currency') ?? context.currency, amount, taxAmount)
 
             if (amount < 0 || taxAmount < 0) {
                 throw new ClubFinanceError(
@@ -202,8 +204,7 @@ Deno.serve(async (request) => {
                 ),
                 receipt_url: optionalString(body, 'receiptPath'),
                 recurring: optionalBoolean(body, 'recurring') ?? false,
-                currency: optionalString(body, 'currency') ??
-                    context.currency,
+                currency,
                 notes: optionalString(body, 'notes'),
                 created_by: context.user.id,
             }
@@ -226,6 +227,12 @@ Deno.serve(async (request) => {
         if (action === 'update') {
             const expenseId = requiredString(body, 'expenseId')
             const updates: Record<string, unknown> = {}
+
+            const storedCurrency = 'amount' in body || 'taxAmount' in body
+                ? await context.client.from('club_finance_expenses').select('currency').eq('id', expenseId)
+                    .eq('organisation_id', organisationId).maybeSingle() : null
+            if (storedCurrency?.error) throw new ClubFinanceError(400, storedCurrency.error.message)
+            if (storedCurrency && !storedCurrency.data) throw new ClubFinanceError(404, 'Expense not found.')
 
             const mappings: Array<[
                 string,
@@ -262,6 +269,7 @@ Deno.serve(async (request) => {
                             `${inputKey} must be a non-negative number.`,
                         )
                     }
+                    validateFinanceAmounts(storedCurrency?.data?.currency ?? context.currency, value)
                     updates[column] = value
                 } else if (kind === 'date') {
                     updates[column] = optionalDate(body, inputKey)

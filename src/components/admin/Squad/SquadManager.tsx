@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { supabase } from '../../../lib/supabaseClient'
 import { sexOptions } from '../../../pages/public/ParticipantSexField'
@@ -279,6 +280,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
         currentOrganisation,
     } = useOrganisation()
 
+    const clubCurrency = currentOrganisation?.currency ?? 'GBP'
     const organisationId =
         currentOrganisation?.id ??
         null
@@ -1514,7 +1516,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                 <td className={'squad-guardian '+(guardian?.guardian_status==='linked'?'squad-success':guardian?.guardian_status==='direct'?'':guardian?.guardian_status==='required'?'squad-danger':'squad-attention')}>
                                     <span className="squad-mobile-label">Guardian </span>{guardian?.guardian_status==='contact_required' ? <button type="button" className="squad-profile-link" onClick={()=>openProfile('Guardians')} aria-label={'Review guardian details for '+name}>Review required ⓘ</button> : guardianLabels[guardian?.guardian_status ?? ''] ?? 'Status unavailable'}
                                 </td>
-                                <td className="squad-fee"><span className="squad-mobile-label">Signing-on </span>£{member.sign_on_fee_amount.toFixed(2)} · {paymentOptions.find(option=>option.value===member.sign_on_fee_status)?.label}</td>
+                                <td className="squad-fee"><span className="squad-mobile-label">Signing-on </span>{formatCurrency(member.sign_on_fee_amount, clubCurrency)} · {paymentOptions.find(option=>option.value===member.sign_on_fee_status)?.label}</td>
                                 <td className="squad-actions"><details onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open=false}}
                                     onKeyDown={event=>{if(event.key==='Escape'){event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus()}}}>
                                     <summary aria-label={'Actions for '+name}><MoreVertical size={16} aria-hidden="true" /></summary>
@@ -1789,7 +1791,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                 <div />
 
                                 <label className="text-sm font-semibold text-slate-300">
-                                    Signing-on fee (£)
+                                    Signing-on fee ({clubCurrency})
                                     <input
                                         type="number"
                                         min="0"

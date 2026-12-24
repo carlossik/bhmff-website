@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import { SquadParticipantSex } from './SquadParticipantSex'
 import { clubFinanceService } from '../../../services/clubFinanceService'
 import type { ClubFinanceLedger } from '../../../types/clubFinanceTypes'
@@ -241,16 +242,16 @@ export function SquadRegistrationSummary(props: ProfileProps) {
 
 function SquadProfileFinance({ledger}:{ledger:ClubFinanceLedger | null}) {
     if (!ledger) return <p role="status">Loading player finances…</p>
-    const format=(amount:number,currency=ledger.summary.currency)=>new Intl.NumberFormat(undefined,{style:'currency',currency}).format(amount)
+    const format=(amount:number,currency=ledger.summary.currency)=>formatCurrency(amount,currency)
     const totals=ledger.summary
     const outstanding=(charge:Record<string,unknown>)=>Math.max(0,Number(charge.amount_due)-Number(charge.amount_paid)-Number(charge.waived_amount))
     const today=new Date().toISOString().slice(0,10)
-    const overdue=ledger.charges.filter(charge=>typeof charge.due_date==='string' && charge.due_date<today && !['cancelled','refunded','waived'].includes(String(charge.payment_status)))
+    const overdue=totals.mixedCurrency ? 0 : ledger.charges.filter(charge=>typeof charge.due_date==='string' && charge.due_date<today && !['cancelled','refunded','waived'].includes(String(charge.payment_status)))
         .reduce((sum,charge)=>sum+outstanding(charge),0)
     return <section className="squad-profile-card"><h3>Player finances</h3>
         {ledger.charges.length===0 ? <p>No payment commitments recorded for this season.</p> : <>
-            <dl>{[['Total charged',totals.totalDue],['Paid',totals.totalPaid],['Outstanding',totals.outstanding],['Overdue',overdue]].map(([label,amount])=>
-                <div key={label}><dt>{label}</dt><dd>{format(Number(amount))}</dd></div>)}</dl>
+            {totals.mixedCurrency ? <p>Balances are shown separately for each currency.</p> : <dl>{[['Total charged',totals.totalDue],['Paid',totals.totalPaid],['Outstanding',totals.outstanding],['Overdue',overdue]].map(([label,amount])=>
+                <div key={label}><dt>{label}</dt><dd>{format(Number(amount))}</dd></div>)}</dl>}
             <h4 className="mt-4 font-semibold">Payment commitments</h4>
             {ledger.charges.map(charge=>{
                 const currency=String(charge.currency ?? totals.currency)
@@ -263,7 +264,7 @@ function SquadProfileFinance({ledger}:{ledger:ClubFinanceLedger | null}) {
                 </article>
             })}
             <details className="mt-4"><summary>View full payment history</summary>{ledger.ledger.map((entry,index)=>
-                <p key={index}>{new Date(entry.date).toLocaleDateString('en-GB')} · {entry.description} · {format(entry.debit-entry.credit)}</p>)}</details>
+                <p key={index}>{new Date(entry.date).toLocaleDateString('en-GB')} · {entry.description} · {format(entry.debit-entry.credit,entry.currency)}</p>)}</details>
         </>}
     </section>
 }

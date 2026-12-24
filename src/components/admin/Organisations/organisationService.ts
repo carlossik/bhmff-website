@@ -1,3 +1,4 @@
+import { currencyCode } from '../../../../supabase/functions/_shared/currency'
 import { supabase } from '../../../lib/supabaseClient'
 
 import type {
@@ -9,6 +10,7 @@ const TABLE = 'organisations'
 
 type OrganisationRecord = {
     name: string
+    currency?: string
     slug: string
     primary_colour: string
     secondary_colour: string
@@ -50,6 +52,7 @@ function toOrganisationRecord(
     organisation: OrganisationFormData,
 ): OrganisationRecord {
     return {
+        ...(organisation.currency ? { currency: currencyCode(organisation.currency) } : {}),
         name:
             normaliseOptionalText(organisation.name) ?? '',
         slug:

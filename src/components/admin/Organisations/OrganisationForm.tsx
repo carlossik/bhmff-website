@@ -1,3 +1,4 @@
+import { currencyOptions, formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import {
     useEffect,
     useMemo,
@@ -38,6 +39,13 @@ import {
     getPlanModules,
     normaliseSubscriptionPlan,
 } from '../../../config/planEntitlements'
+
+const clubCurrencySuggestions = {
+    GB: 'GBP', GH: 'GHS', NG: 'NGN', IE: 'EUR', FR: 'EUR', DE: 'EUR',
+    US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', JP: 'JPY', BH: 'BHD',
+    KE: 'KES', ZA: 'ZAR', IN: 'INR', SG: 'SGD', AE: 'AED',
+}
+const clubCountryNames = new Intl.DisplayNames(['en'], { type: 'region' })
 
 type OrganisationFormProps = {
     organisation?: Organisation
@@ -520,6 +528,7 @@ export function OrganisationForm({
             defaultOrganisation
         )
 
+    const [clubCountry, setClubCountry] = useState('')
     const [errors, setErrors] =
         useState<FormErrors>({})
 
@@ -1136,6 +1145,30 @@ export function OrganisationForm({
                             />
                         </label>
 
+                        {!organisation && (fixedOrganisationType ?? form.organisation_type) === 'club' && <fieldset className="space-y-3">
+                            <legend className={labelClassName}>Club Finance settings</legend>
+                            <label className="block">Club country
+                                <select value={clubCountry} className={selectClassName} disabled={controlsDisabled}
+                                    onChange={event => {
+                                        const country = event.target.value
+                                        setClubCountry(country)
+                                        updateField('currency', clubCurrencySuggestions[country as keyof typeof clubCurrencySuggestions] ?? '')
+                                    }}>
+                                    <option value="">Select club country</option>
+                                    {Object.keys(clubCurrencySuggestions).map(country =>
+                                        <option key={country} value={country}>{clubCountryNames.of(country)}</option>)}
+                                    <option value="other">Other country</option>
+                                </select>
+                            </label>
+                            <label className="block">Operating currency
+                                <select required value={form.currency ?? ''} className={selectClassName} disabled={controlsDisabled}
+                                    onChange={event => updateField('currency', event.target.value)}>
+                                    <option value="">Confirm an operating currency</option>
+                                    {currencyOptions.map(({code,name}) => <option key={code} value={code}>{code} — {name}</option>)}
+                                </select>
+                            </label>
+                            {form.currency && <p>Illustrative signing-on fee {formatCurrency(50, form.currency)}</p>}
+                        </fieldset>}
                         <label>
                             <span className={labelClassName}>
                                 {entityCopy.statusLabel}

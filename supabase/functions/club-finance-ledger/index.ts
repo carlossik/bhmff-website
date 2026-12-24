@@ -1,3 +1,4 @@
+import { singleCurrency } from '../_shared/currency.ts'
 import {
     ClubFinanceError,
     errorResponse,
@@ -37,6 +38,7 @@ type AllocationRow = {
         method: string
         status: string
         payment_reference: string | null
+        currency: string
     } | null
 }
 
@@ -70,6 +72,7 @@ type LedgerEntry = {
     description: string
     debit: number
     credit: number
+    currency: string
     runningBalance: number
 }
 
@@ -170,7 +173,7 @@ Deno.serve(async (request) => {
                 .select(`
                     id, charge_id, amount, refunded_amount, created_at,
                     club_finance_payments!club_finance_payment_allocations_payment_id_fkey (
-                        id, payment_date, method, status, payment_reference
+                        id, payment_date, method, status, payment_reference, currency
                     )
                 `)
                 .in('charge_id', chargeIds)
@@ -189,6 +192,7 @@ Deno.serve(async (request) => {
             entries.push({
                 date: charge.created_at,
                 kind: 'charge',
+                currency: charge.currency,
                 referenceId: charge.id,
                 description:
                     charge.description ??
@@ -202,6 +206,7 @@ Deno.serve(async (request) => {
                 entries.push({
                     date: charge.created_at,
                     kind: 'waiver',
+                    currency: charge.currency,
                     referenceId: charge.id,
                     description: 'Charge waiver',
                     debit: 0,
@@ -219,6 +224,7 @@ Deno.serve(async (request) => {
                 entries.push({
                     date: payment.payment_date,
                     kind: 'payment',
+                    currency: payment.currency,
                     referenceId: payment.id,
                     description:
                         payment.payment_reference
@@ -233,6 +239,7 @@ Deno.serve(async (request) => {
                 entries.push({
                     date: allocation.created_at,
                     kind: 'refund',
+                    currency: payment.currency,
                     referenceId: allocation.id,
                     description: 'Payment refund',
                     debit: refunded,
@@ -245,9 +252,13 @@ Deno.serve(async (request) => {
             left.date.localeCompare(right.date),
         )
 
-        let runningBalance = 0
+        const balances = new Map<string, number>()
+        let mixedCurrency = false
+        try { singleCurrency(entries.map(entry => entry.currency), context.currency) }
+        catch { mixedCurrency = true }
         const ledger: LedgerEntry[] = entries.map((entry) => {
-            runningBalance += entry.debit - entry.credit
+            const runningBalance = (balances.get(entry.currency) ?? 0) + entry.debit - entry.credit
+            balances.set(entry.currency, runningBalance)
             return {
                 ...entry,
                 runningBalance,
@@ -284,15 +295,15 @@ Deno.serve(async (request) => {
                     payer: link.club_finance_payers,
                 })),
                 summary: {
-                    totalDue,
-                    totalPaid,
-                    totalWaived,
-                    outstanding: Math.max(
+                    mixedCurrency,
+                    totalDue: mixedCurrency ? 0 : totalDue,
+                    totalPaid: mixedCurrency ? 0 : totalPaid,
+                    totalWaived: mixedCurrency ? 0 : totalWaived,
+                    outstanding: mixedCurrency ? 0 : Math.max(
                         0,
                         totalDue - totalPaid - totalWaived,
                     ),
-                    currency:
-                        charges[0]?.currency ?? context.currency,
+                    currency: entries[0]?.currency ?? context.currency,
                 },
                 charges,
                 allocations,

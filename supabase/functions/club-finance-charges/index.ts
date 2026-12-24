@@ -1,5 +1,6 @@
 import {
     ClubFinanceError,
+    validateFinanceAmounts,
     errorResponse,
     jsonResponse,
     logClubFinanceFailure,
@@ -186,6 +187,7 @@ Deno.serve(async (request) => {
             const canonicalType = requiredString(body, 'canonicalType')
             const frequency = requiredString(body, 'frequency')
             const amount = requiredNumber(body, 'amount')
+            validateFinanceAmounts(context.currency, amount)
             const dueDayValue = optionalNumber(body, 'dueDay')
             const name = requiredString(body, 'name')
             const description = optionalString(body, 'description')
@@ -731,6 +733,7 @@ Deno.serve(async (request) => {
             const chargeTypeId = optionalString(body, 'chargeTypeId')
             const feeRuleId = optionalString(body, 'feeRuleId')
             const amountDue = requiredNumber(body, 'amountDue')
+            validateFinanceAmounts(context.currency, amountDue)
             const dueDate = optionalDate(body, 'dueDate')
             const billingPeriod = optionalDate(
                 body,
@@ -956,6 +959,7 @@ Deno.serve(async (request) => {
         if (action === 'waive') {
             const chargeId = requiredString(body, 'chargeId')
             const amount = requiredNumber(body, 'amount')
+            validateFinanceAmounts(context.currency, amount)
             const reason = requiredString(body, 'reason')
 
             const { error } = await context.client.rpc(
@@ -1016,6 +1020,11 @@ Deno.serve(async (request) => {
                         'amountDue cannot be negative.',
                     )
                 }
+                const {data: storedCharge,error: chargeError} = await context.client.from('club_player_charges').select('currency')
+                    .eq('id',chargeId).eq('organisation_id',organisationId).maybeSingle()
+                if (chargeError) throw new ClubFinanceError(400, chargeError.message)
+                if (!storedCharge) throw new ClubFinanceError(404,'Fee not found.')
+                validateFinanceAmounts(storedCharge.currency, amountDue)
                 updates.amount_due = amountDue
             }
 
