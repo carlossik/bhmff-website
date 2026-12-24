@@ -534,7 +534,7 @@ export function ClubPublicHomePage({
                     ) : isMultiTeamOverview ? (
                         <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                             {teamSummaries.map(summary => (
-                                <ClubTeamCard key={summary.team.id}
+                                <ClubTeamCard key={summary.team.id} clubName={organisationName} clubCrest={organisationLogoUrl}
                                     team={publicTeamById.get(summary.team.id) ?? summary.team}
                                     href={`${basePath}/teams/${encodeURIComponent(summary.team.id)}/squad`}
                                     accentColour={accentColour} surfaceColour={surfaceColour}

@@ -7,6 +7,8 @@
     "test:whatsapp": "deno test --allow-env tests/whatsapp/*.test.ts"
   },
   "dependencies": {
+    "@expo-google-fonts/inter": "^0.4.3",
+    "@resvg/resvg-js": "^2.6.2",
     "@supabase/supabase-js": "^2.108.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "latest",

@@ -349,13 +349,17 @@ export function ClubProfileWebsiteManager() {
                 )
             }
 
-            setBranding((current) => ({
-                ...current,
-                logo_url: publicUrlData.publicUrl,
-            }))
-            setMessage(
-                'Logo uploaded. Save Profile & Branding to publish it.',
-            )
+            const {data:persisted,error:saveError,status}=await supabase.from('organisations')
+                .update({logo_url:publicUrlData.publicUrl,updated_at:new Date().toISOString()})
+                .eq('id',currentOrganisation.id).select('logo_url').maybeSingle()
+            if (saveError || persisted?.logo_url!==publicUrlData.publicUrl) {
+                if ((saveError && status>=400 && status<500 && /^[0-9A-Z]{5}$/.test(saveError.code ?? '')) || (!saveError && !persisted)) {
+                    await supabase.storage.from('organisation-assets').remove([path])
+                }
+                throw new Error(saveError?.message ?? 'The club crest could not be saved.')
+            }
+            setBranding(current=>({...current,logo_url:persisted.logo_url ?? ''}))
+            setMessage('Club crest saved. Teams without a custom logo inherit it.')
         } catch (error) {
             setErrorMessage(getErrorMessage(error))
         } finally {

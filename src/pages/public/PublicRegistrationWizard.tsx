@@ -223,19 +223,22 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
             {receipt ? <section className="space-y-3" aria-label="Submission receipt">
                 <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>
-                <p>Thank you for registering with {context.club}. The club will review your application and contact you about the next steps.</p>
+                <p>Thank you for applying to {context.club}. The club will review your application and let you know the outcome. Registration is complete once the club approves it.</p>
                 <p className="break-all text-sm text-[var(--registration-progress-muted)]">Application reference {receipt}</p>
             </section> : step < 0 ? <section className="space-y-4">
                 <h2 className="text-xl! font-semibold! normal-case! text-[var(--registration-text)]!">Welcome to {context.club}</h2>
-                <p>Complete this form to send the club a player registration application.</p>
-                <div className={panel}><h3 className="font-semibold! normal-case! text-[var(--registration-text)]!">Before you begin</h3>
+                <p>{adult ? 'Complete this form to register with our club.' : 'Complete this form to register a player with our club.'}</p>
+                <div className={panel}><h3 className="font-semibold! normal-case! text-[var(--registration-text)]!">To complete this form, you will need:</h3>
                     <ul className="mt-2 list-inside list-disc space-y-2 text-sm">
-                        {['Player details and photograph', 'Applicant contact details', 'Emergency contact information',
-                            'Relevant medical information', 'Photography and media permissions'].map(value => <li key={value}>{value}</li>)}
+                        {[adult ? 'Your personal details and a recent photograph' : "The player's personal details and a recent photograph",
+                            adult ? 'Your contact details' : 'Parent or guardian contact details',
+                            'Emergency contact details', 'Details of any medical conditions or allergies',
+                            'Your preferences for photography and media consent'].map(value => <li key={value}>{value}</li>)}
                     </ul>
                 </div>
+                <p className="text-sm text-[var(--registration-progress-muted)]">A photograph is optional. The club will review your application before approving registration.</p>
                 <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>
-                <p className="text-center text-sm text-[var(--registration-progress-muted)]">No account required to complete this form.</p>
+                <p className="text-center text-sm text-[var(--registration-progress-muted)]">You do not need an account to register.</p>
             </section> : <form className="space-y-4" onSubmit={advance}>
                 <div className="space-y-3" aria-label="Registration progress">
                     <div className="flex justify-between font-semibold"><span>Registration progress</span><span className="text-[var(--registration-progress-accent)]">{step + 1} of {stages.length}</span></div>
@@ -293,7 +296,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                         </label>)}
                     </fieldset>}
                     {!adult && !sameAddress && <RegistrationAddressFields label="Guardian residential address" field={field} address={guardianAddress} onChange={setGuardianAddress} />}
-                    <p className={panel}>The club will review and verify applicant details before approval.</p>
+                    <p className={panel}>The club will review these contact details before approving the application.</p>
                 </>}
                 {step === 2 && <>
                     {!adult && <label className="flex gap-2"><input type="checkbox" checked={reuse} onChange={e => setReuse(e.target.checked)} />Use registering parent or guardian</label>}
@@ -332,7 +335,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                             </label>)}
                         </div>
                     </div>)}
-                    <p className="text-sm text-[var(--registration-progress-muted)]">{Object.keys(media).length} of 5 permissions answered. Refusing publicity will not prevent registration.</p>
+                    <p className="text-sm text-[var(--registration-progress-muted)]">{Object.keys(media).length} of 5 permissions answered. Your media choices do not affect registration.</p>
                 </section>}
                 {step === 5 && <>
                     {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="h-24 w-24 rounded-xl object-cover" />}
@@ -351,9 +354,10 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <label className="block">Electronic signature<input className={field} required maxLength={160} value={signature} onChange={e => setSignature(e.target.value)} /></label>
                 </>}
                 </fieldset>
+                {step === 5 && <p className={panel}>The club will review your application. Registration is complete once the club approves it.</p>}
                 <div className="flex gap-3">
                     <button type="button" className="min-h-12 rounded-xl border border-slate-300 px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
-                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit registration' : step === 4 ? 'Continue to review' : 'Continue'}</button>
+                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit application' : step === 4 ? 'Continue to review' : 'Continue'}</button>
                 </div>
             </form>}
             <footer className="border-t border-slate-200 pt-4 text-center text-sm text-[var(--registration-progress-muted)]">Secure player registration · Powered by TournamentHQ</footer>

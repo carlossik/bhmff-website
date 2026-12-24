@@ -173,7 +173,7 @@ try {
         await page.getByLabel(/I confirm I am authorised/).check()
         await page.getByLabel('Electronic signature').fill('Fictional Guardian')
         const submission = page.waitForRequest(request => request.url().endsWith('/rpc/submit_public_registration_with_participant_sex'))
-        await page.getByRole('button', { name: 'Submit registration' }).click()
+        await page.getByRole('button', { name: 'Submit application' }).click()
         const payload = (await submission).postDataJSON()
         await page.getByRole('heading', { name: 'Application submitted' }).waitFor()
         assert.equal(await page.evaluate(() => localStorage.getItem('sb-127-auth-token')), originalSession)

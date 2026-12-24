@@ -1,45 +1,17 @@
 import { supabase } from '../../../lib/supabaseClient'
 
-const BUCKET = 'team-logos'
+const bucket = 'team-logos'
+const formats: Record<string,string> = {'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}
 
-export async function uploadTeamLogo(file: File) {
-    const extension = file.name.split('.').pop()
-    const fileName = `${crypto.randomUUID()}.${extension}`
-
-    const { error } = await supabase.storage
-        .from(BUCKET)
-        .upload(fileName, file)
-
-    if (error) {
-        throw error
-    }
-
-    const { data } = supabase.storage
-        .from(BUCKET)
-        .getPublicUrl(fileName)
-
-    return data.publicUrl
+export async function uploadTeamLogo(organisationId: string,file: File) {
+    const extension=formats[file.type]
+    if (!extension || !file.size || file.size>5*1024*1024) throw new Error('Choose a PNG, JPEG or WebP logo up to 5 MB.')
+    const path=organisationId+'/'+crypto.randomUUID()+'.'+extension
+    const {error}=await supabase.storage.from(bucket).upload(path,file,{upsert:false,contentType:file.type})
+    if(error) throw new Error(error.message)
+    return {path,url:supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl}
 }
 
-export async function deleteTeamLogo(publicUrl: string) {
-    if (!publicUrl) return
-
-    const fileName = publicUrl.split('/').pop()
-
-    if (!fileName) return
-
-    await supabase.storage
-        .from(BUCKET)
-        .remove([fileName])
-}
-
-export async function replaceTeamLogo(
-    file: File,
-    existingLogo?: string | null
-) {
-    if (existingLogo) {
-        await deleteTeamLogo(existingLogo)
-    }
-
-    return uploadTeamLogo(file)
+export async function discardStagedTeamLogo(path:string) {
+    return supabase.storage.from(bucket).remove([path])
 }

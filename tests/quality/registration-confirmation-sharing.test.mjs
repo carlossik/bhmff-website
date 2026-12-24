@@ -1,6 +1,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { renderRegistrationShareCard } from '../../netlify/functions/registration-share-card.mjs'
 import { registrationShareMetadata, registrationSharePath } from '../../netlify/edge-functions/public-social-preview.ts'
 import { registrationConfirmation } from '../../supabase/functions/_shared/registrationConfirmation.ts'
 
@@ -18,7 +19,7 @@ test('registration preview uses the same safe metadata for Academy, basketball a
             new URL('https://app.tournamenthq.co.uk/r/'+id+'?private=private-value#token=secret-value'))
         assert.match(html,new RegExp(club))
         assert.match(html,new RegExp(sport))
-        assert.ok(html.includes('https://brand.example.invalid/crest.png'))
+        assert.ok(html.includes('/.netlify/functions/registration-share-card?ref='+id))
         assert.ok(html.includes(primaryColour))
         assert.doesNotMatch(html,/private-value|secret-value/)
     }
@@ -31,4 +32,16 @@ test('confirmation uses the club identity and operational fields in HTML and pla
     assert.match(message.text,/Test Team A[\s\S]*2026\/27/)
     assert.match(message.html,/Alex &lt;Morgan&gt;/)
     assert.doesNotMatch(message.html,/parent@example|medical|postal address/)
+})
+
+test('registration card is a branded PNG with or without a crest',()=>{
+    const preview={club:'Synthetic Academy FC',team:'Test Team A',season:'2026/27',primaryColour:'#0f766e'}
+    const fallback=renderRegistrationShareCard(preview)
+    assert.equal(fallback.readUInt32BE(16),1200)
+    assert.equal(fallback.readUInt32BE(20),630)
+    const syntheticCrest='data:image/png;base64,'+fallback.toString('base64')
+    const image=renderRegistrationShareCard(preview,syntheticCrest)
+    assert.equal(image.readUInt32BE(16),1200)
+    assert.notDeepEqual(image,fallback)
+    assert.notDeepEqual(renderRegistrationShareCard({...preview,club:'Other synthetic club'}),fallback)
 })

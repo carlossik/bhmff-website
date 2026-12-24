@@ -678,7 +678,7 @@ function applySocialMetadata(
 }
 
 type RegistrationShare = {
-    club: string; team: string; season: string; crest?: string; primaryColour?: string; sport?: string
+    club: string; team: string; season: string; crest?: string; primaryColour?: string; secondaryColour?: string; sport?: string
 }
 
 export function registrationSharePath(pathname: string): string | null {
@@ -690,18 +690,23 @@ export function registrationShareMetadata(html: string, preview: RegistrationSha
     const title = preview.club + ' · Player registration'
     const description = [preview.sport, preview.team, preview.season, 'Complete the club registration form on TournamentHQ.'].filter(Boolean).join(' · ')
     const colour = preview.primaryColour && /^#[0-9a-f]{6}$/i.test(preview.primaryColour) ? preview.primaryColour : '#0b140e'
-    let image = new URL('/assets/tournamenthq-social-preview.png', url.origin).href
-    if (preview.crest) {
-        try { const crest = new URL(preview.crest); if (crest.protocol === 'https:') image = crest.href } catch { /* use fallback */ }
-    }
+    const image = new URL('/.netlify/functions/registration-share-card',url.origin)
+    image.searchParams.set('ref',registrationSharePath(url.pathname) ?? '')
+    const branding=JSON.stringify([preview.club,preview.team,preview.season,preview.crest,preview.primaryColour,preview.secondaryColour])
+    // The version is a cache key based only on public branding and never uses the registration token.
+    let version=2166136261
+    for (const character of branding) version=Math.imul(version ^ (character.codePointAt(0) ?? 0),16777619)
+    image.searchParams.set('v',(version>>>0).toString(16))
+    const imageUrl=image.href
     html = setCanonical(setTitle(html,title),canonical)
     for (const [attribute,name,content] of [
         ['name','description',description], ['name','theme-color',colour], ['name','robots','noindex, nofollow'],
         ['property','og:title',title], ['property','og:description',description], ['property','og:site_name','TournamentHQ'],
-        ['property','og:type','website'], ['property','og:url',canonical], ['property','og:image',image],
-        ['property','og:image:secure_url',image], ['property','og:image:alt',preview.club+' crest'],
-        ['name','twitter:card','summary'], ['name','twitter:title',title], ['name','twitter:description',description],
-        ['name','twitter:image',image],
+        ['property','og:type','website'], ['property','og:url',canonical], ['property','og:image',imageUrl],
+        ['property','og:image:secure_url',imageUrl], ['property','og:image:alt',preview.club+' player registration preview'],
+        ['name','twitter:card','summary_large_image'], ['name','twitter:title',title], ['name','twitter:description',description],
+        ['name','twitter:image',imageUrl], ['property','og:image:type','image/png'],
+        ['property','og:image:width','1200'], ['property','og:image:height','630'],
     ] as const) html=setMeta(html,attribute,name,content)
     return html
 }

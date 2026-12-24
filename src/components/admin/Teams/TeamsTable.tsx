@@ -1,3 +1,4 @@
+import { TeamBrandMark } from '../../common/TeamBrandMark'
 import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import type {
     ClubOption,
@@ -9,6 +10,7 @@ type TeamsTableProps = {
     teams: DbTeam[]
     clubs: ClubOption[]
     clubWorkspaceName?: string
+    inheritedLogoUrl?: string | null
     onManageSquad?: (team: DbTeam) => void
     squadActionDisabled?: boolean
     onEdit: (team: DbTeam) => void
@@ -86,6 +88,7 @@ export function TeamsTable({
                                teams,
                                clubs,
                                clubWorkspaceName,
+                               inheritedLogoUrl,
                                onManageSquad,
                                squadActionDisabled,
                                onEdit,
@@ -133,22 +136,7 @@ export function TeamsTable({
                         >
                             <div className="flex items-start justify-between gap-4">
                                 <div className="flex min-w-0 items-center gap-4">
-                                    {team.logo_url ? (
-                                        <img
-                                            className="h-14 w-14 rounded-xl border border-[var(--organisation-border)] object-contain"
-                                            src={
-                                                team.logo_url
-                                            }
-                                            alt={`${team.name} logo`}
-                                            loading="lazy"
-                                        />
-                                    ) : (
-                                        <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[var(--organisation-accent)] font-bold text-[var(--organisation-on-accent)]">
-                                            {getInitials(
-                                                team.name
-                                            )}
-                                        </div>
-                                    )}
+                                    <TeamBrandMark name={team.name} override={team.logo_url} clubName={clubWorkspaceName} crest={inheritedLogoUrl} />
 
                                     <div>
                                         <h4>

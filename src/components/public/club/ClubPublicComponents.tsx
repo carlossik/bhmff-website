@@ -1,3 +1,4 @@
+import { TeamBrandMark } from '../../common/TeamBrandMark'
 import {
     CalendarDays,
     Clock3,
@@ -226,6 +227,8 @@ export function ClubNextMatchCountdown({
 }
 
 export type ClubTeamCardProps = {
+    clubName?: string
+    clubCrest?: string | null
     team: ClubPublicTeam
     href: string
     accentColour: string
@@ -236,6 +239,7 @@ export type ClubTeamCardProps = {
 }
 
 export function ClubTeamCard({
+    clubName, clubCrest,
     team,
     href,
     accentColour,
@@ -261,23 +265,7 @@ export function ClubTeamCard({
             }}
         >
             <div className="flex items-start gap-4">
-                {team.logoUrl ? (
-                    <img
-                        src={team.logoUrl}
-                        alt={`${team.name} badge`}
-                        className="h-14 w-14 shrink-0 rounded-xl object-contain"
-                    />
-                ) : (
-                    <div
-                        className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-lg font-black"
-                        style={{
-                            background: `${accentColour}18`,
-                            color: accentColour,
-                        }}
-                    >
-                        {team.name.charAt(0).toUpperCase()}
-                    </div>
-                )}
+                <TeamBrandMark name={team.name} override={team.logoUrl} clubName={clubName} crest={clubCrest} />
 
                 <div className="min-w-0 flex-1">
                     <h3 className="truncate text-lg font-black">

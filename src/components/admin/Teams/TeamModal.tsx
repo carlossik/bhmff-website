@@ -1,3 +1,4 @@
+import { TeamBrandMark } from '../../common/TeamBrandMark'
 import { eligibilityCategories } from '../../../pages/public/ParticipantSexField'
 import {
     useEffect,
@@ -35,6 +36,7 @@ export type TeamModalDraft = {
     primaryHomeVenueId: string
     createNewVenue: boolean
     newVenueDraft: NewTeamVenueDraft
+    useCustomLogo: boolean
     selectedLogo: File | null
 }
 
@@ -52,6 +54,7 @@ type TeamModalProps = {
     awayKitColour: string
     notes: string
     logoUrl: string
+    inheritedLogoUrl?: string | null
     participationStatus: TeamParticipationStatus
     published: boolean
     primaryHomeVenueId: string
@@ -131,6 +134,7 @@ export function TeamModal({
                               awayKitColour,
                               notes,
                               logoUrl,
+                              inheritedLogoUrl,
                               participationStatus,
                               published,
                               primaryHomeVenueId,
@@ -175,6 +179,7 @@ export function TeamModal({
             newVenueDraft: {
                 ...newVenueDraft,
             },
+            useCustomLogo: !clubSelectionLocked || Boolean(logoUrl),
             selectedLogo: null,
         }))
 
@@ -896,10 +901,24 @@ export function TeamModal({
                             <div className="flex items-center gap-3">
                                 <ImagePlus className="h-5 w-5 text-lime-400" />
                                 <span className="text-sm font-bold text-white">
-                                    Team logo
+                                    {clubSelectionLocked ? 'Team branding' : 'Team logo'}
                                 </span>
                             </div>
 
+                            {clubSelectionLocked && <>
+                                <div className="mt-4 flex items-center gap-3">
+                                    <TeamBrandMark name={draft.teamName} clubName={lockedClubName} crest={inheritedLogoUrl} />
+                                    <div><strong>{lockedClubName}</strong><p className="text-sm text-slate-300">Inherited from club profile</p></div>
+                                </div>
+                                <label className="mt-4 flex gap-2 text-sm">
+                                    <input type="checkbox" checked={draft.useCustomLogo} disabled={isSaving} onChange={event=>{
+                                        const enabled=event.target.checked
+                                        setDraft(current=>({...current,useCustomLogo:enabled,selectedLogo:null}))
+                                        setPreview(logoUrl)
+                                    }} /> Use a custom logo for this team
+                                </label>
+                            </>}
+                            {draft.useCustomLogo &&
                             <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
                                 {preview && (
                                     <img
@@ -918,7 +937,7 @@ export function TeamModal({
                                     id="team-logo"
                                     className={`${inputClassName(Boolean(fieldErrors.logo))} mt-0 file:mr-4 file:rounded-lg file:border-0 file:bg-lime-400 file:px-4 file:py-2 file:text-sm file:font-bold file:text-black hover:file:bg-lime-300`}
                                     type="file"
-                                    accept="image/*"
+                                    accept="image/png,image/jpeg,image/webp"
                                     disabled={isSaving}
                                     onChange={handleLogoChange}
                                     aria-invalid={Boolean(fieldErrors.logo)}
@@ -929,7 +948,7 @@ export function TeamModal({
                                         </span>
                                     )}
                                 </div>
-                            </div>
+                            </div>}
                         </div>
 
                         <label className={`${labelClassName} md:col-span-2`}>

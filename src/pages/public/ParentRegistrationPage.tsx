@@ -300,7 +300,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
             {!context && busy && !signIn && <p role="status">Checking registration link…</p>}
             {receipt && <section className="space-y-2" aria-label="Submission receipt">
                 <h2 className="text-xl font-bold">{registered ? 'Registration complete' : 'Application submitted'}</h2>
-                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review this application.'} Reference {receipt}.</p>
+                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review your application and let you know the outcome. Registration is complete once the club approves it.'} Reference {receipt}.</p>
                 <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
             </section>}
             {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-white/20 p-4" aria-label="Registration account">
@@ -360,6 +360,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 </div>}
                 <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
                     {step > 0 && <button type="button" className="rounded-lg border border-white/25 px-4 py-2" disabled={busy} onClick={() => goTo(step - 1)}>Back</button>}
+                    {step === 3 && <p className="text-sm">If your invitation requires club approval, the club will review your application before registration is complete.</p>}
                     <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
                 </footer>
             </form>}
