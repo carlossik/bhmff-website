@@ -1,3 +1,4 @@
+import { usePendingRegistrations } from '../Registrations/usePendingRegistrations'
 import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { supabase } from '../../../lib/supabaseClient'
@@ -251,7 +252,7 @@ const youthTeam = (ageGroup: string | null | undefined) => {
     return !!match && Number(match[1]) <= 18
 }
 
-type SquadManagerProps = { initialSelection?: { seasonId: string; teamId: string } }
+type SquadManagerProps = { reviewOrganisation?: string; onReviewApplications?: (seasonId: string, teamId: string) => void; initialSelection?: { seasonId: string; teamId: string } }
 
 class SquadErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
     state = { failed: false }
@@ -533,6 +534,8 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 seasonId,
             ],
         )
+
+    const pendingRegistrations = usePendingRegistrations(teamId && seasonId ? props.reviewOrganisation : undefined, teamId, seasonId)
 
     const loadSquad =
         useCallback(
@@ -1485,6 +1488,10 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                     <div><dt>Registered</dt><dd>{members.filter(member=>member.registration_status==='registered').length}</dd></div>
                     <div><dt>Fees to chase</dt><dd>{outstandingCount}</dd></div>
                 </dl>
+                {pendingRegistrations !== null && <div className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 p-3">
+                    <span>Pending registrations <strong>{pendingRegistrations}</strong></span>
+                    <button type="button" className="btn secondary" onClick={() => props.onReviewApplications?.(seasonId, teamId)}>Review applications</button>
+                </div>}
                 <label className="squad-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search players</span>
                     <input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search players…" />
                 </label>

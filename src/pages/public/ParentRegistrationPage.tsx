@@ -1,3 +1,4 @@
+import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
 import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
@@ -281,12 +282,12 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
     return <main className="registration-wizard min-h-screen p-4 sm:p-8"
         style={{'--registration-accent':accent,'--registration-action-text':onAccent} as CSSProperties}>
         <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-surface)] p-5 sm:p-8">
-            <header className="space-y-2 text-center">
+            <header className="space-y-1 text-center">
                 {branding.crest && /^https:\/\//i.test(branding.crest) &&
-                    <img src={branding.crest} alt="" referrerPolicy="no-referrer" className="mx-auto h-16 w-16 object-contain" />}
+                    <RegistrationClubCrest src={branding.crest} />}
                 <h1 className="text-2xl font-bold">{branding.club}</h1>
                 <p className="text-lg font-semibold">Player Registration</p>
-                <p className="text-[var(--registration-progress-muted)]">{branding.team} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
+                <p className="text-[var(--registration-progress-muted)]">{branding.team}{branding.ageGroup && ' · ' + branding.ageGroup} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
             </header>
             {error && <p role="alert" className="registration-validation rounded-lg border p-3">{error}</p>}
             {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}

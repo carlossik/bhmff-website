@@ -1,3 +1,4 @@
+import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
 import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
@@ -201,11 +202,10 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
         style={{ '--registration-accent': accent, '--registration-action-text': onAccent } as CSSProperties}>
         <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-[var(--registration-surface)] p-4 shadow-sm sm:p-6">
-            <header className={'border-b border-[var(--registration-pending)] pb-5 ' +
-                (step < 0 ? 'space-y-2 text-center' : 'flex items-center gap-3')}>
-                {crest ? <img src={crest} referrerPolicy="no-referrer" alt="" className={step < 0 ? 'mx-auto h-20 w-20 object-contain' : 'h-12 w-12 shrink-0 object-contain'} />
+            <header className="space-y-1 border-b border-[var(--registration-pending)] pb-3 text-center">
+                {crest ? <RegistrationClubCrest src={crest} />
                     : <div className={step < 0 ? primary + ' mx-auto grid h-20 w-20 place-items-center !rounded-full'
-                        : 'grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--registration-card)] text-[var(--registration-text)]'}>
+                        : 'mx-auto grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--registration-card)] text-[var(--registration-text)]'}>
                         <ShieldCheck className={step < 0 ? 'h-8 w-8' : 'h-6 w-6'} />
                     </div>}
                 <div className="space-y-1">

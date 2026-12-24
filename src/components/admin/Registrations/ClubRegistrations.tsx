@@ -1,3 +1,6 @@
+import { registrationReviewChanged } from './usePendingRegistrations'
+import { ConfirmDialog } from '../../common/ConfirmDialog'
+import { RegistrationDistributionDialog, type ManagedRegistrationLink, type RegistrationDistributionChannel } from './RegistrationDistributionDialog'
 import { IssuedRegistrationLink } from './IssuedRegistrationLink'
 import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import { RegistrationConfirmationStatus } from './RegistrationConfirmationStatus'
@@ -27,6 +30,12 @@ type Workspace = { scopes: Scope[]; declarations: Declaration[]; links: Link[]; 
 const input = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] p-2 text-white [color-scheme:dark]'
 const action = 'rounded-lg border border-white/25 px-3 py-2 font-semibold disabled:opacity-50'
 
+function registrationLinkStatus(link: ManagedRegistrationLink) {
+    if (link.revoked_at) return 'Revoked'
+    if (link.used_at) return 'Used'
+    return Date.parse(link.expires_at)<=Date.now()?'Expired':'Active'
+}
+
 export function ClubRegistrations({ organisationId }: { organisationId: string }) {
     const [section, setSection] = useState('Applications')
     const [search, setSearch] = useState('')
@@ -47,9 +56,12 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [minimumAge, setMinimumAge] = useState('')
     const [maximumAge, setMaximumAge] = useState('')
     const [cutoff, setCutoff] = useState('')
-    const [issued, setIssued] = useState<{url:string;description:string} | null>(null)
-    const [emailOffer, setEmailOffer] = useState<{ id: string; secret: string; recipient: string } | null>(null)
-    const [emailSent, setEmailSent] = useState(false)
+    const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string} | null>(null)
+    const [copyNotice,setCopyNotice] = useState('')
+    const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
+    const [linkFilter,setLinkFilter] = useState('Active')
+    const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
+    const [distribution,setDistribution] = useState<{link:ManagedRegistrationLink;channel?:RegistrationDistributionChannel}|null>(null)
     const [editingApplication, setEditingApplication] = useState(false)
     const [selected, setSelected] = useState('')
     const [guardian, setGuardian] = useState('')
@@ -57,6 +69,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [resolution, setResolution] = useState<'retain' | 'update' | 'separate' | ''>('')
     const [resolutionReason, setResolutionReason] = useState('')
     const [candidateError, setCandidateError] = useState(false)
+    const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
     const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
@@ -75,10 +88,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 setTeamCategories(Object.fromEntries((categories ?? []).map(team=>[team.id,team.eligibility_category])))
             }
         }
+        const links = await supabase.rpc('list_registration_link_management', { p_org: organisationId })
+        if (!links.error) setManaged(links.data ?? [])
+        else { setManaged([]); setError('Registration link management is unavailable.') }
         const policy = await supabase.rpc('club_registration_approval_default', { p_org: organisationId })
         if (!policy.error) setApprovalDefault(policy.data)
     }
-    useEffect(() => { void load() }, [organisationId])
+    useEffect(() => {
+        setIssued(null);setManaged([]);setDistribution(null);setLinkConfirmation(null)
+        void load()
+    }, [organisationId])
 
     async function mutate(work: () => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>, done?: (data: unknown) => void) {
         if (busy) return
@@ -92,6 +111,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
             }
             done?.(result.data)
             await load()
+            window.dispatchEvent(new Event(registrationReviewChanged))
         } finally { setBusy(false) }
     }
 
@@ -101,7 +121,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         event.preventDefault()
         const scope = selectedScope
         if (!scope || !declaration || !expiry) return
-        setIssued(null); setEmailOffer(null); setEmailSent(false)
+        setIssued(null)
         void mutate(() => supabase.rpc('issue_club_registration_with_eligibility', {
             p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
             p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic && mode === 'youth' && approvalDefault === 'verified_individual'),
@@ -111,10 +131,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
                 setIssued({
+                    id:row.link_id,secret:row.secret,
                     url:location.origin + (email.trim() ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret,
                     description:scope.label + (email.trim() ? ' · Individual invitation' : ' · Reusable team link'),
                 })
-                if (email.trim()) setEmailOffer({ id: row.link_id, secret: row.secret, recipient: email.trim().toLowerCase() })
             }
         })
     }
@@ -153,10 +173,20 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         })
         return () => { current = false }
     }, [organisationId, selected, manualReview])
+    useEffect(() => {
+        if (!selected) return
+        let current = true
+        void supabase.rpc('registration_review_requires_dob', { p_org: organisationId, p_submission: selected })
+            .then(({ data }) => {
+                if (current && typeof data === 'boolean') setAgeReview({ id: selected, requiresDob: data })
+            })
+        return () => { current = false }
+    }, [organisationId, selected])
     const selfRegistration = application?.relationship_type === 'self'
     const requiresResolution = Boolean(candidates?.length)
     const approvalBlocker = busy ? 'A registration change is being saved.'
-        : selfRegistration && !application?.date_of_birth ? 'Confirm and record the player’s date of birth before approving.'
+        : !application?.date_of_birth && ageReview?.id !== selected ? 'Age requirements are unavailable. Reopen this application or refresh the page.'
+        : !application?.date_of_birth && ageReview?.requiresDob ? 'Record the player’s date of birth to check the registration age requirements.'
         : manualReview && candidateError ? 'Guardian matching is unavailable. Reopen this application and retry.'
         : manualReview && !candidates ? 'Checking for existing guardians.'
         : manualReview && requiresResolution && !resolution ? 'Resolve the possible family match.'
@@ -248,30 +278,79 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     Authorise automatic registration if the invited guardian already has a verified link and all safeguarding checks pass.
                 </label>}
                 <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy}>Create link</button>
-                {issued && <IssuedRegistrationLink key={issued.url} url={issued.url} description={issued.description} />}
-                {import.meta.env.VITE_REGISTRATION_INVITE_EMAIL_PREVIEW === 'true' && emailOffer && <div className="space-y-2">
-                    <p>Invitation recipient {emailOffer.recipient}</p>
-                    {emailSent ? <p role="status">Invitation sent.</p> : <button type="button" disabled={busy} className={action} onClick={async () => {
-                        if (!confirm('Send one private invitation to ' + emailOffer.recipient + '?')) return
-                        setBusy(true); setError('')
-                        try {
-                            const { data, error: sendError } = await supabase.functions.invoke('club-registration-invitation', {
-                                body: { organisationId, linkId: emailOffer.id, secret: emailOffer.secret, confirmed: true },
-                            })
-                            if (sendError || !data?.sent) setError('Invitation delivery could not be confirmed. Check the service before retrying.')
-                            else setEmailSent(true)
-                        } finally { setBusy(false) }
-                    }}>Send invitation email</button>}
-                </div>}
+                {issued && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description} />}
             </form>
-            <section className="space-y-2"><h3 className="font-bold">Registration links</h3>
-                {workspace.links.map(link => <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/15 p-3">
-                    <span>{link.team} · {link.season} · {link.individual ? 'Individual' : 'Team'} · {link.revoked_at ? 'Revoked' : link.used_at ? 'Used' : new Date(link.expires_at) <= new Date() ? 'Expired' : 'Active'}</span>
-                    {!link.revoked_at && !link.used_at && <button type="button" className={action} disabled={busy} onClick={() => {
-                        if (confirm('Revoke this registration link?')) void mutate(() => supabase.rpc('revoke_club_registration_link', { p_org: organisationId, p_link: link.id }))
-                    }}>Revoke</button>}
-                </div>)}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-bold">Registration links</h3>
+                    {copyNotice && <p role="status">{copyNotice}</p>}
+                    <label>Show links
+                        <select className={input} value={linkFilter} onChange={event=>setLinkFilter(event.target.value)}>
+                            {['All','Active','Expired','Revoked'].map(filter=><option key={filter}>{filter}</option>)}
+                        </select>
+                    </label>
+                </div>
+                {managed.filter(link=>linkFilter==='All' || registrationLinkStatus(link)===linkFilter).map(link=>{
+                    const status=registrationLinkStatus(link)
+                    const current=issued?.id===link.id ? issued : null
+                    return <section key={link.id} className="space-y-3 rounded-xl border border-white/15 bg-[#17291c] p-4">
+                        <div className="flex flex-wrap justify-between gap-2">
+                            <h4 className="font-semibold">{link.team} · {link.season}</h4><span>{status}</span>
+                        </div>
+                        <p>{link.individual?'Individual invitation':'Reusable team link'}{link.recipient && ' · '+link.recipient}</p>
+                        <p className="text-sm text-slate-300">Created {new Date(link.created_at).toLocaleString('en-GB')} · Expires {new Date(link.expires_at).toLocaleString('en-GB')}</p>
+                        <div className="flex flex-wrap gap-2">
+                            {status==='Active' && <>
+                                {link.distributable && <>
+                                    <button type="button" className={action} disabled={busy} onClick={()=>{
+                                        if (current) {
+                                            void (async()=>{
+                                                try {
+                                                    await navigator.clipboard.writeText(current.url)
+                                                    setCopyNotice('Registration link copied.')
+                                                } catch {
+                                                    document.querySelector<HTMLInputElement>('[aria-label="Complete registration URL"]')?.focus()
+                                                    setCopyNotice('Copy the selected registration link using your device controls.')
+                                                }
+                                            })()
+                                        } else setLinkConfirmation({link,action:'replace'})
+                                    }}>{current?'Copy Link':'Replace link for copying'}</button>
+                                    {(['email','whatsapp','sms','share'] as const).map(channel=><button key={channel} type="button" className={action} disabled={busy}
+                                        onClick={()=>setDistribution({link,channel})}>
+                                        {channel==='share'?'Share registration link':`Send via ${{email:'Email',whatsapp:'WhatsApp',sms:'SMS'}[channel]}`}
+                                    </button>)}
+                                </>}
+                                <button type="button" className={action + ' text-[#fca5a5]'} disabled={busy}
+                                    onClick={()=>setLinkConfirmation({link,action:'revoke'})}>Revoke Link</button>
+                            </>}
+                            <button type="button" className={action} onClick={()=>setDistribution({link})}>Invitation history</button>
+                        </div>
+                    </section>
+                })}
+                {!managed.some(link=>linkFilter==='All' || registrationLinkStatus(link)===linkFilter) && <p>No links match this filter.</p>}
             </section></>}
+            {linkConfirmation && <ConfirmDialog
+                title={linkConfirmation.action==='revoke'?'Revoke registration link?':'Create a replacement link?'}
+                message={linkConfirmation.link.team+' · '+linkConfirmation.link.season+'. '+(linkConfirmation.action==='revoke'
+                    ? 'The link and its distributed copies will stop accepting registrations. Existing applications and Squad records are preserved.'
+                    : 'The previous link and its distributed copies will stop accepting registrations. The replacement keeps the same settings and expiry.')}
+                confirmText={linkConfirmation.action==='revoke'?'Revoke Link':'Create replacement'}
+                onCancel={()=>setLinkConfirmation(null)}
+                onConfirm={()=>{
+                    const {link,action:decision}=linkConfirmation
+                    setLinkConfirmation(null)
+                    if (decision==='revoke') void mutate(()=>supabase.rpc('revoke_club_registration_link',{p_org:organisationId,p_link:link.id}),()=>{
+                        setIssued(existing=>existing?.id===link.id?null:existing)
+                    })
+                    else void mutate(()=>supabase.rpc('replace_registration_distribution_link',{p_org:organisationId,p_link:link.id}),data=>{
+                        const row=(data as {link_id:string;secret:string}[])?.[0]
+                        if (row) setIssued({id:row.link_id,secret:row.secret,
+                            url:location.origin+(link.individual?'/register/player':'/r/'+row.link_id)+'#token='+row.secret,
+                            description:link.team+' · '+link.season})
+                    })
+                }} />}
+            {distribution && <RegistrationDistributionDialog key={distribution.link.id} organisationId={organisationId} link={distribution.link}
+                initialChannel={distribution.channel} secret={issued?.id===distribution.link.id?issued.secret:undefined} onClose={()=>setDistribution(null)} />}
             {section === 'Applications' && <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
                 {!application && <div className="grid gap-2 sm:grid-cols-3">
                     <input className={input} aria-label="Search player or guardian" placeholder="Search player or guardian…" value={search} onChange={e => setSearch(e.target.value)} />
@@ -414,7 +493,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                                     {approvalBlocker || (selfRegistration ? '✓ Application review confirmed' : '✓ Guardian and application review confirmed')}
                                 </li>
                             </ul>
-                            <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> {selfRegistration ? 'I checked age eligibility, contact details and possible duplicates.' : 'I checked guardian authority, contact details and possible duplicates.'}</label>
+                            <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> {selfRegistration ? (application.date_of_birth ? 'I checked age eligibility, contact details and possible duplicates.' : 'I confirmed the player is 18 or over and checked contact details and possible duplicates.') : 'I checked guardian authority, contact details and possible duplicates.'}</label>
                             <button type="button" className={action + ' bg-[#a3e635] text-[#142018]'} disabled={Boolean(approvalBlocker)}
                                 onClick={() => void mutate(() => manualReview ? supabase.rpc('approve_staff_reviewed_registration', {
                                     p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,

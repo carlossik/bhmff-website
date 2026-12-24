@@ -8,9 +8,11 @@ import { registrationConfirmation } from '../_shared/registrationConfirmation.ts
 Deno.serve(async request => {
     if (request.method !== 'POST') return jsonResponse({ error: 'Method unavailable.' },405)
     const url = new URL(request.url)
+    const staffReview = url.searchParams.get('kind') === 'staff-review'
     const channel = url.searchParams.get('channel') ?? 'email'
+    if (staffReview && channel !== 'email') return jsonResponse({error:'Invalid channel.'},400)
     if (channel !== 'email' && channel !== 'whatsapp') return jsonResponse({ error:'Invalid channel.' },400)
-    if (Deno.env.get('THQ_REGISTRATION_CONFIRMATION_' + channel.toUpperCase() + '_ENABLED') !== 'true') {
+    if (Deno.env.get(staffReview ? 'THQ_REGISTRATION_STAFF_REVIEW_EMAIL_ENABLED' : 'THQ_REGISTRATION_CONFIRMATION_' + channel.toUpperCase() + '_ENABLED') !== 'true') {
         return jsonResponse({ error: 'Registration confirmation delivery is disabled.' },503)
     }
     const token = request.headers.get('Authorization')?.replace(/^Bearer /,'') ?? ''
@@ -24,6 +26,27 @@ Deno.serve(async request => {
     const submission = url.searchParams.get('submission')
     if (!submission || !/^[0-9a-f-]{36}$/i.test(submission)) return jsonResponse({error:'Choose a registration.'},400)
     const admin = createAdminClient()
+    if (staffReview) {
+        const {data: jobs,error} = await admin.rpc('claim_registration_review_emails',{p_submission:submission})
+        if (error) return jsonResponse({error:'Unable to claim review alerts.'},503)
+        let accepted = 0
+        for (const job of jobs ?? []) {
+            try {
+                const result = await sendWithProvider({
+                    channel:'email', email:job.email, phone:null, recipientName:'Club administrator', senderName:job.club,
+                    subject:'A registration application is ready for review',
+                    body:'Sign in to TournamentHQ and open Registrations to review the new application.',
+                    replyToEmail:null, providerTemplateRef:null, variables:{},
+                    idempotencyKey:'registration-review/'+submission+'/'+job.recipient_id,
+                })
+                if (result.provider==='resend' && result.providerMessageId) {
+                    accepted++
+                    await admin.rpc('finish_registration_review_email',{p_submission:submission,p_recipient:job.recipient_id})
+                }
+            } catch { /* Leave the outcome unconfirmed without retrying delivery. */ }
+        }
+        return jsonResponse({accepted, unconfirmed:(jobs?.length ?? 0)-accepted},200)
+    }
     const {data:job,error} = await admin.rpc('claim_registration_confirmation',{p_submission:submission,p_channel:channel})
     if (error) return jsonResponse({error:'Unable to claim registration confirmation.'},503)
     if (!job) return jsonResponse({status:'not_queued'},200)

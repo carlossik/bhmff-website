@@ -34,7 +34,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                     const youth = journey === 'youth'
                     createRoot(document.getElementById('root')).render(React.createElement(PublicRegistrationWizard,{secret:'a'.repeat(64),context:{
                         club: 'Synthetic Academy FC', team: youth ? 'Under 16' : journey === 'veterans' ? 'Veterans' : 'Adult Team A',
-                        season: '2026/27', country: 'GB', primaryColour: '#a3e635', individual: false,
+                        season: '2026/27', ageGroup: youth ? 'U16' : journey === 'veterans' ? '35+' : 'Open age',
+                        country: 'GB', primaryColour: '#a3e635', crest: 'https://brand.example.invalid/crest.png', individual: false,
                         registrationMode: youth ? 'youth' : 'adult',
                         declarationId: 'fixture', declarationVersion: '1', declarationText: 'I confirm that the details are accurate.',
                         minimumAge: journey === 'veterans' ? 35 : undefined,
@@ -65,11 +66,26 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             }
             const detected = youth ? 'GB' : journey === 'adult' ? 'GH' : 'NG'
             await page.route('**/.netlify/functions/telephone-region', route => route.fulfill({json:{country:detected}}))
+            const crestWidth = journey === 'adult' ? 260 : 150
+            const crestShape = youth ? '<circle cx="75" cy="60" r="56" fill="#285f40"/>' : '<rect x="4" y="4" width="98%" height="92%" rx="12" fill="#285f40"/>'
+            await page.route('https://brand.example.invalid/crest.png', route => route.fulfill({contentType:'image/svg+xml',
+                body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+crestWidth+'" height="120">'+crestShape+
+                    '<text x="50%" y="55%" fill="white" text-anchor="middle" font-size="25">AFC</text></svg>'}))
             page.on('pageerror', error => console.error(error.message))
             page.setDefaultTimeout(10000)
             await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/age-fixture?' + journey)
             await page.getByText(youth ? 'Complete this form to register a player with our club.' : 'Complete this form to register with our club.', {exact:true}).waitFor()
             await page.getByText(youth ? 'Parent or guardian contact details' : 'Your contact details', {exact:true}).waitFor()
+            const crest = page.locator('img[src="https://brand.example.invalid/crest.png"]')
+            await crest.evaluate(image => image.decode())
+            const crestLayout = await crest.evaluate(image => ({
+                width:image.clientWidth,height:image.clientHeight,fit:getComputedStyle(image).objectFit,
+            }))
+            assert.equal(crestLayout.width,youth ? 180 : 140)
+            assert.ok(crestLayout.height <= (youth ? 120 : 100))
+            assert.equal(crestLayout.fit,'contain')
+            await page.getByText(youth ? /U16/ : journey === 'veterans' ? /35\+/ : /Open age/).first().waitFor()
+            await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             await capture('welcome')
             await page.getByRole('button',{name:'Start registration'}).click()
             await page.getByLabel('First name').fill('Synthetic')
@@ -137,6 +153,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
             await page.getByRole('button',{name:'Submit application'}).click()
             await page.getByRole('heading',{name:'Application submitted'}).waitFor()
+            await page.getByText(/Thank you for applying to Synthetic Academy FC/).waitFor()
+            await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             const submitted = await page.evaluate(() => window.submittedApplication)
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
             assert.equal(submitted.p_details.emergencyPrimary.phone,youth ? '+233241234567' : '+447400123457')

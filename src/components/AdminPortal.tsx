@@ -1,3 +1,4 @@
+import { usePendingRegistrations } from './admin/Registrations/usePendingRegistrations'
 import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
@@ -886,6 +887,10 @@ function OperationalAdminPortal({
             subscriptionAccessLocked, platformWorkspaceActive,
         ]
     )
+
+    const reviewOrganisation = visibleTabs.includes('Registrations') ? effectiveProfile.currentOrganisation.id : undefined
+    const pendingRegistrations = usePendingRegistrations(reviewOrganisation)
+    const openRegistrationReview = () => setActiveTab('Registrations')
 
     const platformNotificationAccess = platformWorkspaceActive
     const clubNotificationId = !platformWorkspaceActive && isClub && visibleTabs.includes('Communications') &&
@@ -2066,6 +2071,10 @@ function OperationalAdminPortal({
                 if (platformWorkspaceActive) return <PlatformOperationsDashboard />
                 return (
                     <div>
+                        {Boolean(pendingRegistrations) && <section aria-label="Registration notifications" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 p-4">
+                            <span>{pendingRegistrations} {pendingRegistrations === 1 ? 'application needs' : 'applications need'} review</span>
+                            <button type="button" className="btn secondary" onClick={openRegistrationReview}>Review applications</button>
+                        </section>}
                         {isClub && !subscriptionAccessLocked && canUseModule('Calendar') && <NextSessionCard onOpen={() => setActiveTab('Calendar')} />}
                         {isClub && visibleTabs.includes('User Access') && (
                             <button type="button" onClick={() => setActiveTab('User Access')}
@@ -2446,7 +2455,10 @@ function OperationalAdminPortal({
                 return <ClubRegistrations key={currentOrganisation.id} organisationId={currentOrganisation.id} />
 
             case 'Squad':
-                return <SquadManager key={currentOrganisation.id} initialSelection={squadTarget?.organisationId === currentOrganisation.id ? squadTarget : undefined} />
+                return <SquadManager key={currentOrganisation.id} reviewOrganisation={reviewOrganisation} onReviewApplications={(seasonId, teamId) => {
+                    setSquadTarget({ organisationId: currentOrganisation.id, seasonId, teamId })
+                    openRegistrationReview()
+                }} initialSelection={squadTarget?.organisationId === currentOrganisation.id ? squadTarget : undefined} />
 
             case 'Clubs':
                 return <ClubsManager />
@@ -2815,6 +2827,8 @@ function OperationalAdminPortal({
                                                                                 : item.module}
                                                                     </span>
 
+                                                                    {item.module === 'Registrations' && Boolean(pendingRegistrations) &&
+                                                                        <span className="ml-auto rounded-full bg-lime-300 px-2 text-xs text-black" aria-label={pendingRegistrations + ' pending applications'}>{pendingRegistrations}</span>}
                                                                     {item.module === 'Customer Communications' && notifications.platformUnread > 0 &&
                                                                         <span className="rounded-full bg-lime-300 px-2 text-xs font-bold text-black"
                                                                             aria-label={notifications.platformUnread + ' unread notifications'}>{notifications.platformUnread}</span>}
