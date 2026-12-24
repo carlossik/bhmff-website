@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import {
     useEffect,
     useRef,
@@ -199,22 +200,8 @@ export function ClubModal({
                                 />
                             </label>
 
-                            <label className={labelClassName}>
-                                Phone
-                                <input
-                                    type="tel"
-                                    value={values.phone}
-                                    disabled={isSaving}
-                                    className={inputClassName}
-                                    autoComplete="tel"
-                                    onChange={(event) =>
-                                        updateValue(
-                                            'phone',
-                                            event.currentTarget.value
-                                        )
-                                    }
-                                />
-                            </label>
+                            <InternationalTelephoneInput label="Phone" value={values.phone} disabled={isSaving}
+                                preserveLegacy fieldClassName={inputClassName} onChange={value => updateValue('phone', value)} />
 
                             <label className={labelClassName}>
                                 Website

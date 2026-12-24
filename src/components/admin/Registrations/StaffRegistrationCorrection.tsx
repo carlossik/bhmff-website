@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 import { RegistrationAddressFields, type RegistrationAddress } from '../../../pages/public/RegistrationAddressFields'
@@ -63,8 +64,11 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
         <h5 className="font-bold">Edit application</h5>
         <p className="text-sm text-[#aabcaf]">Use details confirmed by the applicant. The submitted signature, medical declaration and media permissions are preserved.</p>
         <fieldset disabled={busy || loading} className="grid gap-3 sm:grid-cols-2">
-            {fields.map(([key, label]) => <label key={key}>{label}
-                <input className={field} type={key === 'dob' ? 'date' : key === 'email' ? 'email' : key === 'mobile' || key === 'whatsapp' ? 'tel' : 'text'}
+            {fields.map(([key, label]) => key === 'mobile' || key === 'whatsapp'
+                ? <InternationalTelephoneInput key={key} label={label} fieldClassName={field} value={draft[key]}
+                    preserveLegacy onChange={value => setDraft({ ...draft, [key]: value })} />
+                : <label key={key}>{label}
+                <input className={field} type={key === 'dob' ? 'date' : key === 'email' ? 'email' : 'text'}
                     required={key === 'first' || key === 'last' || key === 'guardian'} value={draft[key]}
                     onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
             </label>)}
@@ -86,7 +90,10 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
             return contact ? <details key={key} className="rounded-xl bg-[#14241a] p-3">
                 <summary>{key === 'emergencyPrimary' ? 'Primary emergency contact' : 'Secondary emergency contact'}</summary>
                 <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                    {(['name','relationship','phone','email'] as const).map(property => <label key={property}>
+                    {(['name','relationship','phone','email'] as const).map(property => property === 'phone'
+                        ? <InternationalTelephoneInput key={property} label="Telephone" fieldClassName={field} value={contact.phone}
+                            preserveLegacy onChange={phone => setDraft({ ...draft, [key]: { ...contact, phone } })} />
+                        : <label key={property}>
                         {{ name: 'Name', relationship: 'Relationship', phone: 'Telephone', email: 'Email' }[property]}
                         <input className={field} value={contact[property] ?? ''}
                             onChange={event => setDraft({ ...draft, [key]: { ...contact, [property]: event.target.value } })} />

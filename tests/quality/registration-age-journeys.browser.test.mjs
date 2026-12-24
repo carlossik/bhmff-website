@@ -63,6 +63,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 await page.evaluate(() => window.scrollTo(0,0))
                 await page.screenshot({path: resolve(screenshots,journey + '-' + stage + '.png'),fullPage:true})
             }
+            const detected = youth ? 'GB' : journey === 'adult' ? 'GH' : 'NG'
+            await page.route('**/.netlify/functions/telephone-region', route => route.fulfill({json:{country:detected}}))
             page.on('pageerror', error => console.error(error.message))
             page.setDefaultTimeout(10000)
             await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/age-fixture?' + journey)
@@ -89,6 +91,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await dob.fill(youth ? youthDob : journey === 'veterans' ? '1980-01-01' : '1990-01-01')
             await next()
             await page.getByRole('heading',{name:youth ? 'Parent or guardian details' : 'Contact details',exact:true}).waitFor()
+            const country = page.getByLabel('Country or region for mobile or telephone')
+            await country.locator('option:checked').filter({hasText: detected === 'GB' ? '+44' : detected === 'GH' ? '+233' : '+234'}).waitFor({state:'attached'})
             await capture('progress')
             if (youth) {
                 assert.equal(await page.getByLabel('Parent or guardian full name').getAttribute('required'),'')
@@ -96,12 +100,20 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 await page.getByLabel('Relationship to player').selectOption('parent')
             } else assert.equal(await page.getByText(/guardian/i).count(),0)
             await page.getByLabel('Email address',{exact:true}).fill(journey + '@example.invalid')
-            await page.getByLabel('Mobile or telephone').fill('07700900101')
+            const mobile = page.getByLabel('Mobile or telephone',{exact:true})
+            if (!youth) {
+                await mobile.fill('123')
+                await mobile.blur()
+                await page.getByText('Enter a valid telephone number, or choose its country.',{exact:true}).waitFor()
+            }
+            await mobile.fill(youth ? '07400123456' : journey === 'adult' ? '0241234567' : '+234 802 123 4567')
             await next()
             if (!youth) {
                 await page.getByLabel('Primary contact full name').fill('Emergency Contact')
                 await page.getByLabel('Relationship to player').fill('Friend')
-                await page.getByLabel('Emergency telephone').fill('07700900102')
+                await page.getByRole('searchbox',{name:'Search countries for emergency telephone'}).fill('United Kingdom')
+                await page.getByLabel('Country or region for emergency telephone').selectOption('GB')
+                await page.getByLabel('Emergency telephone',{exact:true}).fill('07400123457')
             }
             await next()
             await page.getByLabel('No known relevant conditions').check()
@@ -113,6 +125,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.getByRole('button',{name:'Submit application'}).click()
             await page.getByRole('heading',{name:'Application submitted'}).waitFor()
             const submitted = await page.evaluate(() => window.submittedApplication)
+            assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
+            assert.equal(submitted.p_details.emergencyPrimary.phone,youth ? '+447400123456' : '+447400123457')
             assert.equal(submitted.p_relationship,youth ? 'parent' : 'self')
             assert.equal(submitted.p_guardian,youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
             await page.close()

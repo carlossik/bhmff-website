@@ -1,3 +1,5 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
+import { parseTelephone } from '../../../lib/telephone'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOrganisation } from '../../../context/OrganisationContext'
 import { supabase } from '../../../lib/supabaseClient'
@@ -123,11 +125,13 @@ export function TournamentCommunications() {
         finally { setSaving(false) }
     }
     async function saveExternal() {
+        const canonicalPhone = parseTelephone(contactPhone)?.number
+        if (contactPhone.trim() && !canonicalPhone) { setError('Enter a valid telephone number for the selected country.'); return }
         setSaving(true); setError('')
         try {
             await communicationsService.whatsAppAction(organisationId, 'tournament_external_save', {
                 competitionId, tournamentContactId: editExternalId, name: contactName.trim(), role: contactRole,
-                email: contactEmail.trim(), phone: contactPhone.trim(), whatsappOptIn: contactConsent,
+                email: contactEmail.trim(), phone: canonicalPhone ?? '', whatsappOptIn: contactConsent,
             })
             const result = await communicationsService.whatsAppAction<{ recipients: Official[] }>(organisationId, 'tournament_directory', { competitionId })
             setDirectory(result.recipients); setAdding(false); setEditExternalId(null); setSelected([])
@@ -233,7 +237,7 @@ export function TournamentCommunications() {
                     <option value="referee">Referee</option><option value="organiser">Tournament organiser</option><option value="match_official">Match official</option><option value="other">Other contact</option>
                 </select></label>
                 <label className="block text-sm text-slate-300">Email (optional)<input type="email" className={`${field} mt-2`} value={contactEmail} onChange={e => setContactEmail(e.target.value)} /></label>
-                <label className="block text-sm text-slate-300">Mobile (optional, international format)<input type="tel" className={`${field} mt-2`} value={contactPhone} onChange={e => setContactPhone(e.target.value)} placeholder="+447…" /></label>
+                <InternationalTelephoneInput label="Mobile (optional)" fieldClassName={field} value={contactPhone} onChange={setContactPhone} />
                 <p className="text-xs text-slate-400">Enter at least one contact method. A TournamentHQ user account is not required.</p>
                 <label className="flex gap-3 text-sm text-slate-300"><input type="checkbox" checked={contactConsent} onChange={e => setContactConsent(e.target.checked)} />I have verified this person agreed to receive operational WhatsApp messages from this organiser.</label>
                 <p className="text-xs text-slate-400">Do not check without actual consent. Email and WhatsApp messages use the tournament organisation’s sender.</p>

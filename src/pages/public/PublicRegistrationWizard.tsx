@@ -4,7 +4,8 @@ import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
-import { validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
+import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
+import { parseTelephone } from '../../lib/telephone'
 import { RegistrationAddressFields, emptyRegistrationAddress, validRegistrationAddress } from './RegistrationAddressFields'
 import { RegistrationPhoto } from './RegistrationPhoto'
 import './registrationWizard.css'
@@ -31,7 +32,7 @@ const primary = 'min-h-12 rounded-xl bg-[var(--registration-accent)] px-5 py-2 f
 const panel = 'rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-card)] p-4'
 const emailValid = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && email.trim().length <= 254
 const contactValid = (contact: typeof emptyContact) => contact.name.trim() && contact.relationship.trim() &&
-    validGuardianPhone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
+    parseTelephone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
 
 export function PublicRegistrationWizard({ context, secret }: { context: PublicRegistrationContext; secret: string }) {
     const [step, setStep] = useState(-1)
@@ -94,7 +95,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         return <>
             <label className="block">{label} full name<input className={field} required maxLength={160} value={value.name} onChange={e => change({ ...value, name: e.target.value })} /></label>
             <label className="block">Relationship to player<input className={field} required maxLength={80} value={value.relationship} onChange={e => change({ ...value, relationship: e.target.value })} /></label>
-            <label className="block">Emergency telephone<input className={field} required type="tel" maxLength={30} value={value.phone} onChange={e => change({ ...value, phone: e.target.value })} /></label>
+            <InternationalTelephoneInput label="Emergency telephone" value={value.phone} onChange={phone => change({ ...value, phone })} fieldClassName={field} organisationCountry={context.country} required />
             <label className="block">Emergency email (optional)<input className={field} type="email" maxLength={254} value={value.email} onChange={e => change({ ...value, email: e.target.value })} /></label>
         </>
     }
@@ -135,8 +136,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         }
         if (step === 1) {
             const hasEmail = emailValid(contact.email)
-            const hasPhone = validGuardianPhone(contact.phone)
-            const hasWhatsApp = validGuardianPhone(shareMobile ? contact.phone : alternative)
+            const hasPhone = parseTelephone(contact.phone)
+            const hasWhatsApp = parseTelephone(shareMobile ? contact.phone : alternative)
             if ((contact.email.trim() && !hasEmail) || (contact.phone.trim() && !hasPhone) ||
                 (!shareMobile && !hasWhatsApp) || (!adult && (!contact.name.trim() || !contact.relationship)) ||
                 (preference === 'email' && !hasEmail) || (preference === 'telephone' && !hasPhone) ||
@@ -278,9 +279,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                             <label key={value} className="flex min-h-10 items-center gap-2"><input type="radio" name="contact-method" checked={preference === value} onChange={() => setPreference(value)} />{label}</label>)}
                     </fieldset>
                     <label className="block">Email address<input className={field} type="email" required={preference === 'email'} maxLength={254} value={contact.email} onChange={e => setContact({ ...contact, email: e.target.value })} /></label>
-                    <label className="block">Mobile or telephone<input className={field} type="tel" required={preference === 'telephone' || preference === 'whatsapp' && shareMobile} maxLength={30} value={contact.phone} onChange={e => setContact({ ...contact, phone: e.target.value })} /></label>
+                    <InternationalTelephoneInput label="Mobile or telephone" value={contact.phone} onChange={phone => setContact({ ...contact, phone })} fieldClassName={field} organisationCountry={context.country} required={preference === 'telephone' || preference === 'whatsapp' && shareMobile} />
                     <label className="flex gap-2"><input type="checkbox" checked={shareMobile} onChange={e => setShareMobile(e.target.checked)} />Use this mobile number for WhatsApp</label>
-                    {!shareMobile && <label className="block">Alternative WhatsApp number<input className={field} type="tel" required maxLength={30} value={alternative} onChange={e => setAlternative(e.target.value)} /></label>}
+                    {!shareMobile && <InternationalTelephoneInput label="Alternative WhatsApp number" value={alternative} onChange={setAlternative} fieldClassName={field} organisationCountry={context.country} required />}
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
                     {!adult && <fieldset className={panel + ' space-y-2'}>
