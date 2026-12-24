@@ -3,13 +3,16 @@
     --registration-surface: #ffffff;
     --registration-card: #f1f5f2;
     --registration-input: #ffffff;
-    --registration-current-card: #eaf4dc;
-    --registration-progress-accent: #365314;
+    --registration-current-card: color-mix(in srgb, var(--registration-accent) 10%, var(--registration-card));
+    --registration-progress-accent: var(--registration-accent);
     --registration-completed: #166534;
     --registration-pending: #cbd5cb;
     --registration-text: #142018;
     --registration-progress-muted: #475569;
-    --registration-progress-ink: #ffffff;
+    --registration-progress-ink: var(--registration-action-text);
+    --registration-success-fill: #166534;
+    --registration-success-ink: #ffffff;
+    --registration-error: #991b1b;
     background: var(--registration-page);
     color: var(--registration-text);
 }
@@ -20,13 +23,11 @@
         --registration-surface: #0b140e;
         --registration-card: #17291c;
         --registration-input: #14241a;
-        --registration-current-card: #253a17;
-        --registration-progress-accent: #a3e635;
         --registration-completed: #86efac;
         --registration-pending: #304335;
         --registration-text: #f5f7f5;
         --registration-progress-muted: #aabcaf;
-        --registration-progress-ink: #142018;
+        --registration-error: #fecaca;
         color-scheme: dark;
     }
 }
@@ -202,3 +203,31 @@
     background: var(--registration-card);
     border-color: var(--registration-pending);
 }
+
+.registration-wizard { accent-color: var(--registration-accent); }
+.registration-wizard :is(input:not([type=radio],[type=checkbox]),select,textarea) {
+    background-color: var(--registration-input);
+    border-color: var(--registration-pending);
+    color: var(--registration-text);
+    color-scheme: inherit;
+}
+.registration-wizard :is(input[type=radio],input[type=checkbox]) { accent-color: var(--registration-accent); }
+.registration-wizard :focus-visible { outline: 2px solid var(--registration-text); outline-offset: 2px; }
+.registration-wizard .registration-primary {
+    background: var(--registration-accent);
+    color: var(--registration-action-text);
+}
+.registration-wizard .registration-secondary,
+.registration-wizard .registration-photo button,
+.registration-wizard input::file-selector-button {
+    background: var(--registration-card);
+    border: 1px solid var(--registration-pending);
+    color: var(--registration-text);
+}
+.registration-wizard input::file-selector-button { padding: .35em .65em; border-radius: .4em; margin-inline-end: .6em; }
+.registration-wizard .registration-text-action { color: var(--registration-text); text-decoration: underline; }
+.registration-wizard .registration-validation { color: var(--registration-error); border-color: currentColor; }
+.registration-wizard .registration-native-progress { appearance: none; height: .5rem; background: var(--registration-pending); border-radius: 1rem; overflow: hidden; }
+.registration-wizard .registration-native-progress::-webkit-progress-bar { background: var(--registration-pending); }
+.registration-wizard .registration-native-progress::-webkit-progress-value { background: var(--registration-accent); }
+.registration-wizard .registration-native-progress::-moz-progress-bar { background: var(--registration-accent); }

@@ -1,3 +1,4 @@
+import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
@@ -30,18 +31,6 @@ const panel = 'rounded-2xl border border-[var(--registration-pending)] bg-[var(-
 const emailValid = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && email.trim().length <= 254
 const contactValid = (contact: typeof emptyContact) => contact.name.trim() && contact.relationship.trim() &&
     validGuardianPhone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
-
-function brandColour(value?: string) {
-    return value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#a3e635'
-}
-
-function actionText(colour: string) {
-    const components = [1, 3, 5].map(offset => {
-        const value = parseInt(colour.slice(offset, offset + 2), 16) / 255
-        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    })
-    return components[0] * 0.2126 + components[1] * 0.7152 + components[2] * 0.0722 > 0.179 ? '#000000' : '#ffffff'
-}
 
 export function PublicRegistrationWizard({ context, secret }: { context: PublicRegistrationContext; secret: string }) {
     const [step, setStep] = useState(-1)
@@ -76,8 +65,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const adult = context.registrationMode === 'adult'
     const dateRequired = !adult || context.minimumAge != null || context.maximumAge != null
     const crest = context.crest && /^https:\/\//i.test(context.crest) ? context.crest : ''
-    const accent = brandColour(context.primaryColour)
-    const secondaryColour = brandColour(context.secondaryColour ?? accent)
+    const {accent,onAccent}=resolveClubBranding(context)
+
     const emergencyPrimary = reuse ? contact : emergency
 
     useEffect(() => {
@@ -205,13 +194,13 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     }
 
     return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
-        style={{ '--registration-accent': accent, '--registration-action-text': actionText(accent), '--registration-border': secondaryColour } as CSSProperties}>
+        style={{ '--registration-accent': accent, '--registration-action-text': onAccent } as CSSProperties}>
         <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-[var(--registration-surface)] p-4 shadow-sm sm:p-6">
             <header className={'border-b border-[var(--registration-pending)] pb-5 ' +
                 (step < 0 ? 'space-y-2 text-center' : 'flex items-center gap-3')}>
                 {crest ? <img src={crest} referrerPolicy="no-referrer" alt="" className={step < 0 ? 'mx-auto h-20 w-20 object-contain' : 'h-12 w-12 shrink-0 object-contain'} />
                     : <div className={step < 0 ? primary + ' mx-auto grid h-20 w-20 place-items-center !rounded-full'
-                        : 'grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--registration-card)] text-[var(--registration-progress-accent)]'}>
+                        : 'grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[var(--registration-card)] text-[var(--registration-text)]'}>
                         <ShieldCheck className={step < 0 ? 'h-8 w-8' : 'h-6 w-6'} />
                     </div>}
                 <div className="space-y-1">
@@ -220,7 +209,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <p className="text-sm text-[var(--registration-progress-muted)]">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}{context.eligibilityCategory && ' · '+eligibilityLabel(context.eligibilityCategory)}</p>
                 </div>
             </header>
-            {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-800">{error}</p>}
+            {error && <p role="alert" className="registration-validation rounded-xl border p-3">{error}</p>}
             {receipt ? <section className="space-y-3" aria-label="Submission receipt">
                 <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>
                 <p>Thank you for applying to {context.club}. The club will review your application and let you know the outcome. Registration is complete once the club approves it.</p>
@@ -241,20 +230,20 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 <p className="text-center text-sm text-[var(--registration-progress-muted)]">You do not need an account to register.</p>
             </section> : <form className="space-y-4" onSubmit={advance}>
                 <div className="space-y-3" aria-label="Registration progress">
-                    <div className="flex justify-between font-semibold"><span>Registration progress</span><span className="text-[var(--registration-progress-accent)]">{step + 1} of {stages.length}</span></div>
+                    <div className="flex justify-between font-semibold"><span>Registration progress</span><span className="text-[var(--registration-text)]">{step + 1} of {stages.length}</span></div>
                     <div className="h-2 rounded-full bg-[var(--registration-pending)]" role="progressbar" aria-label="Registration progress"
                         aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={step + 1}>
                         <div className="h-full rounded-full bg-[var(--registration-progress-accent)]" style={{ width: ((step + 1) / stages.length * 100) + '%' }} />
                     </div>
                     <ol className="space-y-2">
                         {stages.map((stage, index) => <li key={stage} aria-current={index === step ? 'step' : undefined}
-                            className={'flex min-h-11 items-center gap-3 rounded-xl p-2 ' + (index === step ? 'bg-[var(--registration-current-card)]' : 'bg-[var(--registration-card)]')}>
+                            className={'flex min-h-11 items-center gap-3 rounded-xl p-2 ' + (index === step ? 'border border-[var(--registration-accent)] bg-[var(--registration-current-card)]' : 'bg-[var(--registration-card)]')}>
                             <span className={'grid h-8 w-8 shrink-0 place-items-center rounded-full ' +
-                                (index < step ? 'bg-[#166534] text-white' : index === step ? 'bg-[var(--registration-progress-accent)] text-[var(--registration-progress-ink)]' : 'bg-[var(--registration-pending)] text-[var(--registration-progress-muted)]')}>
+                                (index < step ? 'bg-[var(--registration-success-fill)] text-[var(--registration-success-ink)]' : index === step ? 'bg-[var(--registration-progress-accent)] text-[var(--registration-progress-ink)]' : 'bg-[var(--registration-pending)] text-[var(--registration-progress-muted)]')}>
                                 {index < step ? <Check size={16} aria-hidden="true" /> : index + 1}
                             </span>
                             <span className="flex-1 text-sm">{index === 1 && !adult ? 'Parent / guardian' : stage}</span>
-                            <span className={'text-xs ' + (index < step ? 'text-[var(--registration-completed)]' : index === step ? 'text-[var(--registration-progress-accent)]' : 'text-[var(--registration-progress-muted)]')}>
+                            <span className={'text-xs ' + (index < step ? 'text-[var(--registration-completed)]' : index === step ? 'text-[var(--registration-text)]' : 'text-[var(--registration-progress-muted)]')}>
                                 {index < step ? 'Completed' : index === step ? 'In progress' : 'Pending'}
                             </span>
                         </li>)}
@@ -356,7 +345,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 </fieldset>
                 {step === 5 && <p className={panel}>The club will review your application. Registration is complete once the club approves it.</p>}
                 <div className="flex gap-3">
-                    <button type="button" className="min-h-12 rounded-xl border border-slate-300 px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
+                    <button type="button" className="min-h-12 registration-secondary rounded-xl border px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
                     <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit application' : step === 4 ? 'Continue to review' : 'Continue'}</button>
                 </div>
             </form>}
