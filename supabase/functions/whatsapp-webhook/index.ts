@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { readCalendarRsvpButton } from '../_shared/calendarWhatsAppRsvp.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
@@ -51,7 +52,7 @@ Deno.serve(async (request) => {
                     if(button) {
                         if(Deno.env.get('THQ_ACADEMY_WHATSAPP_RSVP_ENABLED')!=='true' || phoneId===platformPhone ||
                             typeof entry.id!=='string' || typeof message.id!=='string' ||
-                            !/^\d{8,15}$/.test(message.from ?? '') || !/^\d{10}$/.test(message.timestamp ?? '')) continue
+                            !hasInternationalTelephoneShape('+' + (message.from ?? '')) || !/^\d{10}$/.test(message.timestamp ?? '')) continue
                         const {error}=await admin.rpc('record_academy_whatsapp_rsvp_button',{
                             p_waba:entry.id,p_phone:phoneId,p_sender:'+'+message.from,p_message:message.id,
                             p_provider_at:new Date(Number(message.timestamp)*1000).toISOString(),p_token:button.token,p_response:button.response,
@@ -60,7 +61,7 @@ Deno.serve(async (request) => {
                         continue
                     }
                     if (message.type !== 'text' || typeof message.text?.body !== 'string' ||
-                        typeof message.id !== 'string' || !/^\d{8,15}$/.test(message.from ?? '')) continue
+                        typeof message.id !== 'string' || !hasInternationalTelephoneShape('+' + (message.from ?? ''))) continue
                     const text = message.text.body.slice(0, 4000)
                     const timestamp = typeof message.timestamp === 'string' && /^\d{10}$/.test(message.timestamp)
                         ? Number(message.timestamp) * 1000 : NaN

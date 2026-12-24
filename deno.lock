@@ -674,6 +674,7 @@
         "npm:@types/react@^19.2.17",
         "npm:@vitejs/plugin-react@latest",
         "npm:deno@^2.9.6",
+        "npm:libphonenumber-js@^1.13.19",
         "npm:lucide-react@latest",
         "npm:playwright@^1.64.0",
         "npm:react-dom@latest",

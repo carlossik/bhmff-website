@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { supabase } from '../../../lib/supabaseClient'
 import { sexOptions } from '../../../pages/public/ParticipantSexField'
 import { SquadRegistrationSummary } from './SquadRegistrationSummary'
@@ -1744,23 +1745,9 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                     />
                                 </label>
 
-                                <label className="text-sm font-semibold text-slate-300">
-                                    Phone
-                                    <input
-                                        value={
-                                            form.phone
-                                        }
-                                        onChange={event =>
-                                            updateForm(
-                                                'phone',
-                                                event
-                                                    .target
-                                                    .value,
-                                            )
-                                        }
-                                        className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
-                                    />
-                                </label>
+                                <InternationalTelephoneInput label="Phone" value={form.phone}
+                                    preserveLegacy onChange={value => updateForm('phone', value)}
+                                    fieldClassName="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white" />
 
                                 </>}
                                 <label className="text-sm font-semibold text-slate-300">

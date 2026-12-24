@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 type Contact = {
@@ -52,7 +53,7 @@ export function CalendarContacts({
       setError("Enter an email or WhatsApp number.");
       return;
     }
-    if (phone.trim() && !/^\+[1-9]\d{7,14}$/.test(phone.trim())) {
+    if (phone.trim() && !hasInternationalTelephoneShape(phone.trim())) {
       setError("Use an international number such as +447700900001.");
       return;
     }

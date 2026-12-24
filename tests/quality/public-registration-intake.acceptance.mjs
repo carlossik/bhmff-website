@@ -160,7 +160,7 @@ try {
         await page.getByRole('radio', { name: 'Email', exact: true }).check()
         assert.equal(await page.getByLabel('Email address').inputValue(), '')
         await page.getByLabel('Email address').fill(email)
-        await page.getByLabel('Mobile or telephone').fill('07700 900321')
+        await page.getByLabel('Mobile or telephone', { exact: true }).fill('+447400123458')
         if (name === 'First') await page.getByRole('checkbox', { name: 'I agree to receive operational email' }).check()
         await next()
         await page.getByRole('heading', { name: 'Emergency contacts' }).waitFor()

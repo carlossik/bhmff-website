@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import type { AdminNotification } from '../AdminNotifications'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Ellipsis, FileText, Mail, MessageCircle, Paperclip, Plus, Search, Send, Trash2, UserRoundPlus, X } from 'lucide-react'
@@ -297,7 +298,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
     const selected = directory.contacts.filter(item => [startingId, ...extras].includes(item.id))
     const whatsappAddresses = [initialAddress, ...selected.map(item => item.phone ?? '')]
         .filter(Boolean).join(',').replace(/[\s()-]/g, '')
-    const singleWhatsApp = /^\+[1-9][0-9]{7,14}$/.test(whatsappAddresses) ? whatsappAddresses : ''
+    const singleWhatsApp = hasInternationalTelephoneShape(whatsappAddresses) ? whatsappAddresses : ''
     const checkingWindow = channel === 'whatsapp' && singleWhatsApp && windowResult?.address !== singleWhatsApp && !windowError
     const windowExpiry = windowResult?.address === singleWhatsApp ? windowResult?.expiresAt : null
     const windowOpen = Boolean(windowExpiry && Date.parse(windowExpiry) > windowClock)

@@ -1,3 +1,4 @@
+import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { Webhook } from 'npm:svix@^1'
 import { createAdminClient } from '../_shared/auth.ts'
 import { buildWhatsAppTemplate, listMetaUtilityTemplates, sendMetaWhatsApp, templateFields } from '../_shared/clubWhatsApp.ts'
@@ -246,7 +247,7 @@ export async function handleTwilio(request: Request) {
         return jsonResponse({ ok: true })
     }
     const from = params.get('From') ?? ''
-    if (!/^\+[1-9]\d{7,14}$/.test(from)) return jsonResponse({ ok: true })
+    if (!hasInternationalTelephoneShape(from)) return jsonResponse({ ok: true })
     const body = (params.get('Body') ?? '').slice(0, 4000)
     const stop = params.get('OptOutType') === 'STOP' || /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(body.trim())
     const { error } = await admin.rpc('record_platform_customer_reply', {

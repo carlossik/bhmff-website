@@ -333,7 +333,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 </div>}
                 {step === 1 && <div className="space-y-3">
                     {!adult && <label className="block">Guardian full name<input className={field} required maxLength={160} value={draft.guardian} onChange={e => change('guardian', e.target.value)} /></label>}
-                    <GuardianPhoneFields mobile={draft.mobile} whatsapp={whatsappNumber} initialShared={sharedMobile} onSharedChange={setSharedMobile}
+                    <GuardianPhoneFields organisationCountry={branding.country} mobile={draft.mobile} whatsapp={whatsappNumber} initialShared={sharedMobile} onSharedChange={setSharedMobile}
                         setMobile={value => { change('mobile', value); if (sharedMobile) change('whatsapp', false) }}
                         setWhatsApp={value => { setWhatsAppNumber(value); change('whatsapp', false) }} />
                     <GuardianPreferences value={preference} change={setPreference} />

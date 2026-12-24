@@ -1,16 +1,13 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
+import { parseTelephone } from '../../../lib/telephone'
 import { AlertTriangle } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 export function normaliseGuardianPhone(input: string) {
-    const compact = input.trim().replace(/[\s().-]/g, '')
-    if (/^0[1-9][0-9]{9}$/.test(compact)) return '+44' + compact.slice(1)
-    if (compact.startsWith('00')) return '+' + compact.slice(2)
-    if (compact.startsWith('+440')) return '+44' + compact.slice(4)
-    if (/^44[1-9][0-9]{9}$/.test(compact)) return '+' + compact
-    return compact
+    return parseTelephone(input)?.number ?? input.trim()
 }
 
-export const validGuardianPhone = (value: string) => /^\+[1-9][0-9]{7,14}$/.test(normaliseGuardianPhone(value))
+export const validGuardianPhone = (value: string) => Boolean(parseTelephone(value))
 
 export type GuardianPreference = 'email' | 'whatsapp' | 'none'
 export type GuardianDraft = {
@@ -80,21 +77,19 @@ export function GuardianPreferences({ value, change, disabled }: {
     </fieldset>
 }
 
-export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled, onSharedChange, initialShared }: {
-    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean; onSharedChange?: (value: boolean) => void; initialShared?: boolean
+export function GuardianPhoneFields({ mobile, whatsapp, setMobile, setWhatsApp, disabled, onSharedChange, initialShared, organisationCountry }: {
+    mobile: string; whatsapp: string; setMobile: (value: string) => void; setWhatsApp: (value: string) => void; disabled?: boolean; onSharedChange?: (value: boolean) => void; initialShared?: boolean; organisationCountry?: string
 }) {
     const [shared, setShared] = useState(initialShared ?? (!whatsapp || whatsapp === mobile))
     return <div className="space-y-2">
-        <label className="block">Mobile number *
-            <input required type="tel" className={field} value={mobile} disabled={disabled} onChange={event => { setMobile(event.target.value); if (shared && whatsapp) setWhatsApp('') }} />
-        </label>
+        <InternationalTelephoneInput label="Mobile number" required fieldClassName={field} value={mobile} disabled={disabled}
+            organisationCountry={organisationCountry} preserveLegacy onChange={value => { setMobile(value); if (shared && whatsapp) setWhatsApp('') }} />
         <label className="flex items-center gap-2"><input type="checkbox" className="accent-lime-300" checked={shared} disabled={disabled}
             onChange={event => { setShared(event.target.checked); onSharedChange?.(event.target.checked); setWhatsApp(event.target.checked ? '' : whatsapp) }} />
             Use this mobile number for WhatsApp
         </label>
-        {!shared && <label className="block">Alternative WhatsApp number
-            <input required type="tel" className={field} value={whatsapp} disabled={disabled} onChange={event => setWhatsApp(event.target.value)} />
-        </label>}
+        {!shared && <InternationalTelephoneInput label="Alternative WhatsApp number" required fieldClassName={field}
+            value={whatsapp} disabled={disabled} organisationCountry={organisationCountry} preserveLegacy onChange={setWhatsApp} />}
     </div>
 }
 
