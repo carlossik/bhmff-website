@@ -1,5 +1,16 @@
 # Basketball · controlled local integration
 
+The Academy-only pilot starts disabled. After verified recovery and coordinated release approval, a database operator can enable the single row in contest_private.basketball_pilot. It accepts only the Academy organisation UUID and is independent of registration. Managers enter via Match Centre → Basketball pilot. Assigned officials use Results. Football remains the default.
+
+For immediate shutdown, run the following as the authorised database operator. The lock serialises shutdown with the contest RPC. Verify one row returned. This withdraws publication and preserves all records. Restoring access requires deliberate republication.
+
+```sql
+begin;
+select pg_advisory_xact_lock(6000,60);
+update contest_private.basketball_pilot set enabled=false returning organisation_id,enabled;
+commit;
+```
+
 Phase 2 uses the portal. Create a basketball league, group competition or knockout in Competitions. Add competition teams and a venue, select the competition, then use Auto Fixture Generator. Approving the first draw creates revision 1. Revisions before scoring retain fixture IDs. Once a result exists rules are frozen. Only assigned officials and managers may confirm. Only managers can correct before downstream knockout rounds and republish. Public scores never include the shot log.
 
 ## Integration checks

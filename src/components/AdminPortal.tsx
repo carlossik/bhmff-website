@@ -1,4 +1,5 @@
-import { Contest } from '../multisport/App'
+import { ACADEMY_PILOT_ORG } from '../multisport/pilot'
+import { ClubMatchWorkspace } from '../multisport/ClubMatchWorkspace'
 import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
@@ -2062,12 +2063,6 @@ function OperationalAdminPortal({
             )
         }
 
-        if (!isClub && !platformWorkspaceActive && currentCompetition?.sport?.slug === 'basketball' &&
-            currentCompetition.organisation_id === currentOrganisation.id &&
-            ['Dashboard','Fixtures','Results','Match Centre','Goals','Auto Fixture Generator','AI Tournament Director','Standings'].includes(activeTab)) {
-            return <Contest key={currentCompetition.id + activeTab} id={currentCompetition.id} tab={activeTab} />
-        }
-
         switch (activeTab) {
             case 'Dashboard':
                 if (platformWorkspaceActive) return <PlatformOperationsDashboard />
@@ -2507,9 +2502,14 @@ function OperationalAdminPortal({
                 return <TrialCentreManager />
 
             case 'Match Centre':
-                return <ClubMatchCentre />
+                return isClub && currentOrganisation.id === ACADEMY_PILOT_ORG
+                    ? <ClubMatchWorkspace key={currentOrganisation.id} org={currentOrganisation.id}><ClubMatchCentre /></ClubMatchWorkspace>
+                    : <ClubMatchCentre />
 
             case 'Results':
+                if (isClub && currentOrganisation.id === ACADEMY_PILOT_ORG && workspaceMembership?.role === 'match_official') {
+                    return <ClubMatchWorkspace key={currentOrganisation.id} org={currentOrganisation.id}><ResultsManager /></ClubMatchWorkspace>
+                }
                 return <ResultsManager />
 
             case 'Goals':

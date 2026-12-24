@@ -3,28 +3,31 @@ do $$ begin if current_database()<>'thq_sport_phase2' then raise exception 'Disp
 begin;
 insert into auth.users(id,email) select md5('user'||i)::uuid,'user'||i||'@example.test' from generate_series(1,3)i;
 insert into public.profiles(id,active,role) select md5('user'||i)::uuid,true,case when i=3 then 'match_official' else 'competition_manager' end from generate_series(1,3)i;
-insert into public.organisations(id,name,slug) select md5('org'||i)::uuid,'Riverside '||i,'riverside-'||i from generate_series(1,2)i;
-insert into public.organisation_memberships(organisation_id,user_id,role,active) select md5('org'||case when i=2 then 2 else 1 end)::uuid,md5('user'||i)::uuid,case when i=3 then 'match_official' else 'competition_manager' end,true from generate_series(1,3)i;
+insert into public.organisations(id,name,slug) select case when i=1 then 'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid else md5('org2')::uuid end,'Riverside '||i,'riverside-'||i from generate_series(1,2)i;
+insert into public.organisation_memberships(organisation_id,user_id,role,active) select case when i=2 then md5('org2')::uuid else 'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid end,md5('user'||i)::uuid,case when i=3 then 'match_official' else 'competition_manager' end,true from generate_series(1,3)i;
+update public.organisations set organisation_type='club' where id='c9dfebb2-b512-4f51-a635-68c1038f8a88';
+update contest_private.basketball_pilot set enabled=true;
+select set_config('request.jwt.claim.sub',md5('user1')::uuid::text,true);
 insert into public.sports(id,name,slug) values(md5('sport')::uuid,'Basketball','basketball');
-insert into public.venues(id,organisation_id,name) values(md5('venue')::uuid,md5('org1')::uuid,'Riverside Arena');
+insert into public.venues(id,organisation_id,name) values(md5('venue')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,'Riverside Arena');
 insert into public.competitions(id,organisation_id,sport_id,name,slug,format,published,start_date)
-select md5('cup'||i)::uuid,md5('org1')::uuid,md5('sport')::uuid,case i when 1 then 'Riverside Cup' else 'Winter Knockout' end,'cup-'||i,case i when 1 then 'LEAGUE' else 'KNOCKOUT' end,true,'2027-01-09'::date+i from generate_series(1,2)i;
+select md5('cup'||i)::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('sport')::uuid,case i when 1 then 'Riverside Cup' else 'Winter Knockout' end,'cup-'||i,case i when 1 then 'LEAGUE' else 'KNOCKOUT' end,true,'2027-01-09'::date+i from generate_series(1,2)i;
 update public.competitions set season='2027';
-insert into public.teams(id,name,organisation_id,published) select md5('team'||i)::uuid,(array['North Hawks','City Vipers','East Bears','West Lions','Vale Storm'])[i],md5('org1')::uuid,true from generate_series(1,5)i;
+insert into public.teams(id,name,organisation_id,published) select md5('team'||i)::uuid,(array['North Hawks','City Vipers','East Bears','West Lions','Vale Storm'])[i],'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,true from generate_series(1,5)i;
 insert into public.competition_teams(id,competition_id,team_id,status) select md5('ct'||j||i)::uuid,md5('cup'||j)::uuid,md5('team'||i)::uuid,'confirmed' from generate_series(1,2)j cross join generate_series(1,5)i where i<=3+j;
-insert into public.competition_team_official_assignments(organisation_id,competition_id,user_id,competition_team_id) values(md5('org1')::uuid,md5('cup1')::uuid,md5('user3')::uuid,md5('ct11')::uuid);
-insert into public.club_seasons(id,organisation_id,name,season_label) values(md5('season')::uuid,md5('org1')::uuid,'Winter','2027');
-insert into public.club_players(id,organisation_id,first_name,last_name) select md5('player'||i)::uuid,md5('org1')::uuid,'Private','Member'||i from generate_series(1,5)i;
-insert into public.club_team_seasons(organisation_id,season_id,team_id) select md5('org1')::uuid,md5('season')::uuid,md5('team'||i)::uuid from generate_series(1,5)i;
+insert into public.competition_team_official_assignments(organisation_id,competition_id,user_id,competition_team_id) values('c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('cup1')::uuid,md5('user3')::uuid,md5('ct11')::uuid);
+insert into public.club_seasons(id,organisation_id,name,season_label) values(md5('season')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,'Winter','2027');
+insert into public.club_players(id,organisation_id,first_name,last_name) select md5('player'||i)::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,'Private','Member'||i from generate_series(1,5)i;
+insert into public.club_team_seasons(organisation_id,season_id,team_id) select 'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('season')::uuid,md5('team'||i)::uuid from generate_series(1,5)i;
 insert into public.club_squad_members(id,organisation_id,team_id,season_id,player_id,registration_status,squad_number)
-select md5('member'||i)::uuid,md5('org1')::uuid,md5('team'||i)::uuid,md5('season')::uuid,md5('player'||i)::uuid,'registered',i from generate_series(1,5)i;
+select md5('member'||i)::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('team'||i)::uuid,md5('season')::uuid,md5('player'||i)::uuid,'registered',i from generate_series(1,5)i;
 commit;
 -- Run only in a fresh schema-only disposable clone, after 060.
 \set ON_ERROR_STOP on
 begin;
 do $$ begin if current_database()<>'thq_sport_phase2' then raise exception 'Disposable database only';end if;end $$;
 set local request.jwt.claim.role='service_role';
-update public.organisations set public_site_enabled=true where id=md5('org1')::uuid;
+update public.organisations set public_site_enabled=true where id='c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid;
 set local request.jwt.claim.role='authenticated';
 set local role authenticated;
 select set_config('request.jwt.claim.sub',md5('user1')::uuid::text,true);
@@ -59,7 +62,7 @@ declare
  first_game jsonb:=jsonb_build_object('home',md5('ct24')::uuid,'away',md5('ct25')::uuid,'group','Knockout','round',1,'court',1,'start',540);
  score jsonb:='{"parts":[[0,0],[0,0],[0,0],[0,0],[3,0]],"shots":[{"side":0,"value":3,"period":4}]}';
 begin
- insert into public.competitions(organisation_id,sport_id,slug,name,format) values(md5('org1')::uuid,md5('sport')::uuid,'create-check','Creation test','LEAGUE') returning id into saved;
+ insert into public.competitions(organisation_id,sport_id,slug,name,format) values('c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('sport')::uuid,'create-check','Creation test','LEAGUE') returning id into saved;
  if not exists(select from public.competitions where id=saved) then raise exception 'Creation failed'; end if;
  d:=public.contest_workspace(cid,'generate',jsonb_build_object('rules',cfg,'venue',md5('venue')::uuid,'count',2,'entries',(select jsonb_agg(md5('ct2'||i)::uuid order by i) from generate_series(1,5)i),'games',jsonb_build_array(first_game)));
  rev:=(d->>'revision')::uuid; saved:=(d#>>'{games,0,id}')::uuid;

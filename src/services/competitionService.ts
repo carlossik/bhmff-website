@@ -13,7 +13,7 @@ const DEFAULT_SELECT = `
 `
 
 export const competitionService = {
-    async getAll(organisationId: string): Promise<Competition[]> {
+    async getAll(organisationId: string, basketballOnly = false): Promise<Competition[]> {
         const { data, error } = await supabase
             .from(TABLE)
             .select(DEFAULT_SELECT)
@@ -22,7 +22,7 @@ export const competitionService = {
 
         if (error) throw error
 
-        return data as Competition[]
+        return (data as Competition[]).filter(c => (c.sport?.slug === 'basketball') === basketballOnly)
     },
 
     async getById(id: string): Promise<Competition | null> {

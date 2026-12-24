@@ -28,6 +28,79 @@ alter table contest_private.area enable row level security;
 alter table contest_private.booking enable row level security;
 alter table contest_private.detail enable row level security;
 
+-- This operator-only switch is independent of registration. Opt in after release approval.
+create table contest_private.basketball_pilot (
+ organisation_id uuid primary key check (organisation_id='c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid),
+ enabled boolean not null default false
+);
+alter table contest_private.basketball_pilot enable row level security;
+revoke all on contest_private.basketball_pilot from public,anon,authenticated,service_role;
+insert into contest_private.basketball_pilot(organisation_id) values ('c9dfebb2-b512-4f51-a635-68c1038f8a88');
+
+create function contest_private.pilot_enabled(org uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select from contest_private.basketball_pilot p
+ join public.organisations o on o.id=p.organisation_id
+ where p.organisation_id=org and p.enabled and o.status='active' and o.organisation_type='club')
+$$;
+
+-- Do not leave already published results visible through legacy public views on shutdown.
+create function contest_private.withdraw_basketball() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ update public.competitions c set published=false
+ where c.organisation_id=old.organisation_id and c.published and exists(
+   select from public.sports s where s.id=c.sport_id and s.slug='basketball');
+ return old;
+end $$;
+create trigger withdraw_basketball after update of enabled on contest_private.basketball_pilot
+ for each row when (old.enabled and not new.enabled) execute function contest_private.withdraw_basketball();
+create trigger remove_basketball after delete on contest_private.basketball_pilot
+ for each row execute function contest_private.withdraw_basketball();
+
+create function public.basketball_pilot_access(org uuid) returns jsonb
+language sql stable security definer set search_path='' as $$
+ select case when m.role in ('super_admin','competition_manager') then jsonb_build_object('manager',true)
+             when m.role='match_official' and a.competition_id is not null then
+               jsonb_build_object('manager',false,'competition',a.competition_id) end
+ from public.organisation_memberships m join public.profiles p on p.id=m.user_id
+ left join lateral (
+   select ca.competition_id from public.competition_team_official_assignments ca
+   join public.competitions c on c.id=ca.competition_id and c.organisation_id=ca.organisation_id
+   join public.sports s on s.id=c.sport_id and s.slug='basketball'
+   where ca.organisation_id=m.organisation_id and ca.user_id=m.user_id limit 1
+ ) a on true
+ where m.organisation_id=org and m.user_id=auth.uid() and m.active and p.active
+ and contest_private.pilot_enabled(org)
+$$;
+revoke all on function public.basketball_pilot_access(uuid) from public,anon,service_role;
+grant execute on function public.basketball_pilot_access(uuid) to authenticated;
+
+-- Guard writes through direct table grants, including owners of legacy security-definer paths.
+create function contest_private.protect_sport() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare org uuid; sport uuid;
+begin
+ if tg_op='DELETE' then org:=old.organisation_id; sport:=old.sport_id;
+ else org:=new.organisation_id; sport:=new.sport_id; end if;
+ if tg_op='UPDATE' and (new.sport_id is distinct from old.sport_id or new.organisation_id<>old.organisation_id)
+ and exists(select from public.sports where slug='basketball' and id in (old.sport_id,new.sport_id))
+ then raise exception 'Cannot transfer a basketball competition or change its sport';end if;
+ if exists(select from public.sports where id=sport and slug='basketball') then
+   if not contest_private.pilot_enabled(org) then
+     if tg_op='UPDATE' and pg_trigger_depth()>1 and old.published and not new.published
+        and (to_jsonb(old)-'published'-'updated_at')=(to_jsonb(new)-'published'-'updated_at') then return new;end if;
+     raise exception 'Basketball pilot unavailable' using errcode='42501';
+   end if;
+   if not coalesce((public.basketball_pilot_access(org)->>'manager')::boolean,false)
+   then raise exception 'Basketball manager required' using errcode='42501';end if;
+ end if;
+ if tg_op='DELETE' then return old;end if;
+ return new;
+end $$;
+create trigger protect_contest_sport before insert or update or delete on public.competitions
+ for each row execute function contest_private.protect_sport();
+
 create function public.contest_locked(cid uuid) returns boolean language sql stable security definer set search_path='' as $$
  select exists(select from contest_private.rules where competition_id=cid)
 $$;
@@ -36,9 +109,14 @@ create function public.uses_contest_engine(cid uuid) returns boolean language sq
 $$;
 create function public.contest_admin_scope(org uuid, sport uuid) returns boolean language sql stable security definer set search_path='' as $$
  select not exists(select from public.sports s where s.id=sport and s.slug='basketball')
- or exists(select from public.organisation_memberships m join public.profiles p on p.id=m.user_id
- where m.organisation_id=org and m.active and p.active and m.user_id=auth.uid() and m.role in ('super_admin','competition_manager'))
+ or coalesce((public.basketball_pilot_access(org)->>'manager')::boolean,false)
 $$;
+create function public.contest_entry_scope(cid uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select from public.competitions c where c.id=cid and public.contest_admin_scope(c.organisation_id,c.sport_id))
+$$;
+revoke all on function public.contest_entry_scope(uuid) from public;
+grant execute on function public.contest_entry_scope(uuid) to authenticated;
 create policy contest_create on public.competitions as restrictive for insert to authenticated,anon
  with check(public.contest_admin_scope(organisation_id,sport_id));
 create policy contest_scope on public.competitions as restrictive for update to authenticated,anon
@@ -48,12 +126,12 @@ create policy contest_delete on public.competitions as restrictive for delete to
 grant execute on function public.contest_locked(uuid), public.uses_contest_engine(uuid), public.contest_admin_scope(uuid,uuid) to anon,authenticated;
 -- Before the draw, legacy organisation membership alone must not grant entrant management.
 create policy contest_team_insert on public.competition_teams as restrictive for insert to authenticated
- with check(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
+ with check(not public.uses_contest_engine(competition_id) or public.contest_entry_scope(competition_id));
 create policy contest_team_update on public.competition_teams as restrictive for update to authenticated
- using(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id))
- with check(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
+ using(not public.uses_contest_engine(competition_id) or public.contest_entry_scope(competition_id))
+ with check(not public.uses_contest_engine(competition_id) or public.contest_entry_scope(competition_id));
 create policy contest_team_delete on public.competition_teams as restrictive for delete to authenticated
- using(not public.uses_contest_engine(competition_id) or public.can_manage_competition_fixture(competition_id));
+ using(not public.uses_contest_engine(competition_id) or public.contest_entry_scope(competition_id));
 -- Narrow legacy permissive policies only for managed competitions.
 do $$
 declare t text; k text;
@@ -77,7 +155,7 @@ create function public.published_contests(org uuid) returns table(id uuid,name t
 language sql stable security definer set search_path='' as $$
  select c.id,c.name,c.slug,c.format::text,c.start_date,c.end_date,c.description,c.organisation_id,s.slug
  from public.competitions c join public.sports s on s.id=c.sport_id join public.organisations o on o.id=c.organisation_id
- where c.organisation_id=org and o.status='active' and o.public_site_enabled and c.status='ACTIVE' and c.published and exists(
+ where c.organisation_id=org and contest_private.pilot_enabled(org) and o.status='active' and o.public_site_enabled and c.status='ACTIVE' and c.published and exists(
  select from contest_private.rules r join contest_private.booking b on b.rule_id=r.id
  join public.fixtures f on f.id=b.fixture_id where r.competition_id=c.id and f.published)
 $$;
@@ -145,6 +223,7 @@ begin
  -- Serialise across competitions sharing courts. Re-read the current revision after taking the lock.
  if op not in ('read','public') then perform pg_advisory_xact_lock(6000,60); end if;
  select co.* into strict c from public.competitions co join public.sports s on s.id=co.sport_id where co.id=cid and s.slug='basketball';
+ if not contest_private.pilot_enabled(c.organisation_id) then raise exception 'Basketball pilot unavailable' using errcode='42501';end if;
  manager:=public.can_manage_competition_fixture(cid) and not spectator;
  select * into r from contest_private.rules where competition_id=cid order by revision desc limit 1;
  if spectator then

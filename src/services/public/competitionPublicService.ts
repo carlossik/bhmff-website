@@ -1,3 +1,4 @@
+import { ACADEMY_PILOT_ORG } from '../../multisport/pilot'
 import { supabase } from '../../lib/supabaseClient'
 import type { Competition } from '../../types/competitionTypes'
 
@@ -24,6 +25,7 @@ export const competitionPublicService = {
             throw error
         }
 
+        if (organisationId !== ACADEMY_PILOT_ORG) return (data ?? []) as Competition[]
         const { data: contests, error: unavailable } = await supabase.rpc('published_contests', { org: organisationId })
         if (unavailable) return (data ?? []) as Competition[]
         const byId = new Map<string,Competition>((data ?? []).map(c => [c.id,c as Competition]))

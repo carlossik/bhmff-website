@@ -74,6 +74,7 @@ const id = (s) =>
             "md5('user'||i)::uuid",
             "(select id from auth.users where email='sports'||i||'@example.test')",
         )
+        .replaceAll("md5('user1')::uuid", "'" + users[0] + "'")
         .replaceAll("md5('user3')::uuid", "'" + users[2] + "'")
         .replaceAll('generate_series(1,3)i', 'generate_series(1,4)i')
         .replaceAll("case when i=3 then 'match_official'", "case when i in(3,4) then 'match_official'")
@@ -81,14 +82,14 @@ const id = (s) =>
 update public.organisation_memberships set role='content_editor' where user_id=(select id from auth.users where email='sports4@example.test');
 insert into public.sports(id,name,slug) values(md5('football')::uuid,'Football','football');
 update public.organisations set public_site_enabled=true,subscription_status='active',enabled_modules=enabled_modules||array['Auto Fixture Generator','Match Centre','AI Tournament Director','Goals','Standings'];
-insert into public.club_seasons(id,organisation_id,name,season_label) values(md5('old')::uuid,md5('org1')::uuid,'Previous','2026');
-insert into public.club_team_seasons(organisation_id,season_id,team_id) values(md5('org1')::uuid,md5('old')::uuid,md5('team1')::uuid);
-insert into public.club_squad_members(id,organisation_id,season_id,team_id,player_id,registration_status,squad_number) values(md5('wrong')::uuid,md5('org1')::uuid,md5('old')::uuid,md5('team1')::uuid,md5('player1')::uuid,'registered',99);
+insert into public.club_seasons(id,organisation_id,name,season_label) values(md5('old')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,'Previous','2026');
+insert into public.club_team_seasons(organisation_id,season_id,team_id) values('c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('old')::uuid,md5('team1')::uuid);
+insert into public.club_squad_members(id,organisation_id,season_id,team_id,player_id,registration_status,squad_number) values(md5('wrong')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('old')::uuid,md5('team1')::uuid,md5('player1')::uuid,'registered',99);
 commit;notify pgrst,'reload schema';`
     sql(s)
     console.log('seeded')
     const [manager, other, official, outsider, anon] = await Promise.all([1, 2, 3, 4, 0].map(login))
-    const org = id('org1'),
+    const org = 'c9dfebb2-b512-4f51-a635-68c1038f8a88',
         venue = id('venue'),
         sport = id('football')
     const create = async (name, format = 'LEAGUE', sport_id = sport) =>
@@ -107,6 +108,28 @@ commit;notify pgrst,'reload schema';`
                 .select('*,sport:sports(*)')
                 .single(),
         )
+    const foreignOrg = id('org2')
+    assert.equal(ok(await other.rpc('basketball_pilot_access', { org: foreignOrg })), null)
+    assert.equal(ok(await manager.rpc('basketball_pilot_access', { org })).manager, true)
+    assert.ok(
+        (
+            await other
+                .from('competitions')
+                .insert({
+                    organisation_id: foreignOrg,
+                    sport_id: id('sport'),
+                    name: 'Forbidden',
+                    slug: 'forbidden',
+                    format: 'LEAGUE',
+                })
+        ).error,
+    )
+    for (const op of ['generate', 'revise', 'advance', 'score', 'publish', 'move']) {
+        assert.match(
+            (await other.rpc('contest_workspace', { cid: id('cup1'), op, payload: {} })).error.message,
+            /Access denied/,
+        )
+    }
     const football = await create('Football ' + Date.now())
     const fc = football.id
     ok(
@@ -401,6 +424,14 @@ commit;notify pgrst,'reload schema';`
         '3',
     )
     console.log('audit actor and version count passed')
+    sql('update contest_private.basketball_pilot set enabled=false')
+    assert.equal(ok(await manager.rpc('basketball_pilot_access',{org})),null)
+    for (const op of ['generate','revise','advance','score','publish','move','public']) {
+        await denied(rpc(manager,cup,op),'Basketball pilot unavailable')
+    }
+    assert.equal(ok(await visitor.from('public_results').select('id').eq('competition_id',cup)).length,0)
+    assert.equal(sql("select count(*) from contest_private.detail d join public.results z on z.id=d.result_id where z.competition_id=md5('cup2')::uuid"),'3')
+    console.log('Pilot off, unpublished and history preserved')
 })().catch((e) => {
     console.error(e.message)
     process.exitCode = 1
