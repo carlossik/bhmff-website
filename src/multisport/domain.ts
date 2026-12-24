@@ -281,7 +281,6 @@ export function schedule(
         .flatMap(([group, ids]) => {
             check(ids.length >= 2, 'Each pool needs two teams.')
             const draw = r.stage === 'Knockout' ? generateKnockoutFirstRound(ids, false) : null
-            check(!draw?.byeTeamIds.length, 'Pilot knockout requires a power of two teams.')
             return (draw?.fixtures ?? generateSingleRoundRobin(ids)).map((p) => ({ ...p, group }))
         })
         .sort((a, b) => a.roundNumber - b.roundNumber)
@@ -303,10 +302,10 @@ export function schedule(
     })
     return games
 }
-export function advance(r: Rules, games: Fixture[], courts: string[]) {
+export function advance(r: Rules, games: Fixture[], courts: string[], byes: string[] = []) {
     const round = Math.max(...games.map((g) => g.round))
     const last = games.filter((g) => g.round === round)
-    check(r.stage === 'Knockout' && last.length > 1, 'No further round.')
+    check(r.stage === 'Knockout' && last.length + byes.length > 1, 'No further round.')
     const winners = last.map((g) => {
         check(g.score, 'Confirm all results first.')
         const [a, b] = finalScore(r, g.score)
@@ -320,5 +319,5 @@ export function advance(r: Rules, games: Fixture[], courts: string[]) {
                 Math.max(0, (g.score!.parts.length - r.periods) * r.overtime - r.reserve),
         ),
     )
-    return schedule(r, { Knockout: winners }, courts, end + r.rest, round + 1)
+    return schedule(r, { Knockout: [...byes, ...winners] }, courts, end + r.rest, round + 1)
 }

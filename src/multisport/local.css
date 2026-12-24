@@ -1,6 +1,3 @@
-body {
-    margin: 0;
-}
 .pilot {
     --a: var(--thq-admin-accent);
     --edge: var(--thq-admin-border);
@@ -32,7 +29,7 @@ body {
     border-bottom: 1px solid var(--edge);
     background: var(--panel);
 }
-.pilot img {
+.pilot header img {
     width: 190px;
     padding: 6px;
     background: #10190f;
@@ -233,4 +230,48 @@ body {
     .pilot img {
         width: 150px;
     }
+}
+
+.pilot.publicBoard {
+    --thq-admin-text: #fff;
+    --thq-admin-surface: #10190f;
+    --thq-admin-muted: #c4d1c2;
+    --thq-admin-border: #456430;
+    --thq-admin-accent: #84cc16;
+    color: white;
+    background: #071006;
+}
+.pilot .mark {
+    display: inline-block;
+    width: 26px;
+    height: 26px;
+    vertical-align: middle;
+    margin-right: 6px;
+}
+.pilot .mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.pilot button:disabled {
+    opacity: 0.6;
+}
+.pilot .row small {
+    overflow-wrap: anywhere;
+}
+
+.pilot table,
+.pilot tbody,
+.pilot td {
+    color: var(--thq-admin-text);
+}
+.pilot .mark {
+    color: var(--a);
+    text-align: center;
+    background: var(--thq-admin-input);
+    border-radius: 6px;
+    padding: 2px;
+}
+.pilot button:disabled {
+    cursor: wait;
 }

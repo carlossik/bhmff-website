@@ -1,3 +1,4 @@
+import {schedule,advance} from '../../../multisport/domain'
 import { supabase } from '../../../lib/supabaseClient'
 import type {
     CreatedGeneratedFixture,
@@ -62,6 +63,8 @@ function getSingleRelation<T>(
 }
 
 export const tournamentGeneratorService = {
+    scheduleContest: schedule,
+    advanceContest: advance,
     async getGroups(
         competitionId: string
     ): Promise<GeneratorGroup[]> {

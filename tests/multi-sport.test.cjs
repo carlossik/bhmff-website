@@ -128,3 +128,14 @@ test('advance only confirmed winners and preserve fixture ids', () => {
     )
     assert.ok(!ids.includes(final.id))
 })
+
+test('a five-entry knockout carries all three byes into the semifinals', () => {
+    const k = { ...short, stage: 'Knockout' }
+    const entrants = [...teams, 'E']
+    const games = schedule(k, { Knockout: entrants }, courts, 0)
+    assert.equal(games.length, 1)
+    games[0].score = score([2, 0], [0, 0])
+    const semis = advance(k, games, courts, entrants.slice(0, 3))
+    assert.equal(semis.length, 2)
+    assert.deepEqual(semis.flatMap((g) => [g.home, g.away]).sort(), teams)
+})

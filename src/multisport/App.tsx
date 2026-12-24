@@ -1,14 +1,11 @@
-import { useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import { AdminAppearance } from '../components/admin/AdminAppearance'
+import { useState, useEffect } from 'react'
+import { supabase } from '../lib/supabaseClient'
+import { TeamBrandMark } from '../components/common/TeamBrandMark'
+import { tournamentGeneratorService as generator } from '../components/admin/TournamentGenerator/tournamentGeneratorService'
+import { TournamentAnalysisService } from '../services/tournamentAnalysisService'
 import {
     basketball,
-    football,
-    sports,
     plan,
-    schedule,
-    advance,
-    recommend,
     finalScore,
     rankBasketball,
     statistics,
@@ -20,20 +17,8 @@ import {
     type Shot,
     type Tie,
 } from './domain'
-import '../styles/adminTournamentHQTheme.css'
-import '../styles/adminAppearance.css'
 import './local.css'
 
-const teams = [
-    'North Hawks',
-    'West Lions',
-    'East Bears',
-    'City Vipers',
-    'Hill Stars',
-    'Park Jets',
-    'Vale Storm',
-    'South Kings',
-]
 const hours = (m: number) => (m >= 1440 ? 'Day ' + (Math.floor(m / 1440) + 1) + ' · ' : '') + clock(m)
 function clock(m: number) {
     return [Math.floor(m / 60) % 24, m % 60].map((x) => String(x).padStart(2, '0')).join(':')
@@ -42,31 +27,6 @@ function time(s: string) {
     const [h, m] = s.split(':').map(Number)
     return h * 60 + m
 }
-const groups = (r: Rules): Record<string, string[]> =>
-    r.stage === 'Groups'
-        ? { 'Group A': teams.slice(0, 4), 'Group B': teams.slice(4) }
-        : { [r.stage]: teams.slice(0, 4) }
-const areas = (n: number) => Array.from({ length: n }, (_, i) => 'Court ' + String.fromCharCode(65 + i))
-const sample = schedule(basketball, groups(basketball), areas(2), 540)
-sample[0].score = {
-    parts: [
-        [18, 20],
-        [21, 16],
-        [17, 19],
-        [22, 17],
-    ],
-    shots: [],
-}
-sample[1].score = {
-    parts: [
-        [16, 14],
-        [17, 12],
-        [15, 19],
-        [16, 16],
-    ],
-    shots: [],
-}
-const pages = ['Dashboard', 'Fixtures', 'Match Centre', 'Standings', 'AI Director', 'Public', 'Create']
 const fields = {
     periods: 'Periods',
     minutes: 'Minutes per period',
@@ -83,157 +43,27 @@ const ties: Record<string, Tie[]> = {
     'Wins, then difference': ['wins', 'difference'],
     'Points scored, then wins': ['scored', 'wins'],
 }
-function Setup({ create }: { create: (name: string, r: Rules, c: string[], start: number) => void }) {
-    const [r, set] = useState(basketball),
-        [error, fail] = useState('')
-    const ball = r.sport === 'basketball'
-    return (
-        <form
-            onSubmit={(e) => {
-                e.preventDefault()
-                const data = new FormData(e.currentTarget)
-                try {
-                    create(
-                        String(data.get('name')).trim(),
-                        r,
-                        areas(Number(data.get('count'))),
-                        time(String(data.get('start'))),
-                    )
-                } catch (err) {
-                    fail((err as Error).message)
-                }
-            }}
-        >
-            <h2>New competition</h2>
-            <div className="grid">
-                <label>
-                    Sport
-                    <select
-                        value={r.sport}
-                        onChange={(e) => set(e.target.value === 'football' ? football : basketball)}
-                    >
-                        {Object.entries(sports).map(([v, s]) => (
-                            <option key={v} value={v}>
-                                {s.label}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                {ball && (
-                    <>
-                        <label>
-                            Name
-                            <input name="name" required defaultValue="Youth Cup" />
-                        </label>
-                        <label>
-                            Stage
-                            <select
-                                value={r.stage}
-                                onChange={(e) =>
-                                    set({
-                                        ...r,
-                                        stage: e.target.value as Rules['stage'],
-                                        allowDraw: e.target.value === 'Knockout' ? false : r.allowDraw,
-                                    })
-                                }
-                            >
-                                <option>League</option>
-                                <option>Groups</option>
-                                <option>Knockout</option>
-                            </select>
-                        </label>
-                        <label>
-                            Courts
-                            <input
-                                type="number"
-                                name="count"
-                                min="1"
-                                max="4"
-                                required
-                                defaultValue="2"
-                            />
-                        </label>
-                        <label>
-                            First tip-off
-                            <input type="time" name="start" required defaultValue="09:00" />
-                        </label>
-                        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-                            <label key={k}>
-                                {fields[k]}
-                                <input
-                                    required
-                                    type="number"
-                                    min="0"
-                                    value={Number.isNaN(r[k]) ? '' : r[k]}
-                                    onChange={(e) => set({ ...r, [k]: e.target.valueAsNumber })}
-                                />
-                            </label>
-                        ))}
-                        <label>
-                            Tie-break order
-                            <select
-                                value={
-                                    Object.keys(ties).find((k) => ties[k].join() === r.ties.join()) ??
-                                    'Difference, then points scored'
-                                }
-                                onChange={(e) => set({ ...r, ties: ties[e.target.value] })}
-                            >
-                                {Object.keys(ties).map((t) => (
-                                    <option key={t}>{t}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label>
-                            Scoring
-                            <select
-                                onChange={(e) => set({ ...r, detailed: e.target.value === 'Shots' })}
-                            >
-                                <option>Period totals</option>
-                                <option>Shots</option>
-                            </select>
-                        </label>
-                        {r.stage !== 'Knockout' && (
-                            <label>
-                                Draws
-                                <select
-                                    onChange={(e) => set({ ...r, allowDraw: e.target.value === 'Yes' })}
-                                >
-                                    <option>No</option>
-                                    <option>Yes</option>
-                                </select>
-                            </label>
-                        )}
-                    </>
-                )}
-            </div>
-            {ball ? (
-                <>
-                    <p>
-                        This replaces the local demo with {r.stage === 'Groups' ? 8 : 4} sample teams.
-                        Refresh to reset.
-                    </p>
-                    <button className="primary">Create schedule</button>
-                </>
-            ) : (
-                <p>
-                    Football · {r.periods} halves of {r.minutes} minutes · {r.win}/{r.draw}/{r.loss}{' '}
-                    points. Use the existing football workflow for creation.
-                </p>
-            )}
-            <p role="alert">{error}</p>
-        </form>
-    )
-}
-function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void }) {
+function Centre({
+    g,
+    r,
+    save,
+    teams,
+}: {
+    g: Fixture
+    r: Rules
+    teams: Team[]
+    save: (s: Score) => Promise<void>
+}) {
     const [score, set] = useState<Score>(
-        g.score ?? {
+        (g.score ? structuredClone(g.score) : null) ?? {
             parts: Array.from({ length: r.periods }, () => (r.detailed ? [0, 0] : [NaN, NaN])),
             shots: [],
         },
     )
     const [period, choose] = useState(0),
         [message, say] = useState('')
-    const sides = [g.home, g.away]
+    const pair = [g.home, g.away].map((id) => teams.find((t) => t.id === id)!)
+    const sides = pair.map((t) => t.name)
     const names = score.parts.map((_, i) =>
         i < r.periods ? (r.periods === 4 ? 'Q' : 'P') + (i + 1) : 'OT' + (i - r.periods + 1),
     )
@@ -245,12 +75,12 @@ function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void
     return (
         <article>
             <small>
-                {g.court} · {hours(g.start)} · {g.id}
+                {g.court} · {hours(g.start)} · Round {g.round}
             </small>
             <div className="versus">
-                {g.home}
+                {sides[0]}
                 <strong>{points.join(' – ')}</strong>
-                {g.away}
+                {sides[1]}
             </div>
             <div className="grid">
                 {score.parts.map((part, i) => (
@@ -320,9 +150,11 @@ function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void
                             }}
                         >
                             <b>{team}</b>
-                            <select name="player" aria-label={team + ' player'}>
-                                {Array.from({ length: 10 }, (_, i) => (
-                                    <option key={i}>Player {i + 1}</option>
+                            <select required name="player" aria-label={team + ' player'}>
+                                {pair[side].members?.map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                        #{m.number ?? m.id.slice(0, 6)}
+                                    </option>
                                 ))}
                             </select>
                             <select aria-label={team + ' points'} name="value">
@@ -341,8 +173,10 @@ function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void
                     </button>
                     {statistics(score.shots).map((x) => (
                         <p key={x.side + x.player}>
-                            {sides[x.side]} · {x.player} · {x.points} pts · FT / 2 / 3 made{' '}
-                            {x.made.join(' / ')}
+                            {sides[x.side]} ·{' '}
+                            {pair[x.side].members?.find((m) => m.id === x.player)?.number ??
+                                'Registered member'}{' '}
+                            · {x.points} pts · FT / 2 / 3 made {x.made.join(' / ')}
                         </p>
                     ))}
                 </>
@@ -374,11 +208,11 @@ function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void
                 )}
                 <button
                     className="primary"
-                    onClick={() => {
+                    onClick={async () => {
                         try {
                             finalScore(r, score)
-                            save(score)
-                            say('Final saved locally.')
+                            await save(score)
+                            say('Confirmed')
                         } catch (e) {
                             say((e as Error).message)
                         }
@@ -391,86 +225,302 @@ function Centre({ g, r, save }: { g: Fixture; r: Rules; save: (s: Score) => void
         </article>
     )
 }
-function App() {
-    const [page, go] = useState(location.hash === '#public' ? 'Public' : 'Dashboard'),
-        [name, title] = useState('Riverside Cup'),
-        [r, rules] = useState(basketball)
-    const [games, update] = useState(sample),
-        [courts, allocate] = useState(areas(2)),
-        [id, pick] = useState(sample[2].id),
+
+type Team = {
+    id: string
+    name: string
+    override: string | null
+    crest: string | null
+    clubName: string
+    members?: { id: string; number: number | null }[]
+}
+type Game = Fixture & { editable: boolean; version: number; published: boolean }
+type Board = {
+    name: string
+    date: string
+    format: string
+    revisionNo: number
+    revision: string
+    rules: Rules
+    count: number
+    manager: boolean
+    teams: Team[]
+    games: Game[]
+    venues: { id: string; name: string }[]
+}
+type Command = (op: string, payload: object) => Promise<void>
+function pools(r: Rules, ids: string[]): Record<string, string[]> {
+    const mid = Math.ceil(ids.length / 2)
+    return r.stage === 'Groups'
+        ? { 'Group A': ids.slice(0, mid), 'Group B': ids.slice(mid) }
+        : { [r.stage]: ids }
+}
+const areas = (n: number) => Array.from({ length: n }, (_, i) => 'Court ' + (i + 1))
+const serial = (games: Fixture[]) => games.map((g) => ({ ...g, court: Number(g.court.split(' ')[1]) }))
+function Setup({ data, send }: { data: Board; send: Command }) {
+    const stage =
+        data.format === 'KNOCKOUT'
+            ? 'Knockout'
+            : data.format === 'GROUP_AND_KNOCKOUT'
+              ? 'Groups'
+              : 'League'
+    const [r, set] = useState<Rules>(data.rules ?? { ...basketball, stage }),
         [error, fail] = useState('')
-    const report = recommend(r, games, courts),
-        done = games.filter((g) => g.score),
-        next = games.filter((g) => !g.score).sort((a, b) => a.start - b.start)
-    const knockout = r.stage === 'Knockout',
-        latest = Math.max(...games.map((g) => g.round))
-    const editable = games.filter((g) => !knockout || g.round === latest)
-    const current = editable.find((g) => g.id === id) ?? editable[0]
-    const publicView = page === 'Public',
-        dashboard = page === 'Dashboard'
-    const feature = done[done.length - 1] ?? next[0]
-    function open(g: Fixture) {
-        pick(g.id)
-        go('Match Centre')
-    }
-    function change(g: Fixture, patch: Partial<Fixture>) {
-        const revised = games.map((x) => (x.id === g.id ? { ...x, ...patch } : x))
-        const issue = recommend(r, revised, courts).blocks[0]
-        if (!patch.score && issue) {
-            fail(issue)
-            return
+    if (!['KNOCKOUT', 'GROUP_AND_KNOCKOUT', 'ROUND_ROBIN', 'LEAGUE'].includes(data.format))
+        return <p>Choose a league, round robin, groups or knockout in Competitions.</p>
+    return (
+        <article>
+            <h2>Approve rules · {stage}</h2>
+            <p>
+                Select registered or confirmed entrants from Competition Teams and add a venue before
+                generating. Times are UTC. Rules freeze at the first confirmed score. Revising earlier
+                returns fixtures to draft.
+            </p>
+            <form
+                onSubmit={async (e) => {
+                    e.preventDefault()
+                    const f = new FormData(e.currentTarget),
+                        entries = f.getAll('entry').map(String),
+                        count = Number(f.get('count'))
+                    try {
+                        if (data.revision) {
+                            await send('revise', { rules: r })
+                            return
+                        }
+                        const games = generator.scheduleContest(
+                            r,
+                            pools(r, entries),
+                            areas(count),
+                            time(String(f.get('start'))),
+                        )
+                        await send('generate', {
+                            rules: r,
+                            entries,
+                            count,
+                            venue: f.get('venue'),
+                            games: serial(games),
+                        })
+                    } catch (e) {
+                        fail((e as Error).message)
+                    }
+                }}
+            >
+                {!data.revision && (
+                    <>
+                        <div className="grid">
+                            {data.teams?.map((t) => (
+                                <label key={t.id}>
+                                    <input type="checkbox" name="entry" value={t.id} defaultChecked />
+                                    {t.name}
+                                </label>
+                            ))}
+                        </div>
+                        <div className="grid">
+                            <label>
+                                Venue
+                                <select required name="venue">
+                                    {data.venues?.map((v) => (
+                                        <option key={v.id} value={v.id}>
+                                            {v.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label>
+                                Courts
+                                <input
+                                    type="number"
+                                    name="count"
+                                    min="1"
+                                    max="4"
+                                    required
+                                    defaultValue="2"
+                                />
+                            </label>
+                            <label>
+                                First tip-off
+                                <input type="time" name="start" required defaultValue="09:00" />
+                            </label>
+                        </div>
+                    </>
+                )}
+                <div className="grid">
+                    {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+                        <label key={k}>
+                            {fields[k]}
+                            <input
+                                required
+                                type="number"
+                                min="0"
+                                value={Number.isNaN(r[k]) ? '' : r[k]}
+                                onChange={(e) => set({ ...r, [k]: e.target.valueAsNumber })}
+                            />
+                        </label>
+                    ))}
+                    <label>
+                        Tie-break order
+                        <select
+                            value={
+                                Object.keys(ties).find((k) => ties[k].join() === r.ties.join()) ??
+                                'Difference, then points scored'
+                            }
+                            onChange={(e) => set({ ...r, ties: ties[e.target.value] })}
+                        >
+                            {Object.keys(ties).map((t) => (
+                                <option key={t}>{t}</option>
+                            ))}
+                        </select>
+                    </label>
+                    <label>
+                        Scoring
+                        <select value={r.detailed ? "Shots" : "Period totals"} onChange={(e) => set({ ...r, detailed: e.target.value === 'Shots' })}>
+                            <option>Period totals</option>
+                            <option>Shots</option>
+                        </select>
+                    </label>
+                    {r.stage !== 'Knockout' && (
+                        <label>
+                            Draws
+                            <select
+                                value={r.allowDraw ? 'Yes' : 'No'}
+                                onChange={(e) => set({ ...r, allowDraw: e.target.value === 'Yes' })}
+                            >
+                                <option>No</option>
+                                <option>Yes</option>
+                            </select>
+                        </label>
+                    )}
+                </div>
+                <p role="alert">{error}</p>
+                <button className="primary">
+                    {data.revision ? 'Approve revised rules' : 'Approve and generate'}
+                </button>
+            </form>
+        </article>
+    )
+}
+export function Contest({ id, tab }: { id: string; tab: string }) {
+    const spectator = tab === 'Public'
+    const [data, load] = useState<Board>(),
+        [error, fail] = useState(''),
+        [busy, wait] = useState(false),
+        [notice, notify] = useState('')
+    const [selected, pick] = useState(''),
+        [view, go] = useState(
+            tab === 'Results'
+                ? 'Match Centre'
+                : tab === 'Auto Fixture Generator'
+                  ? 'Fixtures'
+                  : tab === 'Goals'
+                    ? 'Standings'
+                    : tab,
+        )
+    useEffect(() => {
+        let live = true
+        supabase
+            .rpc('contest_workspace', { cid: id, op: spectator ? 'public' : 'read' })
+            .then(({ data, error }) => {
+                if (live) {
+                    if (error) fail(error.message)
+                    else load(data)
+                }
+            })
+        return () => {
+            live = false
         }
+    }, [id, spectator])
+    async function send(op: string, payload: object) {
+        wait(true)
         fail('')
-        update(revised)
+        notify('')
+        try {
+            const response = await supabase.rpc('contest_workspace', {
+                cid: id,
+                op,
+                payload: { ...payload, revision: data?.revision },
+            })
+            if (response.error) throw Error(response.error.message)
+            load(response.data)
+            notify(op === 'score' ? 'Result confirmed · Awaiting publication' : 'Saved · ' + op)
+        } catch (e) {
+            fail((e as Error).message)
+            throw e
+        } finally {
+            wait(false)
+        }
     }
+    if (!data) return <p role="status">{error || 'Loading competition…'}</p>
+    const { teams = [], manager, rules: r } = data
+    const list = teams ?? [],
+        games = data.games ?? [],
+        courts = areas(data.count)
+    const label = (id: string) => list.find((t) => t.id === id)?.name ?? 'Team'
+    const mark = (id: string) => {
+        const t = list.find((t) => t.id === id)
+        return t ? <TeamBrandMark {...t} className="mark" /> : null
+    }
+    const latest = Math.max(...games.map((g) => g.round))
+    const editable = games.filter((g) => g.editable && (r.stage !== 'Knockout' || g.round === latest))
+    const current = editable.find((g) => g.id === selected) ?? editable[0]
+    const done = games.filter((g) => g.score)
+    const next = games.filter((g) => !g.score).sort((a, b) => a.start - b.start)
+    const focus = done[done.length - 1] ?? next[0]
+    const byes = list
+        .filter((t) => !games.some((g) => g.home === t.id || g.away === t.id))
+        .map((t) => t.id)
+    const report = r && TournamentAnalysisService.analyseContest(r, games, courts)
     function standings() {
-        if (knockout)
+        if (!r || !focus || (!manager && !spectator)) return null
+        if (r.stage === 'Knockout')
             return (
                 <article>
-                    <h2>Knockout bracket</h2>
+                    <h2>Knockout</h2>
+                    {byes.length > 0 && <p>Byes · {byes.map(label).join(', ')}</p>}
                     {games.map((g) => (
                         <p key={g.id}>
-                            R{g.round} · {g.home} {g.score ? total(g.score.parts).join(' – ') : 'v'}{' '}
-                            {g.away}
+                            Round {g.round} · {label(g.home)}{' '}
+                            {g.score ? total(g.score.parts).join(' – ') : 'v'} {label(g.away)}
                         </p>
                     ))}
                 </article>
             )
-        return Object.entries(groups(r)).map(([group, list]) => (
+        return Object.entries(
+            pools(
+                r,
+                list.map((t) => t.id),
+            ),
+        ).map(([group, ids]) => (
             <article key={group}>
-                <h2>{r.stage === 'League' ? 'Standings' : group}</h2>
+                <h2>{group} standings</h2>
                 <div className="scroll">
                     <table>
                         <thead>
                             <tr>
-                                {[
-                                    '#',
-                                    'Team',
-                                    'P',
-                                    'W',
-                                    ...(r.allowDraw ? ['D'] : []),
-                                    'L',
-                                    'PF',
-                                    'PA',
-                                    '+/−',
-                                    'Pts',
-                                ].map((x) => (
-                                    <th key={x}>{x}</th>
+                                {['#', 'Team', 'P', 'W', 'D', 'L', 'PF', 'PA', '±', 'Pts'].map((k) => (
+                                    <th key={k}>{k}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {rankBasketball(
-                                r,
-                                list,
-                                games.filter((g) => g.group === group),
+                                { ...r, detailed: false },
+                                ids,
+                                games
+                                    .filter((g) => g.group === group)
+                                    .map((g) => ({
+                                        ...g,
+                                        score: g.score ? { ...g.score, shots: [] } : undefined,
+                                    })),
                             ).map((t) => (
                                 <tr key={t.team}>
                                     <td>{t.rank}</td>
-                                    <td>{t.team}</td>
+                                    <td>
+                                        {mark(t.team)}
+                                        {label(t.team)}
+                                    </td>
                                     <td>{t.played}</td>
                                     <td>{t.wins}</td>
-                                    {r.allowDraw && <td>{t.draws}</td>}
+                                    <td>{t.draws}</td>
                                     <td>{t.losses}</td>
                                     <td>{t.scored}</td>
                                     <td>{t.against}</td>
@@ -482,248 +532,268 @@ function App() {
                     </table>
                 </div>
                 <p>
-                    Win {r.win} · Loss {r.loss}
-                    {r.allowDraw ? ' · Draw ' + r.draw : ''} · Ties by {r.ties.join(', ')}
+                    Win {r.win} · Loss {r.loss} · Ties by {r.ties.join(', ')}
                 </p>
             </article>
         ))
     }
-    function fixture(g: Fixture) {
+    function fixture(g: Game) {
         return (
-            <div key={g.id} className="row">
+            <div className="row" key={g.id}>
                 <div>
                     <small>
-                        {g.group} · R{g.round} · {hours(g.start)} · {g.court}
+                        R{g.round} · {hours(g.start)} · {g.court}
+                        {!spectator && !g.published ? ' · Draft' : ''}
                     </small>
-                    <div>
-                        <b>
-                            {g.home} {g.score ? total(g.score.parts).join(' – ') : 'v'} {g.away}
-                        </b>
-                    </div>
+                    <b>
+                        {label(g.home)} {g.score ? total(g.score.parts).join(' – ') : 'v'}{' '}
+                        {label(g.away)}
+                    </b>
                 </div>
-                {!publicView && editable.includes(g) && (
-                    <>
-                        {page === 'Fixtures' && !g.score && (
-                            <form
-                                className="row"
-                                onSubmit={(e) => {
-                                    e.preventDefault()
-                                    const data = new FormData(e.currentTarget)
-                                    change(g, {
-                                        court: String(data.get('court')),
+                {manager && !g.score && view === 'Fixtures' && (
+                    <form
+                        className="row"
+                        onSubmit={(e) => {
+                            e.preventDefault()
+                            const f = new FormData(e.currentTarget)
+                            void send('move', {
+                                games: [
+                                    {
+                                        id: g.id,
                                         start:
-                                            1440 * Math.floor(g.start / 1440) +
-                                            time(String(data.get('time'))),
-                                    })
-                                }}
-                            >
-                                <input
-                                    aria-label="Start time"
-                                    required
-                                    name="time"
-                                    type="time"
-                                    defaultValue={clock(g.start)}
-                                />
-                                <select aria-label="Court" name="court" defaultValue={g.court}>
-                                    {courts.map((c) => (
-                                        <option key={c}>{c}</option>
-                                    ))}
-                                </select>
-                                <button>Apply</button>
-                            </form>
-                        )}
-                        <button onClick={() => open(g)}>{g.score ? 'Review' : 'Enter result'}</button>
-                    </>
+                                            Math.floor(g.start / 1440) * 1440 +
+                                            time(String(f.get('time'))),
+                                        court: Number(f.get('area')),
+                                    },
+                                ],
+                            }).catch(() => {})
+                        }}
+                    >
+                        <input
+                            aria-label="Start"
+                            type="time"
+                            required
+                            name="time"
+                            defaultValue={clock(g.start)}
+                        />
+                        <select
+                            name="area"
+                            aria-label="Court"
+                            defaultValue={courts.indexOf(g.court) + 1}
+                        >
+                            {courts.map((c, i) => (
+                                <option key={c} value={i + 1}>
+                                    {c}
+                                </option>
+                            ))}
+                        </select>
+                        <button>Move</button>
+                    </form>
+                )}
+                {editable.includes(g) && (
+                    <button
+                        onClick={() => {
+                            pick(g.id)
+                            go('Match Centre')
+                        }}
+                    >
+                        {g.score ? 'Correct' : 'Enter score'}
+                    </button>
                 )}
             </div>
         )
     }
+    const advice = report && (
+        <article>
+            <h2>AI Tournament Director</h2>
+            <small>Deterministic rules analysis</small>
+            {[...report.blocks, ...report.advice].map((t) => (
+                <p key={t}>{t}</p>
+            ))}
+        </article>
+    )
     return (
-        <div id="admin" className="pilot">
-            <header>
-                <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" />
-                <small>Local demo</small>
-                <AdminAppearance userId="synthetic-sport-preview" />
-            </header>
+        <div className={'pilot' + (spectator ? ' publicBoard' : '')}>
             <main>
                 <small>
-                    Basketball / {r.stage} · {r.periods} × {r.minutes} min
+                    Basketball · {data.date} UTC {r && ' · ' + r.periods + ' × ' + r.minutes + ' min'}
                 </small>
-                <h1>{name}</h1>
-                <nav>
-                    {publicView ? (
-                        <button
-                            onClick={() => {
-                                history.replaceState(null, '', location.pathname)
-                                go('Dashboard')
-                            }}
-                        >
-                            Return to demo
-                        </button>
+                <h1>{data.name}</h1>
+                <p role="status">{error || notice}</p>
+                <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
+                    {!r ? (
+                        <Setup data={data} send={send} />
                     ) : (
-                        pages.map((x) => (
-                            <button
-                                key={x}
-                                aria-pressed={page === x}
-                                onClick={() => {
-                                    if (x === 'Public') history.replaceState(null, '', '#public')
-                                    go(x)
-                                    fail('')
-                                }}
-                            >
-                                {x}
-                            </button>
-                        ))
-                    )}
-                </nav>
-                {page === 'Create' && (
-                    <article>
-                        <Setup
-                            create={(n, config, c, start) => {
-                                if (!n) throw Error('Enter a name.')
-                                const draw = schedule(config, groups(config), c, start)
-                                title(n)
-                                rules(config)
-                                allocate(c)
-                                update(draw)
-                                pick(draw[0].id)
-                                go('Dashboard')
-                            }}
-                        />
-                    </article>
-                )}
-                {page === 'Fixtures' && (
-                    <article>
-                        <h2>Schedule · {plan(r).booking} min slots</h2>
-                        <p role="alert">{error || report.blocks.join(' · ')}</p>
-                        {games.map(fixture)}
-                        {knockout && !next.length && editable.length > 1 && (
-                            <button
-                                className="primary"
-                                onClick={() => update([...games, ...advance(r, games, courts)])}
-                            >
-                                Draw next round
-                            </button>
-                        )}
-                    </article>
-                )}
-                {page === 'Match Centre' && (
-                    <>
-                        <select
-                            aria-label="Match"
-                            value={current.id}
-                            onChange={(e) => pick(e.target.value)}
-                        >
-                            {editable.map((g) => (
-                                <option key={g.id} value={g.id}>
-                                    {g.home} v {g.away} · {g.id}
-                                </option>
-                            ))}
-                        </select>
-                        <Centre
-                            key={current.id}
-                            r={r}
-                            g={
-                                current.score
-                                    ? { ...current, score: structuredClone(current.score) }
-                                    : current
-                            }
-                            save={(score) => change(current, { score: structuredClone(score) })}
-                        />
-                    </>
-                )}
-                {page === 'Standings' && standings()}
-                {page === 'AI Director' && (
-                    <article>
-                        <small>Local rules analysis</small>
-                        <h2>AI Tournament Director</h2>
-                        {[...report.blocks, ...report.advice].map((t) => (
-                            <p key={t}>{t}</p>
-                        ))}
-                        <button onClick={() => go('Fixtures')}>Review schedule</button>
-                    </article>
-                )}
-                {(dashboard || publicView) && (
-                    <>
-                        <div className="metrics">
-                            {[
-                                [Object.values(groups(r)).flat().length, 'Teams'],
-                                [courts.length, 'Courts'],
-                                [done.length + '/' + games.length, 'Completed'],
-                                [
-                                    done.reduce(
-                                        (s, g) => s + total(g.score!.parts).reduce((a, b) => a + b),
-                                        0,
-                                    ),
-                                    'Points',
-                                ],
-                            ].map(([n, k]) => (
-                                <div key={k}>
-                                    <strong>{n}</strong>
-                                    <small>{k}</small>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="layout">
-                            <div>
-                                <article className="feature">
-                                    <small>
-                                        {feature.score ? 'Final' : 'Next game'} · {feature.court} ·{' '}
-                                        {hours(feature.start)}
-                                    </small>
-                                    <div className="versus">
-                                        {feature.home}
-                                        <strong>
-                                            {feature.score
-                                                ? total(feature.score.parts).join(' – ')
-                                                : 'v'}
-                                        </strong>
-                                        {feature.away}
-                                    </div>
-                                    {feature.score && (
-                                        <div className="splits">
-                                            {feature.score.parts.map((p, i) => (
-                                                <div key={i}>
-                                                    <small>
-                                                        {i >= r.periods
-                                                            ? 'OT' + (i - r.periods + 1)
-                                                            : (r.periods === 4 ? 'Q' : 'P') + (i + 1)}
-                                                    </small>
-                                                    <b>{p.join(' – ')}</b>
-                                                </div>
-                                            ))}
-                                        </div>
+                        <>
+                            {!spectator && (
+                                <nav>
+                                    {(manager
+                                        ? [
+                                              'Dashboard',
+                                              'Fixtures',
+                                              'Match Centre',
+                                              'Standings',
+                                              'AI Tournament Director',
+                                          ]
+                                        : ['Fixtures', 'Match Centre']
+                                    ).map((k) => (
+                                        <button key={k} aria-pressed={view === k} onClick={() => go(k)}>
+                                            {k}
+                                        </button>
+                                    ))}
+                                    {manager && (
+                                        <button
+                                            onClick={() =>
+                                                window.confirm(
+                                                    'Publish this competition, its fixtures and all confirmed scores?',
+                                                ) && void send('publish', {}).catch(() => {})
+                                            }
+                                        >
+                                            Publish competition & results
+                                        </button>
                                     )}
-                                </article>
-                                {standings()}
-                            </div>
-                            <div>
-                                <article>
-                                    <h2>{next.length ? 'Up next' : 'Results'}</h2>
-                                    {(next.length ? next : done)
-                                        .slice(0, publicView ? undefined : 3)
-                                        .map(fixture)}
-                                </article>
-                                {publicView && next.length > 0 && done.length > 0 && (
-                                    <article>
-                                        <h2>Results</h2>
-                                        {done.map(fixture)}
-                                    </article>
-                                )}
-                                {dashboard && (
-                                    <article>
-                                        <h2>AI Tournament Director</h2>
-                                        <p>{report.blocks[0] ?? report.advice[0]}</p>
-                                        <button onClick={() => go('AI Director')}>View advice →</button>
-                                    </article>
-                                )}
-                            </div>
-                        </div>
-                    </>
-                )}
-                <footer>Synthetic competition · Session only · Refresh to reset</footer>
+                                </nav>
+                            )}
+                            {!focus ? (
+                                <p>No published fixtures yet.</p>
+                            ) : (
+                                <>
+                                    {view === 'Match Centre' &&
+                                        (current ? (
+                                            <>
+                                                <select
+                                                    aria-label="Match"
+                                                    value={current.id}
+                                                    onChange={(e) => pick(e.target.value)}
+                                                >
+                                                    {editable.map((g) => (
+                                                        <option key={g.id} value={g.id}>
+                                                            {label(g.home)} v {label(g.away)}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <Centre
+                                                    key={current.id + current.version}
+                                                    teams={list}
+                                                    g={current}
+                                                    r={r}
+                                                    save={(score) =>
+                                                        send('score', {
+                                                            score,
+                                                            id: current.id,
+                                                            version: current.version,
+                                                        })
+                                                    }
+                                                />
+                                            </>
+                                        ) : (
+                                            <p>No editable matches.</p>
+                                        ))}
+                                    {view === 'Fixtures' && manager && !done.length && (
+                                        <details>
+                                            <summary>Review rules · Revision {data.revisionNo}</summary>
+                                            <Setup key={data.revision} data={data} send={send} />
+                                        </details>
+                                    )}
+                                    {view === 'Fixtures' && (
+                                        <article>
+                                            <h2>Schedule · {plan(r).booking} min slots</h2>
+                                            {games.map(fixture)}
+                                            {manager &&
+                                                r.stage === 'Knockout' &&
+                                                !next.length &&
+                                                editable.length + byes.length > 1 && (
+                                                    <button
+                                                        onClick={() =>
+                                                            void send('advance', {
+                                                                games: serial(
+                                                                    generator.advanceContest(
+                                                                        r,
+                                                                        games,
+                                                                        courts,
+                                                                        byes,
+                                                                    ),
+                                                                ),
+                                                            }).catch(() => {})
+                                                        }
+                                                    >
+                                                        Draw next round
+                                                    </button>
+                                                )}
+                                        </article>
+                                    )}
+                                    {view === 'AI Tournament Director' && advice}
+                                    {view === 'Standings' && standings()}
+                                    {(view === 'Dashboard' || spectator) && (
+                                        <>
+                                            <div className="metrics">
+                                                {[
+                                                    [list.length, 'Teams'],
+                                                    [courts.length, 'Courts'],
+                                                    [done.length + '/' + games.length, 'Completed'],
+                                                    [report.booking + 'm', 'Booking'],
+                                                ].map(([v, k]) => (
+                                                    <div key={k}>
+                                                        <strong>{v}</strong>
+                                                        <small>{k}</small>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                            <div className="layout">
+                                                <div>
+                                                    <article className="feature">
+                                                        <small>
+                                                            {focus.score ? 'Final' : 'Next game'} ·{' '}
+                                                            {focus.court} · {hours(focus.start)}
+                                                        </small>
+                                                        <div className="versus">
+                                                            {label(focus.home)}
+                                                            <strong>
+                                                                {focus.score
+                                                                    ? total(focus.score.parts).join(
+                                                                          ' – ',
+                                                                      )
+                                                                    : 'v'}
+                                                            </strong>
+                                                            {label(focus.away)}
+                                                        </div>
+                                                        {focus.score && (
+                                                            <div className="splits">
+                                                                {focus.score.parts.map((p, i) => (
+                                                                    <div key={i}>
+                                                                        <small>
+                                                                            {i >= r.periods
+                                                                                ? 'OT' +
+                                                                                  (i - r.periods + 1)
+                                                                                : (r.periods === 4
+                                                                                      ? 'Q'
+                                                                                      : 'P') +
+                                                                                  (i + 1)}
+                                                                        </small>
+                                                                        <b>{p.join(' – ')}</b>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </article>
+                                                    {standings()}
+                                                </div>
+                                                <div>
+                                                    <article>
+                                                        <h2>Fixtures & results</h2>
+                                                        {[...next, ...done].map(fixture)}
+                                                    </article>
+                                                    {!spectator && advice}
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
+                                </>
+                            )}
+                        </>
+                    )}
+                </fieldset>
             </main>
         </div>
     )
 }
-createRoot(document.getElementById('root')!).render(<App />)

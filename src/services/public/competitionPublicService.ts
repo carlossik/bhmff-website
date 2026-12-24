@@ -24,7 +24,13 @@ export const competitionPublicService = {
             throw error
         }
 
-        return (data ?? []) as Competition[]
+        const { data: contests, error: unavailable } = await supabase.rpc('published_contests', { org: organisationId })
+        if (unavailable) return (data ?? []) as Competition[]
+        const byId = new Map<string,Competition>((data ?? []).map(c => [c.id,c as Competition]))
+        for (const c of contests ?? []) {
+            byId.set(c.id, { ...byId.get(c.id), ...c, sport: { slug: c.sport_slug } })
+        }
+        return [...byId.values()]
     },
 
     async getPublishedCompetitionBySlug(

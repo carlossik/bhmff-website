@@ -1,3 +1,4 @@
+import {recommend} from '../multisport/domain'
 import { competitionTeamService } from
         '../components/admin/CompetitionTeams/competitionTeamService'
 import { fixtureService } from
@@ -55,6 +56,7 @@ export type TournamentAnalysisReportWithGeneratorConfig =
 }
 
 export class TournamentAnalysisService {
+    static analyseContest = recommend
     static async loadTournamentSnapshot({
                                             organisationId,
                                             organisationName,

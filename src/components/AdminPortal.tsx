@@ -1,3 +1,4 @@
+import { Contest } from '../multisport/App'
 import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
@@ -2059,6 +2060,12 @@ function OperationalAdminPortal({
                     </p>
                 </div>
             )
+        }
+
+        if (!isClub && !platformWorkspaceActive && currentCompetition?.sport?.slug === 'basketball' &&
+            currentCompetition.organisation_id === currentOrganisation.id &&
+            ['Dashboard','Fixtures','Results','Match Centre','Goals','Auto Fixture Generator','AI Tournament Director','Standings'].includes(activeTab)) {
+            return <Contest key={currentCompetition.id + activeTab} id={currentCompetition.id} tab={activeTab} />
         }
 
         switch (activeTab) {
