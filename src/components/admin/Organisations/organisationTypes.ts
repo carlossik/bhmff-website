@@ -27,6 +27,7 @@ export interface Organisation {
 
     status: OrganisationStatus
     organisation_type: OrganisationType
+    currency?: string
 
     logo_url: string | null
 
@@ -70,6 +71,7 @@ export interface OrganisationFormData {
 
     status: OrganisationStatus
     organisation_type: OrganisationType
+    currency?: string
 
     // Branding
 

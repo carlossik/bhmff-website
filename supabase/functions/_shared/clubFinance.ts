@@ -1,3 +1,4 @@
+import { currencyCode, toMinorUnits } from './currency.ts'
 import {
     createClient,
     type SupabaseClient,
@@ -33,6 +34,18 @@ type FinanceAccessRow = {
     role: string
     team_id: string | null
     active: boolean
+}
+
+export function validateFinanceAmounts(currency: string, ...amounts: number[]) {
+    try {
+        const code = currencyCode(currency)
+        // Current ledger columns support two decimal places. Reject values that
+        // the ledger would round, including fractional JPY and third decimals.
+        for (const amount of amounts) toMinorUnits(amount, code, 2)
+        return code
+    } catch (error) {
+        throw new ClubFinanceError(400, error instanceof Error ? error.message : 'Invalid financial amount.')
+    }
 }
 
 export class ClubFinanceError extends Error {

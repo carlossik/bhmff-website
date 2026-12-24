@@ -37,6 +37,7 @@ export type Organisation = {
     slug: string
     status: OrganisationStatus
     organisation_type: OrganisationType
+    currency?: string
     participant_terminology?: string | null
     delegated_admin_title?: string | null
     logo_url: string | null
@@ -667,6 +668,7 @@ export async function getCurrentAdminProfile():
             slug,
             status,
             organisation_type,
+            currency,
             participant_terminology,
             logo_url,
             primary_colour,

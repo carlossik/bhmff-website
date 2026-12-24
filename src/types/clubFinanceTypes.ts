@@ -99,6 +99,7 @@ export type ClubFinanceAccount = {
 }
 
 export type ClubFinanceRecentExpense = {
+    currency: string
     id: string
     teamId: string | null
     description: string
@@ -111,7 +112,9 @@ export type ClubFinanceRecentExpense = {
 }
 
 export type ClubFinanceDashboard = {
-    summary: ClubFinanceDashboardSummary
+    summary: ClubFinanceDashboardSummary | null
+    operatingCurrency?: string
+    currencyWarning?: string | null
     trend: ClubFinanceTrendPoint[]
     owing: ClubFinanceOwingItem[]
     recentExpenses: ClubFinanceRecentExpense[]
@@ -461,6 +464,7 @@ export type ClubFinanceLedger = {
         payer: Record<string, unknown> | null
     }>
     summary: {
+        mixedCurrency?: boolean
         totalDue: number
         totalPaid: number
         totalWaived: number
@@ -476,6 +480,7 @@ export type ClubFinanceLedger = {
         description: string
         debit: number
         credit: number
+        currency?: string
         runningBalance: number
     }>
 }

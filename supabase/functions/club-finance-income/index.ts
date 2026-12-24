@@ -1,5 +1,6 @@
 import {
     ClubFinanceError,
+    validateFinanceAmounts,
     errorResponse,
     jsonResponse,
     logClubFinanceFailure,
@@ -120,6 +121,7 @@ Deno.serve(async (request) => {
         if (action === 'create') {
             const expected = requiredNumber(body, 'amountExpected')
             const received = optionalNumber(body, 'amountReceived') ?? 0
+            const currency = validateFinanceAmounts(optionalString(body, 'currency') ?? context.currency, expected, received)
 
             if (expected < 0 || received < 0 || received > expected) {
                 throw new ClubFinanceError(
@@ -151,8 +153,7 @@ Deno.serve(async (request) => {
                         new Date().toISOString().slice(0, 10),
                     due_date: optionalDate(body, 'dueDate'),
                     status,
-                    currency: optionalString(body, 'currency') ??
-                        context.currency,
+                    currency,
                     reference: optionalString(body, 'reference'),
                     notes: optionalString(body, 'notes'),
                     created_by: context.user.id,

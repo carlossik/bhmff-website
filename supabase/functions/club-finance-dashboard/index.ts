@@ -40,6 +40,7 @@ type ExpenseRow = {
     supplier_name: string | null
     amount: number | string
     tax_amount: number | string
+    currency: string
     expense_date: string
     status: string
     club_finance_expense_categories: ExpenseCategoryJoin | null
@@ -128,6 +129,7 @@ Deno.serve(async (request) => {
                 supplier_name,
                 amount,
                 tax_amount,
+                currency,
                 expense_date,
                 status,
                 club_finance_expense_categories (
@@ -199,9 +201,12 @@ Deno.serve(async (request) => {
                 })
                 .order('name'),
         ])
+        const mixedCurrency = [summaryResponse.error, trendResponse.error].some(error =>
+            error?.code === '22023' && error.message.includes('Combined balances are unavailable.'))
+        const aggregateErrors = [summaryResponse.error, trendResponse.error].find(error =>
+            error && !(error.code === '22023' && error.message.includes('Combined balances are unavailable.')))
         const firstError =
-            summaryResponse.error ??
-            trendResponse.error ??
+            aggregateErrors ??
             chargesResponse.error ??
             expensesResponse.error ??
             accountsResponse.error
@@ -269,9 +274,11 @@ Deno.serve(async (request) => {
 
         return jsonResponse(
             {
-                summary: summaryResponse.data,
-                trend: trendResponse.data ?? [],
-                owing,
+                summary: mixedCurrency ? null : summaryResponse.data,
+                operatingCurrency: context.currency,
+                currencyWarning: mixedCurrency ? 'This selection includes amounts outside the operating currency. View individual transactions in their stored currencies.' : null,
+                trend: mixedCurrency ? [] : trendResponse.data ?? [],
+                owing: mixedCurrency ? [] : owing,
                 recentExpenses: recentExpenses.map(
                     (expense) => ({
                         id: expense.id,
@@ -280,6 +287,7 @@ Deno.serve(async (request) => {
                         supplierName: expense.supplier_name,
                         amount: numeric(expense.amount),
                         taxAmount: numeric(expense.tax_amount),
+                        currency: expense.currency,
                         expenseDate: expense.expense_date,
                         status: expense.status,
                         categoryName:
