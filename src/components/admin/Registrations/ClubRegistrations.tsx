@@ -1,3 +1,4 @@
+import { IssuedRegistrationLink } from './IssuedRegistrationLink'
 import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import { RegistrationConfirmationStatus } from './RegistrationConfirmationStatus'
 import { StaffRegistrationCorrection } from './StaffRegistrationCorrection'
@@ -46,7 +47,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [minimumAge, setMinimumAge] = useState('')
     const [maximumAge, setMaximumAge] = useState('')
     const [cutoff, setCutoff] = useState('')
-    const [issued, setIssued] = useState('')
+    const [issued, setIssued] = useState<{url:string;description:string} | null>(null)
     const [emailOffer, setEmailOffer] = useState<{ id: string; secret: string; recipient: string } | null>(null)
     const [emailSent, setEmailSent] = useState(false)
     const [editingApplication, setEditingApplication] = useState(false)
@@ -94,11 +95,13 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         } finally { setBusy(false) }
     }
 
+    const selectedScope = scopeIndex !== '' ? workspace?.scopes[Number(scopeIndex)] : undefined
+
     function issue(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        const scope = workspace?.scopes[Number(scopeIndex)]
+        const scope = selectedScope
         if (!scope || !declaration || !expiry) return
-        setIssued(''); setEmailOffer(null); setEmailSent(false)
+        setIssued(null); setEmailOffer(null); setEmailSent(false)
         void mutate(() => supabase.rpc('issue_club_registration_with_eligibility', {
             p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
             p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic && mode === 'youth' && approvalDefault === 'verified_individual'),
@@ -107,7 +110,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         }), data => {
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
-                setIssued(location.origin + (email.trim() ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret)
+                setIssued({
+                    url:location.origin + (email.trim() ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret,
+                    description:scope.label + (email.trim() ? ' · Individual invitation' : ' · Reusable team link'),
+                })
                 if (email.trim()) setEmailOffer({ id: row.link_id, secret: row.secret, recipient: email.trim().toLowerCase() })
             }
         })
@@ -216,6 +222,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         <option value="">Select team and season</option>
                         {workspace.scopes.map((scope, index) => <option key={scope.teamId + scope.seasonId} value={index}>{scope.label}{teamCategories[scope.teamId] && ' · '+eligibilityLabel(teamCategories[scope.teamId])}</option>)}
                     </select></label>
+                    <div><p>Eligibility category</p>
+                        <p className={input}>{selectedScope ? eligibilityLabel(teamCategories[selectedScope.teamId]) : 'Not configured'}</p>
+                        <p className="text-sm text-slate-300">Inherited from Team Setup.</p>
+                    </div>
                     <label>Declaration<select className={input} required value={declaration} onChange={e => setDeclaration(e.target.value)}>
                         <option value="">Select version</option>
                         {workspace.declarations.map(item => <option value={item.id} key={item.id}>{item.version}</option>)}
@@ -236,9 +246,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     Authorise automatic registration if the invited guardian already has a verified link and all safeguarding checks pass.
                 </label>}
                 <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy}>Create link</button>
-                {issued && <label className="block">Copy this link now. Its secret is shown once.
-                    <input className={input} readOnly value={issued} onFocus={event => event.target.select()} />
-                </label>}
+                {issued && <IssuedRegistrationLink key={issued.url} url={issued.url} description={issued.description} />}
                 {import.meta.env.VITE_REGISTRATION_INVITE_EMAIL_PREVIEW === 'true' && emailOffer && <div className="space-y-2">
                     <p>Invitation recipient {emailOffer.recipient}</p>
                     {emailSent ? <p role="status">Invitation sent.</p> : <button type="button" disabled={busy} className={action} onClick={async () => {
