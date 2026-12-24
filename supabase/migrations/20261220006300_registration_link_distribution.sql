@@ -328,9 +328,31 @@ language sql security definer set search_path='' as $$
     join auth.users u on u.id=m.user_id and u.email_confirmed_at is not null and u.email is not null
     where r.id=p_submission and q.submission_id=r.id and q.recipient_id=m.user_id
       and q.claimed_at is null and r.approved_at is null and r.review_state is null
+      and r.submitted_at>now()-interval '24 hours'
       and public.club_registration_pilot_enabled(o.id)
     returning q.recipient_id,u.email::text,o.name::text;
 $$;
+
+create function public.list_pending_registration_review_emails()
+returns setof uuid language sql stable security definer set search_path='' as $$
+    select r.id
+    from public.club_registration_submissions r
+    join public.club_registration_links l on l.id=r.link_id
+    join public.communication_settings settings on settings.organisation_id=l.organisation_id and settings.email_enabled
+    where r.approved_at is null and r.review_state is null
+      and r.submitted_at>now()-interval '24 hours'
+      and public.club_registration_pilot_enabled(l.organisation_id)
+      and exists (select from public.registration_review_email_outbox q
+          join public.organisation_memberships m on m.user_id=q.recipient_id
+            and m.organisation_id=l.organisation_id and m.active and m.role='super_admin'
+          join public.profiles p on p.id=m.user_id and p.active
+          join auth.users u on u.id=m.user_id and u.email_confirmed_at is not null and u.email is not null
+          where q.submission_id=r.id and q.claimed_at is null)
+    order by r.submitted_at
+    limit 10;
+$$;
+revoke all on function public.list_pending_registration_review_emails() from public,anon,authenticated;
+grant execute on function public.list_pending_registration_review_emails() to service_role;
 
 create function public.finish_registration_review_email(p_submission uuid,p_recipient uuid)
 returns void language sql security definer set search_path='' as $$
