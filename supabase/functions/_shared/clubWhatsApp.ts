@@ -341,10 +341,11 @@ export function renderWhatsAppTemplate(template: WhatsAppTemplate, parameters: R
 }
 
 export async function sendClubWhatsApp(connection: WhatsAppConnection, phone: string, template: WhatsAppTemplate,
-    parameters: Record<string, string>, deliveryId: string) {
+    parameters: Record<string, string>, deliveryId: string, replyButtons: {type:string;sub_type:string;index:string;parameters:{type:string;payload:string}[]}[] = []) {
     if (!connectionReady(connection)) throw new Error('Reconnect the organisation WhatsApp account before sending.')
+    const built=buildWhatsAppTemplate(template,parameters)
     const payload = { messaging_product: 'whatsapp', to: phone.replace(/^\+/, ''), type: 'template',
-        template: buildWhatsAppTemplate(template, parameters), biz_opaque_callback_data: deliveryId }
+        template: { ...built, components:[...built.components,...replyButtons] }, biz_opaque_callback_data: deliveryId }
     if (channelDryRunEnabled('whatsapp')) {
         return { provider: 'meta' as const, status: 'accepted' as const, providerMessageId: `dry-run-${crypto.randomUUID()}`, providerRequestId: null }
     }

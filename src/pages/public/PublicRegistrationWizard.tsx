@@ -1,3 +1,4 @@
+import { RegistrationFooter } from './RegistrationFooter'
 import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
@@ -349,7 +350,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit application' : step === 4 ? 'Continue to review' : 'Continue'}</button>
                 </div>
             </form>}
-            <footer className="border-t border-slate-200 pt-4 text-center text-sm text-[var(--registration-progress-muted)]">Secure player registration · Powered by TournamentHQ</footer>
+            <RegistrationFooter />
         </div>
     </main>
 }

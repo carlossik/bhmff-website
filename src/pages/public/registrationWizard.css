@@ -231,3 +231,18 @@
 .registration-wizard .registration-native-progress::-webkit-progress-bar { background: var(--registration-pending); }
 .registration-wizard .registration-native-progress::-webkit-progress-value { background: var(--registration-accent); }
 .registration-wizard .registration-native-progress::-moz-progress-bar { background: var(--registration-accent); }
+
+.registration-footer {
+    display: grid;
+    justify-items: center;
+    gap: .45rem;
+    border-top: 1px solid var(--registration-pending);
+    padding-top: 1rem;
+    text-align: center;
+    font-size: .875rem;
+    color: var(--registration-progress-muted);
+}
+.registration-footer-brand { display: grid; justify-items: center; gap: .35rem; width: fit-content; color: inherit; }
+.registration-footer-wordmark { display: inline-flex; padding: .15rem .5rem; border-radius: .5rem; background: #0b140e; }
+.registration-footer-tagline { font-size: .75rem; }
+.registration-footer-domain { color: var(--registration-text); font-size: .75rem; text-decoration: underline; text-underline-offset: .15em; }
