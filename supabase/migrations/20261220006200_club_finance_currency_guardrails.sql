@@ -39,15 +39,31 @@ end
 $migration$;
 
 create function public.guard_club_operating_currency()
-returns trigger language plpgsql set search_path='' as $$
+returns trigger language plpgsql security definer set search_path='' as $$
 begin
     if tg_op='UPDATE' and new.currency is not distinct from old.currency then return new; end if;
     if new.organisation_type='club' and new.currency is not null and public.club_currency_scale(new.currency) is null then
         raise exception 'Select a supported ISO 4217 currency.' using errcode='22023';
     end if;
+
+    -- Legacy blank settings have always represented GBP. Compare the effective
+    -- currency and check underlying records regardless of the editor's RLS scope.
+    if tg_op='UPDATE' and (old.organisation_type='club' or new.organisation_type='club')
+       and coalesce(nullif(old.currency,''),'GBP') is distinct from coalesce(nullif(new.currency,''),'GBP')
+       and (
+           exists(select from public.club_player_charges where organisation_id=old.id)
+           or exists(select from public.club_finance_payments where organisation_id=old.id)
+           or exists(select from public.club_finance_income where organisation_id=old.id)
+           or exists(select from public.club_finance_expenses where organisation_id=old.id)
+           or exists(select from public.club_finance_accounts where organisation_id=old.id and opening_balance<>0)
+           or exists(select from public.club_squad_members where organisation_id=old.id and sign_on_fee_amount<>0)
+       ) then
+        raise exception 'Operating currency cannot be changed after financial activity has been recorded. Use an authorised accounting migration.' using errcode='22023';
+    end if;
     return new;
 end;
 $$;
+revoke all on function public.guard_club_operating_currency() from public,anon,authenticated,service_role;
 create trigger guard_club_operating_currency before insert or update of currency
 on public.organisations for each row execute function public.guard_club_operating_currency();
 

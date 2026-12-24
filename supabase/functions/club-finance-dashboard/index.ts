@@ -40,6 +40,7 @@ type ExpenseRow = {
     supplier_name: string | null
     amount: number | string
     tax_amount: number | string
+    currency: string
     expense_date: string
     status: string
     club_finance_expense_categories: ExpenseCategoryJoin | null
@@ -128,6 +129,7 @@ Deno.serve(async (request) => {
                 supplier_name,
                 amount,
                 tax_amount,
+                currency,
                 expense_date,
                 status,
                 club_finance_expense_categories (
@@ -285,6 +287,7 @@ Deno.serve(async (request) => {
                         supplierName: expense.supplier_name,
                         amount: numeric(expense.amount),
                         taxAmount: numeric(expense.tax_amount),
+                        currency: expense.currency,
                         expenseDate: expense.expense_date,
                         status: expense.status,
                         categoryName:

@@ -2073,7 +2073,12 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
-            {tab === 'overview' && dashboard?.currencyWarning && <p role="status">{dashboard.currencyWarning}</p>}
+            {tab === 'overview' && dashboard?.currencyWarning && (
+                <div className="space-y-4">
+                    <p role="status">{dashboard.currencyWarning}</p>
+                    <RecentFinanceExpenses expenses={dashboard.recentExpenses} />
+                </div>
+            )}
 
             {tab === 'overview' && summary && (
                 <div className="space-y-5">
@@ -2254,38 +2259,7 @@ export function ClubFinanceDashboard() {
                             </div>
                         </section>
 
-                        <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                            <p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">
-                                Recent expenditure
-                            </p>
-                            <h3 className="mt-1 text-lg font-black text-white">
-                                Latest expenses
-                            </h3>
-                            <div className="mt-4 space-y-3">
-                                {dashboard.recentExpenses.map((item) => (
-                                    <div key={item.id} className="rounded-xl border border-white/5 bg-black/20 p-3">
-                                        <div className="flex items-start justify-between gap-3">
-                                            <div>
-                                                <p className="font-bold text-white">
-                                                    {item.description}
-                                                </p>
-                                                <p className="mt-1 text-xs text-slate-500">
-                                                    {item.categoryName ?? 'Uncategorised'} • {shortDate(item.expenseDate)}
-                                                </p>
-                                            </div>
-                                            <span className="font-black text-white">
-                                                {money(item.amount + item.taxAmount, currency)}
-                                            </span>
-                                        </div>
-                                    </div>
-                                ))}
-                                {dashboard.recentExpenses.length === 0 && (
-                                    <p className="py-8 text-center text-sm text-slate-500">
-                                        No expenses recorded yet.
-                                    </p>
-                                )}
-                            </div>
-                        </section>
+                        <RecentFinanceExpenses expenses={dashboard.recentExpenses} />
                     </div>
 
                     <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
@@ -3392,4 +3366,41 @@ function MiniMetric({ title, value }: { title: string; value: string }) {
 
 function ReportCard({ title, rows }: { title: string; rows: Array<{ label: string; value: string }> }) {
     return <article className="rounded-2xl border border-white/10 bg-black/20 p-5"><h4 className="font-black text-white">{title}</h4><div className="mt-4 space-y-3">{rows.map((row, index) => <div key={`${row.label}-${index}`} className="flex items-center justify-between gap-3 border-b border-white/5 pb-2 text-sm"><span className="text-slate-400">{row.label}</span><strong className="text-white">{row.value}</strong></div>)}{rows.length === 0 && <p className="text-sm text-slate-500">No data for this period.</p>}</div></article>
+}
+
+function RecentFinanceExpenses({expenses}: {expenses: ClubFinanceDashboard['recentExpenses']}) {
+    return (
+        <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
+            <p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">
+                Recent expenditure
+            </p>
+            <h3 className="mt-1 text-lg font-black text-white">
+                Latest expenses
+            </h3>
+            <div className="mt-4 space-y-3">
+                {expenses.map((item) => (
+                    <div key={item.id} className="rounded-xl border border-white/5 bg-black/20 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <p className="font-bold text-white">
+                                    {item.description}
+                                </p>
+                                <p className="mt-1 text-xs text-slate-500">
+                                    {item.categoryName ?? 'Uncategorised'} • {shortDate(item.expenseDate)}
+                                </p>
+                            </div>
+                            <span className="font-black text-white">
+                                {money(item.amount + item.taxAmount, item.currency)}
+                            </span>
+                        </div>
+                    </div>
+                ))}
+                {expenses.length === 0 && (
+                    <p className="py-8 text-center text-sm text-slate-500">
+                        No expenses recorded yet.
+                    </p>
+                )}
+            </div>
+        </section>
+    )
 }

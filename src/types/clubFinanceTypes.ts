@@ -99,6 +99,7 @@ export type ClubFinanceAccount = {
 }
 
 export type ClubFinanceRecentExpense = {
+    currency: string
     id: string
     teamId: string | null
     description: string
