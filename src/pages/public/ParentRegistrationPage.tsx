@@ -1,3 +1,4 @@
+import { RegistrationFooter } from './RegistrationFooter'
 import { resolveClubBranding } from '../../lib/clubBranding'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
@@ -61,7 +62,13 @@ function RegistrationEntry({ secret }: { secret: string }) {
         return () => { active = false }
     }, [secret])
     if (loading) return <main className="p-6" role="status">Checking registration link…</main>
-    if (!context) return <main className="p-6"><h1 className="text-xl font-bold">Registration link unavailable</h1><p>Ask the club for a current link.</p></main>
+    if (!context) return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6">
+        <section className="mx-auto max-w-xl space-y-4 rounded-2xl bg-[var(--registration-surface)] p-5 sm:p-8">
+            <h1 className="text-xl font-bold">Registration link unavailable</h1>
+            <p>Ask the club for a current link.</p>
+            <RegistrationFooter />
+        </section>
+    </main>
     if (!context.individual) return <PublicRegistrationWizard context={context} secret={secret} />
     return <RegistrationFlow secret={secret} branding={context} />
 }
@@ -367,7 +374,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
                 </footer>
             </form>}
-            <p className="text-center text-sm text-[var(--registration-progress-muted)]">Powered by TournamentHQ</p>
+            <RegistrationFooter />
         </section>
     </main>
 }

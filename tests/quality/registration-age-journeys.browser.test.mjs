@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+
+test('public registration adapts all six stages for youth, adult and veterans', async () => {
+    const screenshots = process.env.REGISTRATION_SCREENSHOTS
+    if (screenshots) await mkdir(screenshots, { recursive: true })
+    const server = await createServer({
+        logLevel: 'error',
+        server: { host: '127.0.0.1', port: 0 },
+        plugins: [{
+            name: 'registration-age-fixture',
+            enforce: 'pre',
+            resolveId(source) {
+                if (source.endsWith('/lib/supabaseClient')) return '\0age-backend'
+                if (source === '/age-fixture.tsx') return '\0age-fixture'
+            },
+            load(id) {
+                if (id === '\0age-backend') return `
+                    export const supabase = { rpc: async (_, data) => {
+                        window.submittedApplication = data
+                        return { data: 'SYNTHETIC-REF' }
+                    } }
+                `
+                if (id === '\0age-fixture') return `
+                    import React from 'react'
+                    import '/src/styles.css'
+                    import { createRoot } from 'react-dom/client'
+                    import { PublicRegistrationWizard } from '/src/pages/public/PublicRegistrationWizard'
+                    const journey = location.search.slice(1)
+                    const youth = journey === 'youth'
+                    createRoot(document.getElementById('root')).render(React.createElement(PublicRegistrationWizard,{secret:'a'.repeat(64),context:{
+                        club: 'Synthetic Academy FC', team: youth ? 'Under 16' : journey === 'veterans' ? 'Veterans' : 'Adult Team A',
+                        season: '2026/27', country: 'GB', primaryColour: '#a3e635', individual: false,
+                        registrationMode: youth ? 'youth' : 'adult',
+                        declarationId: 'fixture', declarationVersion: '1', declarationText: 'I confirm that the details are accurate.',
+                        minimumAge: journey === 'veterans' ? 35 : undefined,
+                        ageCutoff: journey === 'veterans' ? '2026-12-01' : undefined,
+                    }}))
+                `
+            },
+            configureServer(vite) {
+                vite.middlewares.use(async (request, response, next) => {
+                    if (!request.url?.startsWith('/age-fixture?')) return next()
+                    response.setHeader('Content-Type', 'text/html')
+                    response.end(await vite.transformIndexHtml(request.url, '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/age-fixture.tsx"></script>'))
+                })
+            },
+        }],
+    })
+    let browser
+    try {
+        await server.listen()
+        browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+        for (const journey of ['youth', 'adult', 'veterans']) {
+            const youth = journey === 'youth'
+            const page = await browser.newPage({colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}})
+            const capture = async stage => {
+                if (!screenshots || journey === 'veterans') return
+                await page.evaluate(() => window.scrollTo(0,0))
+                await page.screenshot({path: resolve(screenshots,journey + '-' + stage + '.png'),fullPage:true})
+            }
+            page.on('pageerror', error => console.error(error.message))
+            page.setDefaultTimeout(10000)
+            await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/age-fixture?' + journey)
+            await page.getByText(youth ? 'Complete this form to register a player with our club.' : 'Complete this form to register with our club.', {exact:true}).waitFor()
+            await page.getByText(youth ? 'Parent or guardian contact details' : 'Your contact details', {exact:true}).waitFor()
+            await capture('welcome')
+            await page.getByRole('button',{name:'Start registration'}).click()
+            await page.getByLabel('First name').fill('Synthetic')
+            await page.getByLabel('Last name').fill(journey)
+            await page.getByLabel('Prefer not to say').check()
+            const dob = page.getByLabel('Date of birth')
+            const under18 = new Date()
+            under18.setUTCFullYear(under18.getUTCFullYear() - 14)
+            const youthDob = under18.toISOString().slice(0,10)
+            await page.getByLabel('Postcode',{exact:true}).fill('SW1A 1AA')
+            await page.getByLabel('Address line 1').fill('1 Example Street')
+            await page.getByLabel('Town or city').fill('London')
+            const next = () => page.getByRole('button',{name:'Continue',exact:true}).click()
+            if (!youth) {
+                await dob.fill(journey === 'veterans' ? '2002-01-01' : youthDob)
+                await next()
+                await page.getByRole('alert').getByText(journey === 'veterans' ? /age requirements/ : /parent or guardian must complete/).waitFor()
+            }
+            await dob.fill(youth ? youthDob : journey === 'veterans' ? '1980-01-01' : '1990-01-01')
+            await next()
+            await page.getByRole('heading',{name:youth ? 'Parent or guardian details' : 'Contact details',exact:true}).waitFor()
+            await capture('progress')
+            if (youth) {
+                assert.equal(await page.getByLabel('Parent or guardian full name').getAttribute('required'),'')
+                await page.getByLabel('Parent or guardian full name').fill('Synthetic Guardian')
+                await page.getByLabel('Relationship to player').selectOption('parent')
+            } else assert.equal(await page.getByText(/guardian/i).count(),0)
+            await page.getByLabel('Email address',{exact:true}).fill(journey + '@example.invalid')
+            await page.getByLabel('Mobile or telephone').fill('07700900101')
+            await next()
+            if (!youth) {
+                await page.getByLabel('Primary contact full name').fill('Emergency Contact')
+                await page.getByLabel('Relationship to player').fill('Friend')
+                await page.getByLabel('Emergency telephone').fill('07700900102')
+            }
+            await next()
+            await page.getByLabel('No known relevant conditions').check()
+            await next()
+            for (const choice of await page.getByRole('radio',{name:'I do not consent',exact:true}).all()) await choice.locator('..').click()
+            await page.getByRole('button',{name:'Continue to review'}).click()
+            await page.getByLabel(youth ? /I confirm I am authorised/ : /I am at least 18/).check()
+            await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
+            await page.getByRole('button',{name:'Submit application'}).click()
+            await page.getByRole('heading',{name:'Application submitted'}).waitFor()
+            const submitted = await page.evaluate(() => window.submittedApplication)
+            assert.equal(submitted.p_relationship,youth ? 'parent' : 'self')
+            assert.equal(submitted.p_guardian,youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
+            await page.close()
+        }
+    } finally {
+        await browser?.close()
+        await server.close()
+    }
+})

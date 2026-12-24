@@ -41,6 +41,7 @@ export function SquadRegistrationSummary(props: ProfileProps) {
     const [linked,setLinked] = useState<LinkedGuardian[] | null>(null)
     const [guardianUnavailable,setGuardianUnavailable] = useState(false)
     const [sessions,setSessions] = useState<Session[] | null>(null)
+    const [appearances,setAppearances] = useState<Record<string,{selection:string;appearance:string|null}>>({})
     const [ledger,setLedger] = useState<ClubFinanceLedger | null>(null)
     const [tabError,setTabError] = useState('')
     const [historyType,setHistoryType] = useState('')
@@ -67,10 +68,18 @@ export function SquadRegistrationSummary(props: ProfileProps) {
         let active=true
         setTabError('')
         if (tab==='Attendance') {
-            void supabase.rpc('get_squad_profile_sessions',{p_org:organisationId,p_member:memberId}).then(({data,error})=>{
+            const args={p_org:organisationId,p_member:memberId}
+            void Promise.all([
+                supabase.rpc('get_squad_profile_sessions',args),
+                supabase.rpc('get_squad_match_appearances',args),
+            ]).then(([sessionsResult,appearancesResult])=>{
                 if (!active) return
-                if (error) setTabError('Session history is unavailable.')
-                else setSessions(data ?? [])
+                if (sessionsResult.error) setTabError('Session history is unavailable.')
+                else {
+                    setSessions(sessionsResult.data ?? [])
+                    setAppearances(Object.fromEntries((appearancesResult.data ?? []).map((row:{fixture_id:string;selection:string;appearance:string|null})=>[row.fixture_id,row])))
+                    if(appearancesResult.error) setNotice('Recorded match appearances are unavailable.')
+                }
             })
         }
         if (tab==='Finance') {
@@ -211,10 +220,13 @@ export function SquadRegistrationSummary(props: ProfileProps) {
                     <option value="">All sessions</option>{[...new Set(sessions.map(item=>item.event_type))].map(type=><option key={type} value={type}>{type.replaceAll('_',' ')}</option>)}
                 </select></label><label>From <input type="date" value={historyFrom} onChange={event=>setHistoryFrom(event.target.value)} /></label></div>
                 {sessions.filter(item=>(!historyType || item.event_type===historyType) && (!historyFrom || item.starts_at.slice(0,10)>=historyFrom)).map(item=>{
+                    const match=appearances[item.id]
                     const completed=item.status==='played' || new Date(item.ends_at).getTime()<=Date.now()
                     return <article className="squad-profile-row" key={item.id}><strong>{item.title}</strong>
                         <p>{new Date(item.starts_at).toLocaleString('en-GB',{timeZone:item.timezone})} · {item.event_type.replaceAll('_',' ')} · {item.status==='cancelled'?'Cancelled':completed?'Completed':new Date(item.starts_at).getTime()<=Date.now()?'In progress':'Upcoming'}</p>
                         <p>RSVP: {item.response==='yes'?'Available':item.response==='no'?'Unavailable':item.response==='maybe'?'Maybe':'No response'} · Attendance: {!completed || item.status==='cancelled' ? 'Not applicable' : item.attendance && item.attendance!=='unknown' ? item.attendance : 'Not recorded'}</p>
+                        {match && <p>Team selection: {match.selection==='starter'?'Starter':'Substitute'}</p>}
+                        {match?.appearance && <p>Match appearance: {match.appearance==='played'?'Played':match.appearance==='unused_substitute'?'Unused substitute':'Recorded absent'}</p>}
                     </article>
                 })}
                 {sessions.length===0 && <p>No sessions recorded for this team and season.</p>}
