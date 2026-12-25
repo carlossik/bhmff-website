@@ -19,6 +19,7 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
     const stream = useRef<MediaStream | null>(null)
     const cameraRequest = useRef(0)
     const imageRequest = useRef(0)
+    const cropSourceUrl = useRef<string | undefined>(undefined)
     const canvas = useRef<HTMLCanvasElement>(null)
 
     function stopCamera() {
@@ -26,7 +27,12 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
         stream.current?.getTracks().forEach(track => track.stop())
         stream.current = null
     }
-    useEffect(() => () => { stopCamera(); imageRequest.current++ }, [])
+    function clearCropSource() {
+        if (cropSourceUrl.current) URL.revokeObjectURL(cropSourceUrl.current)
+        cropSourceUrl.current = undefined
+    }
+
+    useEffect(() => () => { stopCamera(); imageRequest.current++; clearCropSource() }, [])
     useEffect(() => {
         if (!photo) { setPreview(''); return }
         const url = URL.createObjectURL(photo)
@@ -56,8 +62,11 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
         const url = URL.createObjectURL(file)
         try {
             const image = new Image()
-            image.src = url
-            await image.decode()
+            await new Promise<void>((resolve, reject) => {
+                image.onload = () => resolve()
+                image.onerror = () => reject(new Error('Photo decoding failed'))
+                image.src = url
+            })
             if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 48_000_000) {
                 throw new Error('Unsupported dimensions')
             }
@@ -65,10 +74,12 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
             setZoom(1)
             setX(50)
             setY(50)
+            clearCropSource()
+            cropSourceUrl.current = url
             setSource(image)
         } catch {
             if (request === imageRequest.current) setError('This photo could not be opened. Try a JPEG, PNG or WebP, or take a new photo.')
-        } finally { URL.revokeObjectURL(url) }
+        } finally { if (cropSourceUrl.current !== url) URL.revokeObjectURL(url) }
     }
 
     async function startCamera(facingMode: 'user' | 'environment') {
@@ -93,36 +104,71 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
     function capture() {
         const frame = video.current
         if (!frame?.videoWidth || !frame.videoHeight) return
-        const snapshot = document.createElement('canvas')
-        const ratio = Math.min(1, 1440 / Math.max(frame.videoWidth, frame.videoHeight))
-        snapshot.width = Math.round(frame.videoWidth * ratio)
-        snapshot.height = Math.round(frame.videoHeight * ratio)
-        snapshot.getContext('2d')?.drawImage(frame, 0, 0, snapshot.width, snapshot.height)
+        const frameCanvas = document.createElement('canvas')
+        frameCanvas.width = imageSize
+        frameCanvas.height = imageSize
+        const context = frameCanvas.getContext('2d')
+        if (!context) return
+        const edge = Math.min(frame.videoWidth,frame.videoHeight)
+        context.drawImage(frame,(frame.videoWidth-edge)/2,(frame.videoHeight-edge)/2,edge,edge,0,0,imageSize,imageSize)
+        try {
+            const jpeg = frameCanvas.toDataURL('image/jpeg', .85).split(',')[1]
+            if (!jpeg) throw new Error('Camera image unavailable')
+            const bytes = Uint8Array.from(atob(jpeg), character => character.charCodeAt(0))
+            onChange(new File([bytes], 'player-registration-photo.jpg', { type:'image/jpeg' }))
+            const request = ++imageRequest.current
+            clearCropSource()
+            setSource(null)
+
+            // The centred photo is already attached to the journey. Keep the
+            // full frame for an optional crop while the photo step stays open.
+            const fullFrame = document.createElement('canvas')
+            const ratio = Math.min(1, 1440 / Math.max(frame.videoWidth, frame.videoHeight))
+            fullFrame.width = Math.round(frame.videoWidth * ratio)
+            fullFrame.height = Math.round(frame.videoHeight * ratio)
+            fullFrame.getContext('2d')?.drawImage(frame, 0, 0, fullFrame.width, fullFrame.height)
+            fullFrame.toBlob(blob => { if (blob && request === imageRequest.current) void load(blob) }, 'image/jpeg', .9)
+        } catch {
+            setError('The camera image could not be saved. Take another photograph or choose a photo file.')
+        }
         stopCamera()
         setCamera(false)
-        snapshot.toBlob(blob => { if (blob) void load(blob) }, 'image/jpeg', .9)
     }
 
     function keep() {
+        const request = ++imageRequest.current
         canvas.current?.toBlob(blob => {
+            if (request !== imageRequest.current) return
             if (!blob) { setError('The photograph could not be prepared. Choose it again.'); return }
             onChange(new File([blob], 'player-registration-photo.jpg', { type: 'image/jpeg' }))
+            clearCropSource()
             setSource(null)
         }, 'image/jpeg', .85)
     }
 
     return <fieldset className="registration-photo space-y-3 rounded-lg border border-white/25 p-3" disabled={disabled}>
         <legend className="font-semibold">Private player photograph (optional)</legend>
-        <p className="text-sm text-[var(--registration-progress-muted,var(--profile-muted,#cbd5e1))]">Only authorised club staff can access a submitted photo.</p>
+        <p className="text-sm text-[var(--registration-progress-muted,var(--profile-muted,#cbd5e1))]">Only authorised club staff can access a submitted photo. Keep this page open until you submit. Refreshing the page clears the draft photograph.</p>
         {error && <p role="alert" className="registration-validation text-red-200">{error}</p>}
         <label className="block">Choose a photo file
             <input type="file" className={input} accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"
-                onChange={event => { const file = event.target.files?.[0]; if (file) void load(file); event.target.value = '' }} />
+                onChange={event => {
+                    const picker = event.currentTarget
+                    const file = picker.files?.[0]
+                    if (file) void load(file).finally(() => { if (picker.files?.[0] === file) picker.value = '' })
+                }} />
         </label>
-        <div className="flex flex-wrap gap-2">
+        {navigator.mediaDevices?.getUserMedia ? <div className="flex flex-wrap gap-2">
             <button type="button" className={action} onClick={() => void startCamera('user')}>Use front camera or webcam</button>
             <button type="button" className={action} onClick={() => void startCamera('environment')}>Use rear camera</button>
-        </div>
+        </div> : <label className="block">Take a photo with your device camera
+            <input type="file" className={input} accept="image/*" capture="environment"
+                onChange={event => {
+                    const picker = event.currentTarget
+                    const file = picker.files?.[0]
+                    if (file) void load(file).finally(() => { if (picker.files?.[0] === file) picker.value = '' })
+                }} />
+        </label>}
         {camera && <>
             <video ref={video} autoPlay muted playsInline onLoadedMetadata={() => setReady(true)} className="max-h-72 w-full rounded-lg" />
             <button type="button" className={action} disabled={!ready} onClick={capture}>Take photograph</button>
@@ -134,11 +180,16 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
             <label className="block">Move horizontally<input type="range" min="0" max="100" value={x} onChange={e => setX(Number(e.target.value))} /></label>
             <label className="block">Move vertically<input type="range" min="0" max="100" value={y} onChange={e => setY(Number(e.target.value))} /></label>
             <button type="button" className={action} onClick={keep}>Use cropped photograph</button>
-            <button type="button" className={action} onClick={() => setSource(null)}>Cancel crop</button>
+            <button type="button" className={action} onClick={() => { clearCropSource(); setSource(null) }}>Cancel crop</button>
         </div>}
         {preview && <div className="flex flex-wrap items-center gap-3">
             <img src={preview} alt="Selected player photograph" className="size-20 rounded-lg object-cover" />
-            <button type="button" className={action} onClick={() => onChange(null)}>Remove selected photo</button>
+            <button type="button" className={action} onClick={() => {
+                imageRequest.current++
+                clearCropSource()
+                setSource(null)
+                onChange(null)
+            }}>Remove selected photo</button>
         </div>}
     </fieldset>
 }

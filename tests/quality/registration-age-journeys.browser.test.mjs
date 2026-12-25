@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium, devices, webkit } from 'playwright'
 import { createServer } from 'vite'
 
 test('public registration adapts all six stages for youth, adult and veterans', async () => {
@@ -20,7 +20,12 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             },
             load(id) {
                 if (id === '\0age-backend') return `
-                    export const supabase = { rpc: async (_, data) => {
+                    export const supabase = { functions:{invoke:async (name,request)=>{
+                        if(name!=='club-registration-photo') throw Error('Unknown upload')
+                        window.photoUploads=(window.photoUploads||0)+1
+                        window.privatePhotoBytes=request.body.size
+                        return {data:{ok:true}}
+                    }}, rpc: async (_, data) => {
                         window.submittedApplication = data
                         return { data: 'SYNTHETIC-REF' }
                     } }
@@ -55,10 +60,13 @@ test('public registration adapts all six stages for youth, adult and veterans', 
     let browser
     try {
         await server.listen()
-        browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+        const useWebKit = process.env.REGISTRATION_WEBKIT === '1'
+        browser = useWebKit ? await webkit.launch()
+            : await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
         for (const journey of ['youth', 'adult', 'veterans']) {
             const youth = journey === 'youth'
-            const page = await browser.newPage({colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}})
+            const page = await browser.newPage(useWebKit ? { ...devices['iPhone 13'], colorScheme:'light' }
+                : {colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}})
             const capture = async stage => {
                 if (!screenshots || (journey === 'veterans' && stage !== 'eligibility-warning')) return
                 await page.evaluate(() => window.scrollTo(0,0))
@@ -71,6 +79,22 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.route('https://brand.example.invalid/crest.png', route => route.fulfill({contentType:'image/svg+xml',
                 body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+crestWidth+'" height="120">'+crestShape+
                     '<text x="50%" y="55%" fill="white" text-anchor="middle" font-size="25">AFC</text></svg>'}))
+            if (youth && !useWebKit) await page.addInitScript(() => {
+                Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+                    const camera=document.createElement('canvas')
+                    camera.width=320
+                    camera.height=240
+                    const paint=camera.getContext('2d')
+                    paint.fillStyle='#285f40'
+                    paint.fillRect(0,0,320,240)
+                    const stream=camera.captureStream(15)
+                    const tick=setInterval(()=>{
+                        if (stream.getVideoTracks().every(track=>track.readyState==='ended')) clearInterval(tick)
+                        else paint.fillRect(0,0,320,240)
+                    },100)
+                    return stream
+                } })
+            })
             page.on('pageerror', error => console.error(error.message))
             page.setDefaultTimeout(10000)
             await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/age-fixture?' + journey)
@@ -81,13 +105,34 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             const crestLayout = await crest.evaluate(image => ({
                 width:image.clientWidth,height:image.clientHeight,fit:getComputedStyle(image).objectFit,
             }))
-            assert.equal(crestLayout.width,youth ? 180 : 140)
+            assert.equal(crestLayout.width,youth && !useWebKit ? 180 : 140)
             assert.ok(crestLayout.height <= (youth ? 120 : 100))
             assert.equal(crestLayout.fit,'contain')
             await page.getByText(youth ? /U16/ : journey === 'veterans' ? /35\+/ : /Open age/).first().waitFor()
             await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             await capture('welcome')
             await page.getByRole('button',{name:'Start registration'}).click()
+            if (youth) {
+                if (useWebKit) {
+                    const encoded=await page.evaluate(()=>{
+                        const canvas=document.createElement('canvas')
+                        canvas.width=160
+                        canvas.height=160
+                        const brush=canvas.getContext('2d')
+                        brush.fillStyle='#285f40'
+                        brush.fillRect(0,0,160,160)
+                        return canvas.toDataURL('image/jpeg').split(',')[1]
+                    })
+                    await page.getByLabel('Choose a photo file').setInputFiles({
+                        name:'synthetic-player.jpg', mimeType:'image/jpeg',buffer:Buffer.from(encoded,'base64'),
+                    })
+                    await page.getByRole('button',{name:'Use cropped photograph'}).click()
+                } else {
+                    await page.getByRole('button',{name:'Use front camera or webcam'}).click()
+                    await page.getByRole('button',{name:'Take photograph'}).click()
+                }
+                await page.getByRole('img',{name:'Selected player photograph'}).waitFor()
+            }
             await page.getByLabel('First name').fill('Synthetic')
             await page.getByLabel('Last name').fill(journey)
             await page.getByLabel('Prefer not to say').check()
@@ -158,6 +203,37 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await next()
             for (const choice of await page.getByRole('radio',{name:'I do not consent',exact:true}).all()) await choice.locator('..').click()
             await page.getByRole('button',{name:'Continue to review'}).click()
+            if (youth) {
+                const photo=page.getByRole('img',{name:'Player photograph preview'})
+                await photo.waitFor()
+                await page.getByText('Family friend',{exact:true}).waitFor()
+                await page.getByText('No known relevant conditions or allergies',{exact:true}).waitFor()
+                if (!useWebKit) await capture('review-desktop')
+                await page.setViewportSize({width:390,height:844})
+                await capture('review-mobile')
+                await page.getByLabel(/I confirm I am authorised/).check()
+                await page.getByLabel('Electronic signature').fill('Previous signature')
+                await page.getByRole('button',{name:'Edit Parent or guardian details'}).click()
+                await page.getByLabel('Email address',{exact:true}).fill('corrected-parent@example.invalid')
+                await page.getByRole('button',{name:'Save and return to review'}).click()
+                await page.getByRole('heading',{name:'Review and sign',exact:true}).waitFor()
+                await page.getByText('corrected-parent@example.invalid',{exact:true}).waitFor()
+                assert.equal(await page.getByLabel('Electronic signature').inputValue(),'')
+                assert.equal(await page.getByLabel(/I confirm I am authorised/).isChecked(),false)
+                await photo.waitFor()
+                await page.getByRole('button',{name:'Edit Player details'}).click()
+                await page.getByRole('img',{name:'Selected player photograph'}).waitFor()
+                await page.getByRole('button',{name:'Remove selected photo'}).click()
+                await page.getByLabel('First name').fill('Cancelled edit')
+                await page.getByRole('button',{name:'Cancel and return to review'}).click()
+                await photo.waitFor()
+                assert.equal(await page.getByText('Cancelled edit',{exact:true}).count(),0)
+                await page.getByRole('button',{name:'Edit Emergency contacts'}).click()
+                await page.getByLabel('Secondary contact full name').fill('Updated emergency contact')
+                await page.getByRole('button',{name:'Save and return to review'}).click()
+                await page.getByText('Updated emergency contact',{exact:true}).waitFor()
+                await photo.waitFor()
+            }
             await page.getByLabel(youth ? /I confirm I am authorised/ : /I am at least 18/).check()
             await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
             await page.getByRole('button',{name:'Submit application'}).click()
@@ -168,6 +244,10 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
             assert.equal(submitted.p_details.emergencyPrimary.phone,youth ? '+233241234567' : '+447400123457')
             if (youth) {
+                assert.deepEqual(await page.evaluate(()=>[window.photoUploads,window.privatePhotoBytes>0]),[1,true])
+                assert.equal(submitted.p_details.includePhoto,true)
+                assert.equal(submitted.p_applicant_email,'corrected-parent@example.invalid')
+                assert.equal(submitted.p_details.emergencySecondary.name,'Updated emergency contact')
                 assert.equal(submitted.p_details.emergencySecondary.phone,'+2348021234567')
                 assert.equal(submitted.p_details.emergencySecondary.relationship,'other')
                 assert.equal(submitted.p_details.emergencySecondary.relationshipDescription,'Family friend')

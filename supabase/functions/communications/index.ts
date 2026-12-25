@@ -1,3 +1,5 @@
+import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, type outcomeContent } from '../_shared/registrationOutcomes.ts'
+import { workerSecretMatches } from '../_shared/calendarReminders.ts'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
 import { parsePhoneNumberFromString } from 'npm:libphonenumber-js@1.13.19/max'
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
@@ -1642,6 +1644,7 @@ async function handleSend(
     context: AccessContext,
     body: JsonRecord,
     controlledWhatsAppTest = false,
+    automaticOutcome?: { deliveryId: string; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
 ): Promise<Response> {
     const templateCode = stringValue(
         body,
@@ -1710,6 +1713,9 @@ async function handleSend(
         )
     }
 
+    if (sourceType === 'registration_outcome' && !automaticOutcome) {
+        throw new CommunicationsError(403,'Registration outcomes are dispatched only by the worker.')
+    }
     const isCorrection = sourceType === 'registration_correction'
     const isRegistration = sourceType === 'registration_invitation' || isCorrection
     const expectedRegistrationTemplate = isCorrection ? registrationCorrectionTemplate : registrationInvitationTemplate
@@ -1812,6 +1818,17 @@ async function handleSend(
         const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
         whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
         if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
+        if (automaticOutcome?.template) {
+            const expected = automaticOutcome.template
+            if (whatsappTemplate.name!==expected.name || whatsappTemplate.language!==expected.language ||
+                whatsappTemplate.category!==expected.category || whatsappTemplate.components.length!==1 ||
+                whatsappTemplate.components[0].type.toUpperCase()!=='BODY' ||
+                whatsappTemplate.components[0].text!==expected.components[0].text ||
+                whatsappConnection?.waba_id===Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+                whatsappConnection?.phone_number_id===Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+                throw new CommunicationsError(409,'The approved club WhatsApp outcome template is unavailable.')
+            }
+        }
         if (registration) {
             if (whatsappTemplate.name !== expectedRegistrationTemplate.name ||
                 whatsappTemplate.language !== expectedRegistrationTemplate.language || whatsappTemplate.category !== 'UTILITY' ||
@@ -1860,12 +1877,12 @@ async function handleSend(
             source_type: context.competitionId ? 'competition_communication' : sourceType,
             source_id: context.competitionId ?? sourceId,
             ...(context.competitionId ? { competition_id: context.competitionId } : {}),
-            subject_template: registration ? redact(baseSubject) : baseSubject,
-            body_template: registration
+            subject_template: registration || automaticOutcome ? redact(baseSubject) : baseSubject,
+            body_template: registration || automaticOutcome
                 ? redact(whatsappTemplate && whatsappSelection ? renderWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters) : baseBody)
                 : whatsappTemplate && whatsappSelection ? renderWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters) : baseBody,
             status: 'processing',
-            created_by: context.user.id,
+            created_by: automaticOutcome ? null : context.user.id,
             updated_at: now,
         })
         .select('id')
@@ -1880,6 +1897,12 @@ async function handleSend(
     }
 
     const messageId = message.id as string
+    if (automaticOutcome) {
+        const {data: recorded,error: recordError} = await context.admin.rpc('finish_registration_outcome_delivery',{
+            p_delivery:automaticOutcome.deliveryId,p_status:'recorded',p_message:messageId,
+        })
+        if (recordError || recorded!==true) throw new CommunicationsError(503,'Outcome delivery could not be recorded.')
+    }
     let requestedDeliveries = 0
     let accepted = 0
     let skipped = 0
@@ -1922,7 +1945,7 @@ async function handleSend(
                 email: recipient.email,
                 phone_e164: phone,
                 whatsapp_e164: whatsappPhone,
-                variables: registration ? { registration_consent_confirmed: true } : recipient.variables,
+                variables: registration || automaticOutcome ? { registration_consent_confirmed: true } : recipient.variables,
             })
             .select('id')
             .single()
@@ -2089,7 +2112,8 @@ async function handleSend(
                     const { error: snapshotError } = await context.admin.from('communication_deliveries').update({
                         whatsapp_phone_number_id: whatsappConnection.phone_number_id,
                         whatsapp_template_name: whatsappTemplate.name, whatsapp_template_language: whatsappTemplate.language,
-                        whatsapp_consent_confirmed_by: context.user.id, whatsapp_consent_confirmed_at: now,
+                        whatsapp_consent_confirmed_by: automaticOutcome ? null : context.user.id,
+                        whatsapp_consent_confirmed_at: automaticOutcome?.occurredAt ?? now,
                     }).eq('id', deliveryId).eq('organisation_id', context.organisationId)
                     if (snapshotError) throw new Error('Unable to record the WhatsApp sender and consent confirmation.')
                 }
@@ -2111,6 +2135,10 @@ async function handleSend(
                                     : null,
                         subject: renderedSubject,
                         body: renderedBody,
+                        ...(automaticOutcome ? {
+                            idempotencyKey:'registration-outcome/'+automaticOutcome.deliveryId,
+                            ...(channel==='email' && automaticOutcome.html ? {emailPresentation:{html:automaticOutcome.html,attachments:[]}} : {}),
+                        } : {}),
                         senderName:
                             settings.sender_name?.trim() ||
                             context.organisationName,
@@ -2152,10 +2180,16 @@ async function handleSend(
                 recipientAccepted = true
             } catch (sendError) {
                 const messageText =
-                    registration ? 'The provider could not accept the registration invitation.'
+                    registration || automaticOutcome ? 'The provider could not confirm the registration message.'
                         : sendError instanceof Error ? sendError.message : 'The provider rejected this message.'
 
-                if (provider === 'meta') {
+                if (automaticOutcome && ![400,401,403,404,422,429].includes(
+                    (sendError as {providerHttpStatus?:number} | null)?.providerHttpStatus ?? 0)) {
+                    // Keep the signed callback authoritative after a timeout or ambiguous response.
+                    await context.admin.from('communication_deliveries').update({
+                        error_code:'registration_outcome_unconfirmed',error_message:messageText,updated_at:new Date().toISOString(),
+                    }).eq('id',deliveryId).eq('organisation_id',context.organisationId).eq('status','queued')
+                } else if (provider === 'meta') {
                     // A signed callback may have already advanced this row while the HTTP response was in flight.
                     await context.admin.from('communication_deliveries').update({ status: 'failed',
                         error_message: messageText, failed_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -2213,6 +2247,90 @@ function providerResultProviderPlaceholder(
     return provider
 }
 
+async function registrationOutcomeDispatch(request: Request, body: JsonRecord): Promise<Response> {
+    const channel = stringValue(body,'channel')
+    if (channel !== 'email' && channel !== 'whatsapp') throw new CommunicationsError(400,'Choose one outcome channel.')
+    if (Deno.env.get('THQ_REGISTRATION_OUTCOMES_' + channel.toUpperCase() + '_ENABLED') !== 'true')
+        throw new CommunicationsError(503,'Registration outcome dispatch is disabled.')
+    if (!await workerSecretMatches(request.headers.get('x-registration-worker-secret') ?? '',Deno.env.get('THQ_REGISTRATION_OUTCOMES_WORKER_SECRET')?.trim() ?? ''))
+        throw new CommunicationsError(401,'Unauthorised worker request.')
+
+    const admin=adminClient()
+    let processed=0
+    for (let i=0;i<10;i++) {
+        const {data,error}=await admin.rpc('claim_registration_outcome_delivery',{p_channel:channel})
+        if (error) throw new CommunicationsError(503,'Unable to claim the next outcome.')
+        if (!data) break
+        const job=data as RegistrationOutcomeJob
+        let context: AccessContext | undefined
+        const template=outcomeTemplate(job.outcome)
+        await dispatchRegistrationOutcome(job, channel, {
+            providerBlock: async () => {
+                const {data:actor,error:actorError}=await admin.auth.admin.getUserById(job.actor)
+                if (actorError || !actor.user) return 'No active club administrator is available for this outcome.'
+                context={admin,user:actor.user,accessToken:'',organisationId:job.organisation_id,organisationName:job.club,
+                    organisationType:'club',canSendGeneral:true,canSendFinance:false,isPlatformAdmin:false}
+                if (channelDryRunEnabled(channel)) return 'Live delivery is disabled for this channel.'
+                if (channel==='email') return getSelectedProvider('email')==='resend' && liveProviderAvailable(channel,context,null)
+                    ? null : 'Email provider not configured.'
+                const connection=await loadWhatsAppConnection(admin,job.organisation_id)
+                if (!connectionReady(connection) || !connection ||
+                    (connection.requires_customer_activation && !connection.customer_activated_at) ||
+                    connection.waba_id===Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+                    connection.phone_number_id===Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim())
+                    return 'Club WhatsApp provider not configured or activated.'
+                const templates=await listSendableWorkspaceTemplates(admin,connection)
+                return templates.some(item=>item.name===template.name && item.language===template.language && item.category===template.category &&
+                    item.components.length===1 && item.components[0].type.toUpperCase()==='BODY' &&
+                    item.components[0].text===template.components[0].text) ? null : 'Approved WhatsApp outcome template unavailable.'
+            },
+            revalidate: async id => {
+                const result=await admin.rpc('validate_registration_outcome_delivery',{p_delivery:id})
+                if (result.error) throw new Error('Unable to recheck the destination.')
+                return result.data===true
+            },
+            prepareCorrection: async () => {
+                const signingKey=Deno.env.get('THQ_REGISTRATION_OUTCOMES_CORRECTION_KEY')?.trim()
+                if (!signingKey || signingKey.length<32) return null
+                const encoder=new TextEncoder()
+                const key=await crypto.subtle.importKey('raw',encoder.encode(signingKey),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+                const hex=(buffer:ArrayBuffer)=>Array.from(new Uint8Array(buffer),byte=>byte.toString(16).padStart(2,'0')).join('')
+                const secret=hex(await crypto.subtle.sign('HMAC',key,encoder.encode('registration-correction:'+job.event_id)))
+                const hash=hex(await crypto.subtle.digest('SHA-256',encoder.encode(secret)))
+                const link=await admin.rpc('prepare_registration_outcome_correction',{p_delivery:job.id,p_hash:hash})
+                if (link.error || !link.data) return null
+                const origin=Deno.env.get('THQ_REGISTRATION_APP_ORIGIN')?.trim() || 'https://app.tournamenthq.co.uk'
+                if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin)) return null
+                return origin+'/register/player#token='+secret
+            },
+            dispatch: async (_, content: ReturnType<typeof outcomeContent>) => {
+                if (!context) throw new Error('Dispatch context unavailable.')
+                const allowed=await admin.rpc('validate_registration_outcome_delivery',{p_delivery:job.id})
+                if (allowed.error || allowed.data!==true) throw new Error('Recipient permission changed.')
+                if (channel==='whatsapp') {
+                    const phone=parsePhoneNumberFromString(job.destination,{extract:false})
+                    if (!phone?.isValid() || phone.number!==job.destination || phone.ext) throw new Error('Invalid authorised WhatsApp number.')
+                }
+                await handleSend(context,{
+                    sourceType:'registration_outcome',sourceId:job.submission_id,messageClass:'service',
+                    routingMode:'explicit',channels:[channel],subject:content.subject,body:content.text,
+                    recipients:[{recipientName:job.recipient_name,email:channel==='email'?job.destination:null,
+                        whatsappPhone:channel==='whatsapp'?job.destination:null,variables:{}}],
+                    ...(channel==='whatsapp' ? {whatsappConsentConfirmed:true,whatsappTemplate:{
+                        name:template.name,language:template.language,parameters:content.parameters,
+                    }} : {}),
+                },false,{deliveryId:job.id,html:content.html,occurredAt:job.occurred_at,template:channel==='whatsapp'?template:undefined})
+            },
+            finish: async (id,status,detail) => {
+                const result=await admin.rpc('finish_registration_outcome_delivery',{p_delivery:id,p_status:status,p_detail:detail})
+                if (result.error) throw new CommunicationsError(503,'Unable to record outcome delivery status.')
+            },
+        })
+        processed++
+    }
+    return jsonResponse({processed})
+}
+
 Deno.serve(async (request: Request) => {
     if (request.method === 'OPTIONS') {
         return new Response(null, {
@@ -2230,6 +2348,7 @@ Deno.serve(async (request: Request) => {
 
     try {
         const body = await requestBody(request)
+        if (body.action==='registration_outcome_dispatch') return await registrationOutcomeDispatch(request,body)
         const action = actionValue(
             requiredString(body, 'action'),
         )

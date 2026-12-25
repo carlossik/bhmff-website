@@ -2,12 +2,13 @@ begin;
 
 -- Outcome events commit with registration changes. Delivery does not run here.
 create table public.club_registration_outcome_events (
+    id uuid primary key default gen_random_uuid(),
     submission_id uuid not null references public.club_registration_submissions(id),
     organisation_id uuid not null references public.organisations(id),
     outcome text not null check(outcome in ('submitted','resubmitted','enrolled','rejected','correction_requested')),
     occurred_at timestamptz not null default clock_timestamp(),
     applicant_reason text,
-    primary key(submission_id,outcome)
+    correction_link_id uuid references public.club_registration_links(id)
 );
 alter table public.club_registration_outcome_events enable row level security;
 revoke all on public.club_registration_outcome_events from public,anon,authenticated,service_role;
@@ -22,7 +23,8 @@ begin
         outcome_type:=case when link.corrects_submission_id is null then 'submitted' else 'resubmitted' end;
     elsif new.member_id is not null and old.member_id is null and new.approved_at is not null then
         outcome_type:='enrolled';
-    elsif new.review_state is distinct from old.review_state then
+    elsif new.review_state is distinct from old.review_state
+        or (new.review_state='correction_requested' and new.reviewed_at is distinct from old.reviewed_at) then
         outcome_type:=new.review_state;
     end if;
     if outcome_type is not null then
@@ -34,7 +36,7 @@ end;
 $$;
 revoke all on function public.capture_club_registration_outcome() from public,anon,authenticated,service_role;
 create trigger capture_club_registration_outcome
-after insert or update of member_id,review_state on public.club_registration_submissions
+after insert or update of member_id,review_state,reviewed_at on public.club_registration_submissions
 for each row execute function public.capture_club_registration_outcome();
 
 -- The applicant-facing reason is selected independently from confidential staff notes.
@@ -50,7 +52,10 @@ begin
     if explanation is null then raise exception 'Select an applicant-facing reason.' using errcode='22023'; end if;
     perform public.record_club_registration_review(p_org,p_submission,'rejected',p_internal_reason);
     update public.club_registration_outcome_events e set applicant_reason=explanation
-    where e.organisation_id=p_org and e.submission_id=p_submission and e.outcome='rejected';
+    where e.organisation_id=p_org and e.id=(
+        select id from public.club_registration_outcome_events
+        where submission_id=p_submission and outcome='rejected' order by occurred_at desc limit 1
+    );
 end;
 $$;
 revoke all on function public.reject_club_registration_with_outcome(uuid,uuid,text,text) from public,anon,service_role;

@@ -1,3 +1,4 @@
+import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
 import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
@@ -38,7 +39,28 @@ const emailValid = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.tr
 const contactValid = (contact: typeof emptyContact) => contact.name.trim() && contact.relationship.trim() &&
     parseTelephone(contact.phone) && (!contact.email.trim() || emailValid(contact.email))
 
+function displayRelationship(value: string) {
+    return value ? value[0].toUpperCase() + value.slice(1) : ''
+}
+
+function formatReviewDate(value: string) {
+    return new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(value + 'T00:00:00Z'))
+}
+
+function displayRegistrationAddress(address: ReturnType<typeof emptyRegistrationAddress>) {
+    return [address.line1, address.line2, address.town, address.region, address.postcode, address.country].filter(Boolean).join(', ')
+}
+
+function emergencyRows(contact: typeof emptyContact) {
+    return [
+        ['Full name',contact.name], ['Relationship to player', contact.relationship==='other' && contact.relationshipDescription
+            ? contact.relationshipDescription : displayRelationship(contact.relationship)],
+        ['Telephone',contact.phone], ['Email',contact.email],
+    ] as const
+}
+
 export function PublicRegistrationWizard({ context, secret }: { context: PublicRegistrationContext; secret: string }) {
+    const [editSession, setEditSession] = useState<{ cancel: () => void } | null>(null)
     const [step, setStep] = useState(-1)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
@@ -93,6 +115,33 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         setError('')
         setStep(destination)
         requestAnimationFrame(() => focus.current?.focus())
+    }
+
+    function beginReviewEdit(destination: number) {
+        const restoreSections = [
+            () => { setPlayer(player); setSex(sex); setPlayerAddress(playerAddress); setPhoto(photo) },
+            () => {
+                setContact(contact); setPreference(preference); setAlternative(alternative); setShareMobile(shareMobile)
+                setEmailConsent(emailConsent); setWhatsAppConsent(whatsAppConsent); setSameAddress(sameAddress); setGuardianAddress(guardianAddress)
+            },
+            () => { setReuse(reuse); setEmergency(emergency); setAdditional(additional); setSecondary(secondary) },
+            () => setMedical(medical),
+            () => setMedia(media),
+        ]
+        setEditSession({ cancel: restoreSections[destination] })
+        navigate(destination)
+    }
+
+    function returnToReview(save: boolean) {
+        if (!editSession) return
+        if (!save) editSession.cancel()
+        else {
+            // A committed review edit always requires a fresh declaration.
+            setAuthority(false)
+            setSignature('')
+        }
+        setEditSession(null)
+        navigate(5)
     }
 
     function contactFields(value: typeof emptyContact, change: (next: typeof emptyContact) => void, label: string) {
@@ -155,6 +204,11 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             setError('Choose yes or no for every media permission.')
             return
         }
+        if (editSession && step === 1 && reuse && !contactValid(emergencyPrimary)) {
+            setError('Enter a valid telephone number for the guardian used as the primary emergency contact.')
+            return
+        }
+        if (editSession) { returnToReview(true); return }
         if (step < 5) { navigate(step + 1); return }
         if (!authority || !signature.trim()) { setError('Confirm the declaration and enter your signature.'); return }
 
@@ -332,14 +386,54 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <p className="text-sm text-[var(--registration-progress-muted)]">{Object.keys(media).length} of 5 permissions answered. Your media choices do not affect registration.</p>
                 </section>}
                 {step === 5 && <>
-                    {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="h-24 w-24 rounded-xl object-cover" />}
-                    <p className={panel}>{player.first} {player.last} · {context.team}{photo && ' · Photograph attached'}</p>
-                    <p className={panel}>Player address · {playerAddress.line1}, {playerAddress.town} {playerAddress.postcode}, {playerAddress.country}
-                        {!adult && !sameAddress && <span className="block">Guardian address · {guardianAddress.line1}, {guardianAddress.town} {guardianAddress.postcode}, {guardianAddress.country}</span>}
-                    </p>
-                    {stageLabels.slice(0, 5).map((label, index) => <div key={label} className={panel + ' flex items-center justify-between gap-2'}>
-                        <span>{label}</span><button type="button" className="underline" onClick={() => navigate(index)} aria-label={'Edit ' + label}>Edit</button>
-                    </div>)}
+                    <p className="text-sm text-[var(--registration-progress-muted)]">Check the information below before signing and submitting.</p>
+                    <div className={panel + ' flex items-center gap-3'}>
+                        {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="size-20 rounded-xl object-cover" />}
+                        <div><strong>{player.first} {player.last}</strong><p>{context.team}</p>
+                            <p className="text-sm">{photo ? 'Photograph attached' : 'No photograph attached'}</p>
+                        </div>
+                    </div>
+                    <ReviewSection label={stageLabels[0]} onEdit={() => beginReviewEdit(0)}>
+                        <ReviewFields rows={[
+                            ['Full name', player.first + ' ' + player.last], ['Date of birth', player.dob ? formatReviewDate(player.dob) : null],
+                            ['Sex', sex === 'prefer_not_to_say' ? 'Prefer not to say' : sex ? sex[0].toUpperCase() + sex.slice(1) : null],
+                            ['Club', context.club], ['Team', context.team], ['Season', context.season],
+                            ['Residential address', displayRegistrationAddress(playerAddress)],
+                        ]} />
+                    </ReviewSection>
+                    <ReviewSection label={stageLabels[1]} onEdit={() => beginReviewEdit(1)}>
+                        <ReviewFields rows={[
+                            ...(!adult ? [['Full name', contact.name], ['Relationship to player', displayRelationship(contact.relationship)],
+                                ['Residential address', displayRegistrationAddress(sameAddress ? playerAddress : guardianAddress)]] as const : []),
+                            ['Telephone', contact.phone], ['Email', contact.email],
+                            ['WhatsApp', shareMobile ? contact.phone : alternative],
+                            ['Preferred contact method', preference === 'none' ? 'No preference' : displayRelationship(preference)],
+                            ['Operational email permission', emailConsent ? 'Yes' : 'No'],
+                            ['Operational WhatsApp permission', whatsAppConsent ? 'Yes' : 'No'],
+                        ]} />
+                    </ReviewSection>
+                    <ReviewSection label={stageLabels[2]} onEdit={() => beginReviewEdit(2)}>
+                        <h4 className="mb-2 font-semibold">Primary contact</h4>
+                        <ReviewFields rows={emergencyRows(emergencyPrimary)} />
+                        <h4 className="mb-2 mt-4 font-semibold">Secondary contact</h4>
+                        {additional ? <ReviewFields rows={emergencyRows(secondary)} /> : <p>Not provided</p>}
+                    </ReviewSection>
+                    <ReviewSection label={stageLabels[3]} onEdit={() => beginReviewEdit(3)}>
+                        <ReviewFields rows={[
+                            ['Medical declaration', medical.choice === 'none' ? 'No known relevant conditions or allergies' :
+                                medical.choice === 'private' ? 'Discuss privately with the club' : 'Relevant conditions or allergies declared'],
+                            ...(medical.choice === 'conditions' ? [
+                                ['Conditions and allergies', medical.categories.join(', ')], ['Details and precautions', medical.details],
+                                ['Medication or emergency instructions', medical.instructions],
+                            ] as const : []),
+                        ]} />
+                    </ReviewSection>
+                    <ReviewSection label={stageLabels[4]} onEdit={() => beginReviewEdit(4)}>
+                        <ReviewFields rows={Object.entries(mediaLabels).map(([key,label]) => [
+                            label, media[key as keyof typeof mediaLabels] === true ? 'Permitted' :
+                                media[key as keyof typeof mediaLabels] === false ? 'Not permitted' : 'Not answered',
+                        ])} />
+                    </ReviewSection>
                     <section className={panel}><h3 className="font-semibold! text-[var(--registration-text)]!">Registration declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
                     </section>
@@ -350,8 +444,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 </fieldset>
                 {step === 5 && <p className={panel}>The club will review your application. Registration is complete once the club approves it.</p>}
                 <div className="flex gap-3">
-                    <button type="button" className="min-h-12 registration-secondary rounded-xl border px-4" disabled={busy} onClick={() => navigate(step - 1)}>Back</button>
-                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : step === 5 ? 'Submit application' : step === 4 ? 'Continue to review' : 'Continue'}</button>
+                    <button type="button" className="min-h-12 registration-secondary rounded-xl border px-4" disabled={busy} onClick={() => editSession ? returnToReview(false) : navigate(step - 1)}>{editSession ? 'Cancel and return to review' : 'Back'}</button>
+                    <button className={primary + ' flex-1'} disabled={busy}>{busy ? 'Submitting…' : editSession ? 'Save and return to review' : step === 5 ? 'Submit application' : step === 4 ? 'Continue to review' : 'Continue'}</button>
                 </div>
             </form>}
             <RegistrationFooter />

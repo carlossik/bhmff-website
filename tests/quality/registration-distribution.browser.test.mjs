@@ -24,7 +24,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
       export const supabase={
         rpc:async(name,args)=>{
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
-          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
+          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='list_registration_outcome_deliveries'||name==='search_registration_publication_content') return {data:[]}
           if(name==='get_public_registration_review') return {data:null}
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}

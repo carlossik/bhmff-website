@@ -1,3 +1,4 @@
+import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
 import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
@@ -100,6 +101,14 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
     const [sharedMobile, setSharedMobile] = useState(true)
     const [preference, setPreference] = useState<GuardianPreference>('none')
     const [photo, setPhoto] = useState<File | null>(null)
+    const [photoPreview, setPhotoPreview] = useState('')
+    const [editSnapshot, setEditSnapshot] = useState<(() => void) | null>(null)
+    useEffect(() => {
+        if (!photo) { setPhotoPreview(''); return }
+        const preview = URL.createObjectURL(photo)
+        setPhotoPreview(preview)
+        return () => URL.revokeObjectURL(preview)
+    }, [photo])
     const [photoUploaded, setPhotoUploaded] = useState(false)
     const heading = useRef<HTMLHeadingElement>(null)
     const submitting = useRef(false)
@@ -136,6 +145,21 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         setDraft(current => ({ ...current, [key]: value }))
     }
 
+    function editReview(destination: number) {
+        setEditSnapshot(() => () => {
+            setDraft(draft); setSex(sex); setPhoto(photo); setApplicantEmail(applicantEmail)
+            setWhatsAppNumber(whatsappNumber); setSharedMobile(sharedMobile); setPreference(preference)
+        })
+        goTo(destination)
+    }
+
+    function returnToReview(save: boolean) {
+        if (!save) editSnapshot?.()
+        else setDraft(current => ({ ...current, authority:false, signature:'' }))
+        setEditSnapshot(null)
+        goTo(3)
+    }
+
     function goTo(next: number) {
         setStep(next)
         setError('')
@@ -156,6 +180,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         setAccountEmail('')
         setApplicantEmail('')
         setAccountAccepted(false)
+        setEditSnapshot(null)
         setDraft(initial)
         setPhoto(null)
         setPhotoUploaded(false)
@@ -193,6 +218,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         if (step === 1 && !sharedMobile && !validGuardianPhone(whatsappNumber)) {
             setError('Enter a valid alternative WhatsApp number.'); return
         }
+        if (editSnapshot) { returnToReview(true); return }
         if (step < steps.length - 1) { goTo(step + 1); return }
         if (!draft.signature.trim()) { setError('Enter your full name as your signature.'); return }
         submitting.current = true
@@ -355,8 +381,28 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     </fieldset>
                 </div>}
                 {step === 3 && <div className="space-y-3">
-                    <p>{draft.first} {draft.last} · {draft.dob}</p>
-                    <p>{adult ? 'Adult self-registration' : draft.guardian + ' · ' + draft.relationship} · {applicantEmail} · {draft.mobile}</p>
+                    <p className="text-sm">Check your information before signing and submitting.</p>
+                    {photoPreview && <img src={photoPreview} alt="Player photograph preview" className="size-20 rounded-xl object-cover" />}
+                    <ReviewSection label="Player details" onEdit={() => editReview(0)}>
+                        <ReviewFields rows={[
+                            ['Full name',draft.first+' '+draft.last],['Date of birth',draft.dob],['Sex',sex.replace(/_/g,' ')],
+                            ['Club',branding.club],['Team',branding.team],['Season',branding.season],['Photograph',photo ? 'Attached' : 'Not attached'],
+                        ]} />
+                    </ReviewSection>
+                    <ReviewSection label={adult ? 'Contact details' : 'Parent or guardian details'} onEdit={() => editReview(1)}>
+                        <ReviewFields rows={[
+                            ...(!adult ? [['Name',draft.guardian],['Relationship',draft.relationship]] as const : []),
+                            ['Email',applicantEmail],['Telephone',draft.mobile],['WhatsApp',sharedMobile ? draft.mobile : whatsappNumber],
+                            ['Preferred contact method',preference==='none' ? 'No preference' : preference],
+                        ]} />
+                    </ReviewSection>
+                    <ReviewSection label="Permissions" onEdit={() => editReview(2)}>
+                        <ReviewFields rows={[
+                            ['Operational email',draft.email ? 'Permitted' : 'Not permitted'],
+                            ['Operational WhatsApp',draft.whatsapp ? 'Permitted' : 'Not permitted'],
+                            ['Club publicity',draft.publicity ? 'Permitted' : 'Not permitted'],
+                        ]} />
+                    </ReviewSection>
                     <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
                         <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
@@ -366,9 +412,9 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
                 </div>}
                 <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
-                    {step > 0 && <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => goTo(step - 1)}>Back</button>}
+                    {(step > 0 || editSnapshot) && <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => editSnapshot ? returnToReview(false) : goTo(step - 1)}>{editSnapshot ? 'Cancel and return to review' : 'Back'}</button>}
                     {step === 3 && <p className="text-sm">If your invitation requires club approval, the club will review your application before registration is complete.</p>}
-                    <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : step === 3 ? 'Submit application' : 'Continue'}</button>
+                    <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : editSnapshot ? 'Save and return to review' : step === 3 ? 'Submit application' : 'Continue'}</button>
                 </footer>
             </form>}
             <RegistrationFooter />
