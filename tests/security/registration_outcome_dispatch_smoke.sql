@@ -54,9 +54,18 @@ begin
        or public.claim_registration_outcome_delivery('email')->>'id' is distinct from job->>'id' then
         raise exception 'Safe pre-send retry did not keep the same delivery identity';
     end if;
+    update public.club_registration_outcome_deliveries
+        set claimed_at=clock_timestamp()-interval '16 minutes' where id=(job->>'id')::uuid;
+    if public.reconcile_registration_outcome_claims('email')<>1
+        or public.reconcile_registration_outcome_claims('email')<>0
+        or not public.retry_blocked_registration_outcome(template.organisation_id,(job->>'id')::uuid)
+        then raise exception 'Stale pre-dispatch recovery failed'; end if;
+    perform public.claim_registration_outcome_delivery('email');
+    if public.finish_leased_registration_outcome((job->>'id')::uuid,(job->>'claimed_at')::timestamptz,'blocked')
+        then raise exception 'Superseded worker retained its lease'; end if;
     perform public.finish_registration_outcome_delivery((job->>'id')::uuid,'unconfirmed','Mock ambiguous transport failure');
     if public.retry_blocked_registration_outcome(template.organisation_id,(job->>'id')::uuid)
-       or jsonb_array_length((select attempt_history from public.club_registration_outcome_deliveries where id=(job->>'id')::uuid))<>3 then
+       or jsonb_array_length((select attempt_history from public.club_registration_outcome_deliveries where id=(job->>'id')::uuid))<>5 then
         raise exception 'Ambiguous retry or retry audit failed';
     end if;
     perform public.record_club_registration_review(template.organisation_id,submission,'correction_requested','First private staff note');
@@ -88,10 +97,21 @@ begin
     values(template.organisation_id,'registration_outcome',parent,'Synthetic notification without a token') returning id into comm_message;
     insert into public.communication_recipients(message_id,organisation_id,recipient_name,email)
     values(comm_message,template.organisation_id,'Synthetic Parent','outcome-parent@example.invalid') returning id into comm_recipient;
+    update public.club_registration_submissions set email_consent=false where id=parent;
+    if public.finish_leased_registration_outcome((job->>'id')::uuid,(job->>'claimed_at')::timestamptz,'recorded',null,comm_message)
+        then raise exception 'Changed recipient permission did not block dispatch'; end if;
+    update public.club_registration_submissions set email_consent=true where id=parent;
+    if not public.finish_leased_registration_outcome((job->>'id')::uuid,(job->>'claimed_at')::timestamptz,'recorded',null,comm_message)
+       then raise exception 'Outcome could not attach its communications message'; end if;
+    update public.club_registration_outcome_deliveries
+        set claimed_at=clock_timestamp()-interval '16 minutes' where id=(job->>'id')::uuid;
+    if public.reconcile_registration_outcome_claims('email')<>1
+        or public.reconcile_registration_outcome_claims('email')<>0
+        or public.retry_blocked_registration_outcome(template.organisation_id,(job->>'id')::uuid)
+        then raise exception 'Uncertain provider attempt was not held'; end if;
     insert into public.communication_deliveries(organisation_id,message_id,recipient_id,channel,provider,status,provider_message_id)
     values(template.organisation_id,comm_message,comm_recipient,'email','resend','sent','synthetic-provider-id');
-    if not public.finish_registration_outcome_delivery((job->>'id')::uuid,'recorded',null,comm_message)
-       then raise exception 'Outcome could not attach its communications message'; end if;
+
     if not exists(select from public.list_registration_outcome_deliveries(template.organisation_id,parent,null)
            where id=(job->>'id')::uuid and status='sent') then raise exception 'Provider acceptance missing from history'; end if;
     perform public.apply_resend_communication_event('synthetic-delivery-event','email.delivered','synthetic-provider-id',clock_timestamp(),null);

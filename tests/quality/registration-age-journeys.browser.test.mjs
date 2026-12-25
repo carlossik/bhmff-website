@@ -44,7 +44,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                         registrationMode: youth ? 'youth' : 'adult',
                         declarationId: 'fixture', declarationVersion: '1', declarationText: 'I confirm that the details are accurate.',
                         minimumAge: journey === 'veterans' ? 35 : undefined,
-                        ageCutoff: journey === 'veterans' ? '2026-12-01' : undefined,
+                        maximumAge: youth ? 15 : undefined,
+                        ageCutoff: youth ? new Date().toISOString().slice(0,10) : journey === 'veterans' ? '2026-12-01' : undefined,
                     }}))
                 `
             },
@@ -233,6 +234,16 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 await page.getByRole('button',{name:'Save and return to review'}).click()
                 await page.getByText('Updated emergency contact',{exact:true}).waitFor()
                 await photo.waitFor()
+            }
+            if (youth || journey === 'veterans') {
+                const outsideYouthBand = new Date()
+                outsideYouthBand.setUTCFullYear(outsideYouthBand.getUTCFullYear() - 16)
+                const amendedDob = youth ? outsideYouthBand.toISOString().slice(0,10) : '2002-01-01'
+                await page.getByRole('button',{name:'Edit Player details',exact:true}).click()
+                await dob.fill(amendedDob)
+                await page.getByRole('button',{name:'Save and return to review',exact:true}).click()
+                await page.getByRole('heading',{name:'Review and sign',exact:true}).waitFor()
+                await page.getByText(/You can submit the application for club review/).waitFor()
             }
             await page.getByLabel(youth ? /I confirm I am authorised/ : /I am at least 18/).check()
             await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)

@@ -1644,7 +1644,7 @@ async function handleSend(
     context: AccessContext,
     body: JsonRecord,
     controlledWhatsAppTest = false,
-    automaticOutcome?: { deliveryId: string; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
+    automaticOutcome?: { deliveryId: string; claimedAt: string; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
 ): Promise<Response> {
     const templateCode = stringValue(
         body,
@@ -1898,8 +1898,8 @@ async function handleSend(
 
     const messageId = message.id as string
     if (automaticOutcome) {
-        const {data: recorded,error: recordError} = await context.admin.rpc('finish_registration_outcome_delivery',{
-            p_delivery:automaticOutcome.deliveryId,p_status:'recorded',p_message:messageId,
+        const {data: recorded,error: recordError} = await context.admin.rpc('finish_leased_registration_outcome',{
+            p_claimed_at:automaticOutcome.claimedAt,p_delivery:automaticOutcome.deliveryId,p_status:'recorded',p_message:messageId,
         })
         if (recordError || recorded!==true) throw new CommunicationsError(503,'Outcome delivery could not be recorded.')
     }
@@ -2256,12 +2256,14 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
         throw new CommunicationsError(401,'Unauthorised worker request.')
 
     const admin=adminClient()
+    const reconciliation=await admin.rpc('reconcile_registration_outcome_claims',{p_channel:channel})
+    if (reconciliation.error) throw new CommunicationsError(503,'Unable to reconcile interrupted dispatch.')
     let processed=0
     for (let i=0;i<10;i++) {
         const {data,error}=await admin.rpc('claim_registration_outcome_delivery',{p_channel:channel})
         if (error) throw new CommunicationsError(503,'Unable to claim the next outcome.')
         if (!data) break
-        const job=data as RegistrationOutcomeJob
+        const job=data as RegistrationOutcomeJob & { claimed_at: string }
         let context: AccessContext | undefined
         const template=outcomeTemplate(job.outcome)
         await dispatchRegistrationOutcome(job, channel, {
@@ -2319,16 +2321,16 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
                     ...(channel==='whatsapp' ? {whatsappConsentConfirmed:true,whatsappTemplate:{
                         name:template.name,language:template.language,parameters:content.parameters,
                     }} : {}),
-                },false,{deliveryId:job.id,html:content.html,occurredAt:job.occurred_at,template:channel==='whatsapp'?template:undefined})
+                },false,{deliveryId:job.id,claimedAt:job.claimed_at,html:content.html,occurredAt:job.occurred_at,template:channel==='whatsapp'?template:undefined})
             },
             finish: async (id,status,detail) => {
-                const result=await admin.rpc('finish_registration_outcome_delivery',{p_delivery:id,p_status:status,p_detail:detail})
+                const result=await admin.rpc('finish_leased_registration_outcome',{p_delivery:id,p_claimed_at:job.claimed_at,p_status:status,p_detail:detail})
                 if (result.error) throw new CommunicationsError(503,'Unable to record outcome delivery status.')
             },
         })
         processed++
     }
-    return jsonResponse({processed})
+    return jsonResponse({processed,reconciled:reconciliation.data})
 }
 
 Deno.serve(async (request: Request) => {

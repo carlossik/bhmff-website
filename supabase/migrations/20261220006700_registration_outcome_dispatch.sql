@@ -93,7 +93,7 @@ $$;
 
 create function public.claim_registration_outcome_delivery(p_channel text)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare event record; delivery_id uuid;
+declare event record; delivery_id uuid; lease timestamptz;
 begin
     if p_channel is null or p_channel not in ('email','whatsapp') then return null; end if;
     select e.id as event_id,e.outcome,e.applicant_reason,e.submission_id,e.organisation_id,
@@ -122,11 +122,11 @@ begin
     insert into public.club_registration_outcome_deliveries(event_id,channel,destination)
     values(event.event_id,p_channel,event.destination)
     on conflict(event_id,channel,destination) do update
-        set status='claimed',claimed_at=now(),detail=null
+        set status='claimed',claimed_at=clock_timestamp(),detail=null
         where club_registration_outcome_deliveries.status='retry_ready'
-    returning id into delivery_id;
+    returning id,claimed_at into delivery_id,lease;
     if delivery_id is null then return null; end if;
-    return to_jsonb(event)||jsonb_build_object('id',delivery_id);
+    return to_jsonb(event)||jsonb_build_object('id',delivery_id,'claimed_at',lease);
 end;
 $$;
 revoke all on function public.registration_outcome_destinations(uuid,text),public.claim_registration_outcome_delivery(text) from public,anon,authenticated,service_role;
@@ -156,6 +156,52 @@ returns boolean language sql security definer set search_path='' as $$
 $$;
 revoke all on function public.finish_registration_outcome_delivery(uuid,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.finish_registration_outcome_delivery(uuid,text,text,uuid) to service_role;
+
+-- Recording the Communications message is the durable boundary before provider I/O.
+-- A worker holding an expired or superseded claim cannot cross that boundary.
+create function public.finish_leased_registration_outcome(
+    p_delivery uuid,p_claimed_at timestamptz,p_status text,p_detail text default null,p_message uuid default null
+) returns boolean language plpgsql security definer set search_path='' as $$
+begin
+    perform 1 from public.club_registration_outcome_deliveries
+    where id=p_delivery and status='claimed' and claimed_at=p_claimed_at
+        and claimed_at>clock_timestamp()-interval '15 minutes'
+    for update;
+    if not found then return false; end if;
+    if p_status='recorded' and not public.validate_registration_outcome_delivery(p_delivery) then
+        return false;
+    end if;
+    return public.finish_registration_outcome_delivery(p_delivery,p_status,p_detail,p_message);
+end;
+$$;
+revoke all on function public.finish_leased_registration_outcome(uuid,timestamptz,text,text,uuid) from public,anon,authenticated;
+grant execute on function public.finish_leased_registration_outcome(uuid,timestamptz,text,text,uuid) to service_role;
+
+create function public.reconcile_registration_outcome_claims(p_channel text)
+returns integer language plpgsql security definer set search_path='' as $$
+declare reconciled integer;
+begin
+    with candidates as (
+        select d.id,d.status from public.club_registration_outcome_deliveries d
+        where d.channel=p_channel and d.claimed_at<=clock_timestamp()-interval '15 minutes'
+          and (d.status='claimed' or (d.status='recorded' and d.detail is null
+            and not exists(select from public.communication_deliveries c where c.message_id=d.message_id
+                and c.channel=d.channel and c.status<>'queued')))
+        order by d.claimed_at,d.id limit 100 for update of d skip locked
+    ), changes as (
+        update public.club_registration_outcome_deliveries d
+        set status=case when c.status='claimed' then 'blocked' else d.status end,
+            detail=case when c.status='claimed' then 'Worker interrupted before provider dispatch. Staff may requeue.'
+                else 'Provider acceptance could not be confirmed. Review provider history before taking action.' end,
+            attempt_history=d.attempt_history||jsonb_build_array(jsonb_build_object(
+                'at',clock_timestamp(),'status',case when c.status='claimed' then 'stale_pre_dispatch' else 'stale_provider_unconfirmed' end))
+        from candidates c where c.id=d.id returning d.id
+    ) select count(*) into reconciled from changes;
+    return reconciled;
+end;
+$$;
+revoke all on function public.reconcile_registration_outcome_claims(text) from public,anon,authenticated;
+grant execute on function public.reconcile_registration_outcome_claims(text) to service_role;
 
 create function public.retry_blocked_registration_outcome(p_org uuid,p_delivery uuid)
 returns boolean language sql security definer set search_path='' as $$
@@ -215,12 +261,12 @@ create function public.list_registration_outcome_deliveries(p_org uuid,p_submiss
 returns table(id uuid,outcome text,channel text,status text,detail text,created_at timestamptz)
 language sql stable security definer set search_path='' as $$
     select d.id,e.outcome,d.channel,
-        case when d.status='recorded' and c.status='queued' and c.error_code='registration_outcome_unconfirmed' then 'unconfirmed'
+        case when d.status='recorded' and (c.status is null or c.status='queued') and (d.detail is not null or c.error_code='registration_outcome_unconfirmed') then 'unconfirmed'
              when d.status='recorded' then coalesce(c.status,'queued')
              when d.status='claimed' and d.claimed_at<now()-interval '15 minutes' then 'unconfirmed'
              when d.status='retry_ready' then 'queued'
              else d.status end,
-        coalesce(c.error_message,d.detail),e.occurred_at
+        coalesce(c.error_message,case when c.status is null or c.status='queued' then d.detail end),e.occurred_at
     from public.club_registration_outcome_events e
     join public.club_registration_submissions r on r.id=e.submission_id
     join public.club_registration_links l on l.id=r.link_id and l.organisation_id=p_org
