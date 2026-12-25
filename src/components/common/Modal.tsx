@@ -9,12 +9,14 @@ import { X } from 'lucide-react'
 
 type ModalProps = {
     title: string
+    compact?: boolean
     children: ReactNode
     onClose: () => void
 }
 
 export function Modal({
     title,
+    compact = false,
     children,
     onClose,
 }: ModalProps) {
@@ -84,7 +86,7 @@ export function Modal({
                             TournamentHQ
                         </p>
 
-                        <h2 id={titleId}>
+                        <h2 id={titleId} className={compact ? "m-0! text-2xl! font-bold!" : undefined}>
                             {title}
                         </h2>
                     </div>

@@ -12,6 +12,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
       const active={id:'existing',club:'Synthetic Academy FC',team:'Test Team A',season:'2026/27',created_at:'2026-01-02',expires_at:'2099-01-01',revoked_at:null,used_at:null,individual:false,recipient:null,distributable:true}
       const expired={...active,id:'expired',team:'Expired Team',created_at:'2025-01-01',expires_at:'2025-12-31'}
       const history=[]
+      const scopes=[{teamId:'team',seasonId:'season',label:'Test Team A · 2026/27'}]
       const adult={id:'adult',player_first_name:'Synthetic',player_last_name:'Adult',team:'Test Adult Team',
         submitted_at:'2026-01-02',date_of_birth:null,public_unverified:true,relationship_type:'self',guardian_name:'Synthetic Adult'}
       const youth={...adult,id:'youth',player_last_name:'Youth',relationship_type:'mother'}
@@ -19,9 +20,12 @@ test('manages Academy invitations without exposing saved link secrets or using n
       const submissions=[adult,youth,veterans]
       export const supabase={
         rpc:async(name,args)=>{
-          if(name==='list_club_registration_workspace') return {data:{scopes:[],declarations:[],links:[],submissions}}
+          if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
           if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='search_registration_publication_content') return {data:[]}
           if(name==='get_public_registration_review') return {data:null}
+          if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
+          if(name==='registration_review_age_policy') return {data:{}}
+          if(name==='record_club_registration_review'){return {data:null}}
           if(name==='registration_review_requires_dob') return {data:args.p_submission!=='adult'}
           if(name==='approve_staff_reviewed_registration'){
             if (!args.p_confirmed || args.p_submission!=='adult') throw new Error('Unsafe approval attempted')
@@ -30,14 +34,15 @@ test('manages Academy invitations without exposing saved link secrets or using n
           }
           if(name==='list_registration_link_management') return {data:[active,expired]}
           if(name==='club_registration_approval_default') return {data:'review'}
-          if(name==='list_registration_distributions') return {data:history}
+          if(name==='list_registration_distribution_history') return {data:history}
           if(name==='revoke_club_registration_link'){active.revoked_at='2026-01-03';return {data:null}}
           if(name==='prepare_registration_distribution'){
-            history.unshift({id:args.p_request,channel:args.p_channel,recipient:args.p_recipient,actor_id:'Synthetic',status:'prepared',created_at:'2026-01-03',completed:false})
+            history.unshift({id:args.p_request,channel:args.p_channel,recipient:args.p_recipient,staff_name:'Synthetic Staff',status:'prepared',created_at:'2026-01-03',completed:false})
             return {data:{linkId:'synthetic-child',individual:false,secret:'a'.repeat(64)}}
           }
           throw new Error('Unexpected fixture RPC')
         },
+        from:()=>({select:()=>({eq:()=>({in:async()=>({data:[]})})})}),
         functions:{invoke:()=>{throw new Error('Live invocation was attempted')}},
       }
     `
@@ -95,7 +100,14 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await page.getByRole('button',{name:'Send via WhatsApp'}).waitFor()
         assert.equal(await page.getByText(/Expired Team/).count(),0)
         assert.equal(await page.getByLabel('Complete registration URL').count(),0)
+        await page.getByLabel('Team and season').selectOption('0')
+        await page.getByText('Club declaration: v1').waitFor()
+        assert.equal(await page.getByLabel('Age cutoff date').count(),0)
+        assert.equal(await page.getByLabel('Recipient email').count(),0)
         await screenshot('registration-links-mobile')
+        await page.setViewportSize({width:1280,height:950})
+        await screenshot('registration-links-desktop')
+        await page.setViewportSize({width:390,height:880})
         await page.getByRole('button',{name:'Send via WhatsApp'}).click()
         await page.getByText(/Local numbers use \+233/).waitFor()
         await page.getByLabel('Recipient telephone',{exact:true}).fill('0241234567')
@@ -105,6 +117,11 @@ test('manages Academy invitations without exposing saved link secrets or using n
         assert.match(whatsApp,/^https:\/\/wa\.me\/233241234567\?text=/)
         assert.match(decodeURIComponent(whatsApp),/#token=a{64}/)
         await screenshot('whatsapp-invitation-mobile')
+        const composer=page.getByRole('dialog',{name:'Send registration link'})
+        assert.equal(await composer.evaluate(node=>node.scrollWidth<=node.clientWidth),true)
+        await page.setViewportSize({width:1280,height:950})
+        await screenshot('whatsapp-invitation-desktop')
+        await page.setViewportSize({width:390,height:880})
         await page.keyboard.press('Escape')
         await page.getByRole('button',{name:'Send via SMS'}).click()
         await page.getByLabel('Recipient telephone',{exact:true}).fill('+234 802 123 4567')
@@ -125,7 +142,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await confirmation.getByRole('button',{name:'Revoke Link'}).click()
         await page.getByText('No links match this filter.').waitFor()
         await page.getByLabel('Show links').selectOption('Revoked')
-        await page.getByText('Test Team A · 2026/27',{exact:true}).waitFor()
+        await page.getByRole('heading',{name:'Test Team A · 2026/27',exact:true}).waitFor()
         assert.equal(await page.getByRole('button',{name:'Send via WhatsApp'}).count(),0)
         assert.deepEqual(dialogs,[])
         await page.getByRole('button',{name:'Applications',exact:true}).click()
@@ -137,6 +154,14 @@ test('manages Academy invitations without exposing saved link secrets or using n
             await page.getByRole('button',{name:'Back to applications'}).click()
         }
         await page.getByRole('button',{name:/Synthetic Adult/}).click()
+        await page.getByLabel('Review reason').fill('Synthetic correction request')
+        await page.getByRole('button',{name:'Request correction',exact:true}).click()
+        await page.getByRole('dialog',{name:'Request a correction?'}).waitFor()
+        await screenshot('review-confirmation-mobile')
+        await page.setViewportSize({width:1280,height:950})
+        await screenshot('review-confirmation-desktop')
+        await page.setViewportSize({width:390,height:880})
+        await page.getByRole('button',{name:'Cancel',exact:true}).click()
         const eligibility=page.getByRole('checkbox',{name:/I confirmed the player is 18 or over/})
         await eligibility.waitFor()
         assert.equal(await approve.isDisabled(),true)

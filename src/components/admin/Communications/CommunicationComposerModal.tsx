@@ -1,7 +1,9 @@
+import { Modal } from '../../common/Modal'
 import {
     useEffect,
     useMemo,
     useState,
+    type ReactNode,
 } from 'react'
 import {
     Mail,
@@ -160,7 +162,22 @@ function templateDisplayName(
     return template.name
 }
 
-export function CommunicationComposerModal({
+type RegistrationComposerProps = {
+    registrationContent: ReactNode
+    title: string
+    onClose: () => void
+}
+
+export function CommunicationComposerModal(props: CommunicationComposerModalProps | RegistrationComposerProps) {
+    if ('registrationContent' in props) {
+        return <Modal title={props.title} onClose={props.onClose} compact>
+            {props.registrationContent}
+        </Modal>
+    }
+    return <StandardCommunicationComposer {...props} />
+}
+
+function StandardCommunicationComposer({
     open,
     organisationId,
     competitionId,

@@ -1,3 +1,4 @@
+import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
 import { registrationReviewChanged } from './usePendingRegistrations'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
 import { RegistrationDistributionDialog, type ManagedRegistrationLink, type RegistrationDistributionChannel } from './RegistrationDistributionDialog'
@@ -26,6 +27,12 @@ type Submission = {
     guardian_matches: { id: string; name: string }[] | null
 }
 type GuardianCandidate = { contact_id: string; display_name: string; owner_team: string; email_matches: boolean; phone_matches: boolean; active_relationships: number; email: string | null; phone: string | null }
+type LinkSetup = Parameters<typeof registrationAgeCheck>[1] & { mode: 'youth' | 'adult'; declaration: string | null; declarationVersion: string | null }
+function defaultExpiry() {
+    const next = new Date()
+    next.setDate(next.getDate() + 7)
+    return new Date(next.getTime() - next.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
 type Workspace = { scopes: Scope[]; declarations: Declaration[]; links: Link[]; submissions: Submission[] }
 const input = 'mt-1 block w-full rounded-lg border border-white/20 bg-[#102017] p-2 text-white [color-scheme:dark]'
 const action = 'rounded-lg border border-white/25 px-3 py-2 font-semibold disabled:opacity-50'
@@ -46,16 +53,13 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [correctionLink, setCorrectionLink] = useState('')
     const [teamCategories,setTeamCategories] = useState<Record<string,string | null>>({})
     const [scopeIndex, setScopeIndex] = useState('')
-    const [declaration, setDeclaration] = useState('')
+    const [linkSetup, setLinkSetup] = useState<LinkSetup | null>(null)
+    const [individualInvitation, setIndividualInvitation] = useState(false)
     const [version, setVersion] = useState('Draft 1')
     const [wording, setWording] = useState('Draft for synthetic acceptance only. I confirm I am authorised to register this player and that the information I supplied is accurate.')
-    const [expiry, setExpiry] = useState('')
+    const [expiry, setExpiry] = useState(defaultExpiry)
     const [email, setEmail] = useState('')
-    const [automatic, setAutomatic] = useState(false)
     const [mode, setMode] = useState('youth')
-    const [minimumAge, setMinimumAge] = useState('')
-    const [maximumAge, setMaximumAge] = useState('')
-    const [cutoff, setCutoff] = useState('')
     const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string} | null>(null)
     const [copyNotice,setCopyNotice] = useState('')
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
@@ -69,8 +73,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [resolution, setResolution] = useState<'retain' | 'update' | 'separate' | ''>('')
     const [resolutionReason, setResolutionReason] = useState('')
     const [candidateError, setCandidateError] = useState(false)
+    const [reviewAgePolicy, setReviewAgePolicy] = useState<{ id: string; rule: Parameters<typeof registrationAgeCheck>[1] } | null>(null)
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
+    const [reviewDecision, setReviewDecision] = useState<'correction_requested' | 'rejected' | null>(null)
     const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
@@ -117,23 +123,36 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
 
     const selectedScope = scopeIndex !== '' ? workspace?.scopes[Number(scopeIndex)] : undefined
 
+    const selectedTeam = selectedScope?.teamId
+    useEffect(() => {
+        let current = true
+        setLinkSetup(null)
+        if (selectedTeam) void supabase.rpc('registration_link_setup', { p_org: organisationId, p_team: selectedTeam })
+            .then(({ data }) => {
+                if (current && data) {
+                    setLinkSetup(data)
+                    setMode(data.mode)
+                }
+            })
+        return () => { current = false }
+    }, [organisationId, selectedTeam, section])
+
     function issue(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         const scope = selectedScope
-        if (!scope || !declaration || !expiry) return
+        const recipient = individualInvitation ? email.trim() : ''
+        if (!scope || !linkSetup?.declaration || !expiry || (individualInvitation && !recipient)) return
         setIssued(null)
-        void mutate(() => supabase.rpc('issue_club_registration_with_eligibility', {
-            p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_declaration: declaration,
-            p_expires_at: new Date(expiry).toISOString(), p_invite_email: email || null, p_auto_register: Boolean(email && automatic && mode === 'youth' && approvalDefault === 'verified_individual'),
-            p_registration_mode: mode, p_minimum_age: minimumAge === '' ? null : Number(minimumAge),
-            p_maximum_age: maximumAge === '' ? null : Number(maximumAge), p_age_cutoff: cutoff || null,
+        void mutate(() => supabase.rpc('issue_configured_registration_link', {
+            p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId,
+            p_expires_at: new Date(expiry).toISOString(), p_email: recipient || null, p_mode: mode,
         }), data => {
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
                 setIssued({
                     id:row.link_id,secret:row.secret,
-                    url:location.origin + (email.trim() ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret,
-                    description:scope.label + (email.trim() ? ' · Individual invitation' : ' · Reusable team link'),
+                    url:location.origin + (recipient ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret,
+                    description:scope.label + (recipient ? ' · Individual invitation' : ' · Reusable team link'),
                 })
             }
         })
@@ -176,6 +195,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     useEffect(() => {
         if (!selected) return
         let current = true
+        void supabase.rpc('registration_review_age_policy', { p_org: organisationId, p_submission: selected })
+            .then(({ data }) => {
+                if (current && data) setReviewAgePolicy({ id: selected, rule: data })
+            })
         void supabase.rpc('registration_review_requires_dob', { p_org: organisationId, p_submission: selected })
             .then(({ data }) => {
                 if (current && typeof data === 'boolean') setAgeReview({ id: selected, requiresDob: data })
@@ -184,7 +207,10 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     }, [organisationId, selected])
     const selfRegistration = application?.relationship_type === 'self'
     const requiresResolution = Boolean(candidates?.length)
+    const eligibility = reviewAgePolicy && reviewAgePolicy.id === selected && application?.date_of_birth
+        ? registrationAgeCheck(application.date_of_birth, reviewAgePolicy.rule) : null
     const approvalBlocker = busy ? 'A registration change is being saved.'
+        : eligibility?.discrepant ? 'Resolve the age eligibility discrepancy before approving.'
         : !application?.date_of_birth && ageReview?.id !== selected ? 'Age requirements are unavailable. Reopen this application or refresh the page.'
         : !application?.date_of_birth && ageReview?.requiresDob ? 'Record the player’s date of birth to check the registration age requirements.'
         : manualReview && candidateError ? 'Guardian matching is unavailable. Reopen this application and retry.'
@@ -237,7 +263,16 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 <button className={action} disabled={busy}>Save approval default</button>
             </form>}
             {section === 'Declarations' && <details open className="rounded-xl border border-white/20 p-4">
-                <summary className="font-bold">Add a declaration version</summary>
+                <summary className="font-bold">Club declaration versions</summary>
+                <ul className="mt-2 space-y-2">
+                    {workspace.declarations.map(item => <li key={item.id} className="flex flex-wrap items-center gap-3">
+                        <span>{item.version}</span>
+                        <button type="button" disabled={busy} className={action} onClick={() => void mutate(
+                            () => supabase.rpc('set_active_registration_declaration', { p_org: organisationId, p_declaration: item.id }),
+                            () => setSection('Registration links'),
+                        )}>Use as active declaration</button>
+                    </li>)}
+                </ul>
                 <form className="mt-3 space-y-3" onSubmit={event => {
                     event.preventDefault()
                     void mutate(() => supabase.rpc('add_club_registration_declaration', { p_org: organisationId, p_version: version, p_text: wording }))
@@ -258,26 +293,27 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         <p className={input}>{selectedScope ? eligibilityLabel(teamCategories[selectedScope.teamId]) : 'Not configured'}</p>
                         <p className="text-sm text-slate-300">Inherited from Team Setup.</p>
                     </div>
-                    <label>Declaration<select className={input} required value={declaration} onChange={e => setDeclaration(e.target.value)}>
-                        <option value="">Select version</option>
-                        {workspace.declarations.map(item => <option value={item.id} key={item.id}>{item.version}</option>)}
-                    </select></label>
                     <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
-                    <label>Individual invitation email (optional)<input className={input} type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
                     <label>Registration type<select className={input} value={mode} onChange={e => setMode(e.target.value)}>
                         <option value="youth">Youth with guardian</option><option value="adult">Adult self-registration</option>
                     </select></label>
-                    <label>Age cutoff date<input type="date" className={input} required={Boolean(minimumAge || maximumAge)} value={cutoff} onChange={e => setCutoff(e.target.value)} /></label>
-                    <label>Minimum age (optional)<input type="number" min={mode === 'adult' ? 18 : 0} max="110" className={input} value={minimumAge} onChange={e => setMinimumAge(e.target.value)} /></label>
-                    <label>Maximum age (optional)<input type="number" min="0" max="110" className={input} value={maximumAge} onChange={e => setMaximumAge(e.target.value)} /></label>
                 </div>
-                <p className="text-sm text-slate-300">Leave email empty for a reusable team link. Team links always require club review.</p>
-                {email && mode === 'youth' && approvalDefault === 'verified_individual' && <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
-                    Authorise automatic registration if the invited guardian already has a verified link and all safeguarding checks pass.
-                </label>}
-                <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy}>Create link</button>
+                {selectedScope && linkSetup && <div className="space-y-1 rounded-xl border border-white/20 p-3 text-sm">
+                    <p>{linkSetup.ageCutoff
+                        ? 'Inherited age limits: ' + (linkSetup.minimumAge ?? 'no minimum') + ' to ' + (linkSetup.maximumAge ?? 'no maximum') + ', on ' + linkSetup.ageCutoff
+                        : 'No team age range configured. Youth safeguarding and adult registration rules still apply.'}</p>
+                    {linkSetup.declarationVersion
+                        ? <p>Club declaration: {linkSetup.declarationVersion}</p>
+                        : <button type="button" className="underline" onClick={() => setSection('Declarations')}>Configure the active club declaration</button>}
+                </div>}
+                {individualInvitation && <label>Recipient email<input className={input} required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+                <p className="text-sm text-slate-300">{individualInvitation ? 'The applicant must use the invited email address.' : 'Reusable team links always require club review.'}</p>
+                <div className="flex flex-wrap gap-2">
+                    <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !linkSetup?.declaration}>Create link</button>
+                    <button type="button" className={action} onClick={() => setIndividualInvitation(value => !value)}>
+                        {individualInvitation ? 'Use a reusable team link' : 'Prepare an individual invitation'}
+                    </button>
+                </div>
                 {issued && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description} />}
             </form>
             <section className="space-y-3">
@@ -371,6 +407,11 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
                     <button type="button" className="text-sm text-lime-300 underline" onClick={() => setSelected('')}>Back to applications</button>
                     <h4 className="text-xl font-bold">Application review</h4>
+                    {eligibility?.discrepant && <div role="status" className="rounded-xl border border-amber-700 p-4">
+                        <p className="font-semibold">Age eligibility requires review</p>
+                        <p>{eligibility.description}</p>
+                        <p>Correct an inaccurate date of birth, request a correction from the applicant, or reject the application if this team cannot accept it.</p>
+                    </div>}
                     <ol aria-label="Application progress" className="registration-review-progress grid grid-cols-4 gap-2 text-center text-xs">
                         {['Submitted', 'Under review', 'Approved', 'Added to Squad'].map((label, index) => {
                             const current = application.approved_at ? 3 : application.review_state ? -1 : 1
@@ -443,7 +484,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
                     {!application.approved_at && !application.review_state && <>
                         {!manualReview && application.guardian_conflict && !application.guardian_matches?.length && <p role="status" className="rounded-lg border border-amber-300/40 p-3 text-amber-200">
-                            These contact details overlap an existing guardian but are not eligible for reuse. If the wrong account was used, issue a fresh link to the correct applicant. Otherwise, request a correction before approving.
+                            The email address or telephone number matches an existing guardian, but the details do not support a verified match. Check the applicant’s identity and authority using your club records. Request a correction for inaccurate details, or issue a new individual invitation if the wrong account was used.
                         </p>}
                         {!manualReview && Boolean(application.guardian_matches?.length) && <label className="block">Reuse a matching guardian
                             <select className={input} value={guardian} onChange={e => setGuardian(e.target.value)}>
@@ -494,7 +535,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                                 </li>
                             </ul>
                             <label className="flex gap-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> {selfRegistration ? (application.date_of_birth ? 'I checked age eligibility, contact details and possible duplicates.' : 'I confirmed the player is 18 or over and checked contact details and possible duplicates.') : 'I checked guardian authority, contact details and possible duplicates.'}</label>
-                            <button type="button" className={action + ' bg-[#a3e635] text-[#142018]'} disabled={Boolean(approvalBlocker)}
+                            <button type="button" className={action + ' bg-[#a3e635] text-[#142018] disabled:cursor-not-allowed disabled:bg-transparent disabled:text-current'} disabled={Boolean(approvalBlocker)}
                                 onClick={() => void mutate(() => manualReview ? supabase.rpc('approve_staff_reviewed_registration', {
                                     p_org: organisationId, p_submission: application.id, p_existing_guardian: guardian || null,
                                     p_resolution: resolution || 'new', p_reason: resolutionReason || null, p_confirmed: confirmed,
@@ -505,13 +546,23 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         <label className="block">Review reason
                             <textarea className={input} maxLength={500} value={decisionReason} onChange={e => setDecisionReason(e.target.value)} />
                         </label>
-                        {(['correction_requested', 'rejected'] as const).map(decision => <button key={decision} type="button"
-                            className={action} disabled={busy || !decisionReason.trim()} onClick={() => {
-                                const label = decision === 'rejected' ? 'Reject this application?' : 'Record a correction request?'
-                                if (confirm(label)) void mutate(() => supabase.rpc('record_club_registration_review', {
-                                    p_org: organisationId, p_submission: application.id, p_decision: decision, p_reason: decisionReason,
+                        {reviewDecision && <ConfirmDialog
+                            title={reviewDecision === 'rejected' ? 'Reject application?' : 'Request a correction?'}
+                            message={reviewDecision === 'rejected'
+                                ? 'This records your reason and closes the application without enrolling the player.'
+                                : 'This records your reason and pauses approval until the application is corrected.'}
+                            confirmText={reviewDecision === 'rejected' ? 'Reject application' : 'Request correction'}
+                            onCancel={() => setReviewDecision(null)}
+                            onConfirm={() => {
+                                const decision = reviewDecision
+                                setReviewDecision(null)
+                                void mutate(() => supabase.rpc('record_club_registration_review', {
+                                    p_org: organisationId, p_submission: application.id, p_decision: decision, p_reason: decisionReason.trim(),
                                 }))
-                            }}>{decision === 'rejected' ? 'Reject application' : 'Request correction'}</button>)}
+                            }} />}
+                        {(['correction_requested', 'rejected'] as const).map(decision => <button key={decision} type="button"
+                            className={action} disabled={busy || !decisionReason.trim()}
+                            onClick={() => setReviewDecision(decision)}>{decision === 'rejected' ? 'Reject application' : 'Request correction'}</button>)}
                     </>}
                 </div>}
             </section>}

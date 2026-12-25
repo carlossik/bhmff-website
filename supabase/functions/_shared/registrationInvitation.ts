@@ -15,8 +15,8 @@ function escapeHtml(value: string) {
     })[character] ?? '')
 }
 
-export function registrationInvitationMessage({club, team, url, individual, crest, primaryColour}: {
-    club: string; team: string; url: string; individual: boolean; crest?: string | null; primaryColour?: string | null
+export function registrationInvitationMessage({club, team, season, url, individual, crest, primaryColour}: {
+    club: string; team: string; season?: string; url: string; individual: boolean; crest?: string | null; primaryColour?: string | null
 }) {
     const instructions = individual ? 'Sign in with the email address the club invited.' : 'The club will review your application. You do not need an account.'
     const colour = /^#[0-9a-f]{6}$/i.test(primaryColour ?? '') ? primaryColour! : '#14291c'
@@ -27,7 +27,7 @@ export function registrationInvitationMessage({club, team, url, individual, cres
     const ink = linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722 > 0.179 ? '#111111' : '#ffffff'
     const crestHtml = crest && /^https:\/\/[^\s]+$/i.test(crest)
         ? '<img width="48" alt="" style="display:block;margin-bottom:8px" src="' + escapeHtml(crest) + '">' : ''
-    const intro = club + ' has invited you to register for ' + team + '.'
+    const intro = club + ' has invited you to register for ' + team + (season ? ' (' + season + ')' : '') + '.'
     return {
         subject: 'Player registration invitation — ' + club.replace(/[\r\n]/g,' '),
         text: intro + '\n\n' + instructions + '\n\n' + url + '\n\nPowered by TournamentHQ',

@@ -1,3 +1,4 @@
+import { TeamRegistrationAgePolicy } from './TeamRegistrationAgePolicy'
 import { TeamBrandMark } from '../../common/TeamBrandMark'
 import { eligibilityCategories } from '../../../pages/public/ParticipantSexField'
 import {
@@ -41,6 +42,7 @@ export type TeamModalDraft = {
 }
 
 type TeamModalProps = {
+    registrationTeam?: { organisationId: string; teamId: string }
     mode: 'create' | 'edit'
     clubId: string
     teamName: string
@@ -125,6 +127,7 @@ export function TeamModal({
                               clubId,
                               teamName,
                               ageGroup,
+                              registrationTeam,
                               showPublicPlayerNames,
                               yearGroup,
                               gender,
@@ -659,6 +662,7 @@ export function TeamModal({
                             </select>
                             <span className="text-sm">Used to classify the team for registration and competition administration. Participant eligibility follows the competition rules.</span>
                         </label>
+                        {registrationTeam && <div className="sm:col-span-2"><TeamRegistrationAgePolicy {...registrationTeam} /></div>}
                         <label className={labelClassName}>
                             Division
                             <input

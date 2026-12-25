@@ -60,7 +60,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             const youth = journey === 'youth'
             const page = await browser.newPage({colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}})
             const capture = async stage => {
-                if (!screenshots || journey === 'veterans') return
+                if (!screenshots || (journey === 'veterans' && stage !== 'eligibility-warning')) return
                 await page.evaluate(() => window.scrollTo(0,0))
                 await page.screenshot({path: resolve(screenshots,journey + '-' + stage + '.png'),fullPage:true})
             }
@@ -102,7 +102,12 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             if (!youth) {
                 await dob.fill(journey === 'veterans' ? '2002-01-01' : youthDob)
                 await next()
-                await page.getByRole('alert').getByText(journey === 'veterans' ? /age requirements/ : /parent or guardian must complete/).waitFor()
+                if (journey === 'veterans') {
+                    await page.getByText(/You can submit the application for club review/).waitFor()
+                    await capture('eligibility-warning')
+                    await page.getByRole('heading',{name:'Contact details',exact:true}).waitFor()
+                    await page.getByRole('button',{name:'Back',exact:true}).click()
+                } else await page.getByRole('alert').getByText(/parent or guardian must complete/).waitFor()
             }
             await dob.fill(youth ? youthDob : journey === 'veterans' ? '1980-01-01' : '1990-01-01')
             await next()

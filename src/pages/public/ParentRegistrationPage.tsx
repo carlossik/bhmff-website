@@ -1,11 +1,12 @@
+import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
-import { resolveClubBranding } from '../../lib/clubBranding'
+import { registrationAppearance } from './registrationAppearance'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
 import { GuardianPhoneFields, GuardianPreferences, type GuardianPreference, validGuardianPhone } from '../../components/admin/Squad/GuardianDialog'
 import { PublicRegistrationWizard, type PublicRegistrationContext } from './PublicRegistrationWizard'
 import { RegistrationPhoto } from './RegistrationPhoto'
-import { useEffect, useRef, useState, type FormEvent, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 
 type RegistrationContext = {
@@ -128,7 +129,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
     }, [secret, sessionRevision])
 
     const adult = context?.registrationMode === 'adult'
-    const requiresDob = !adult || context?.minimumAge != null || context?.maximumAge != null
+    const requiresDob = branding.dateOfBirthRequired || !adult || context?.minimumAge != null || context?.maximumAge != null
 
     function change<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
         setDraft(current => ({ ...current, [key]: value }))
@@ -178,14 +179,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 (adult ? birth > adultCutoff : birth <= adultCutoff))) {
                 setError(adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.'); return
             }
-            if (context.ageCutoff && draft.dob) {
-                const cutoff = new Date(context.ageCutoff + 'T00:00:00')
-                let age = cutoff.getFullYear() - birth.getFullYear()
-                if (new Date(cutoff.getFullYear(), birth.getMonth(), birth.getDate()) > cutoff) age--
-                if ((context.minimumAge != null && age < context.minimumAge) || (context.maximumAge != null && age > context.maximumAge)) {
-                    setError('This player does not meet the team’s age eligibility.'); return
-                }
-            }
+
         }
         if (step === 1 && (!applicantEmail.trim() ||
             applicantEmail.trim().toLowerCase() !== signedInEmail.toLowerCase())) {
@@ -278,9 +272,10 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         } finally { setPassword(''); setBusy(false) }
     }
 
-    const {accent,onAccent}=resolveClubBranding(branding)
+    const appearance=registrationAppearance(branding)
+    const ageWarning = context ? registrationAgeCheck(draft.dob, context) : null
     return <main className="registration-wizard min-h-screen p-4 sm:p-8"
-        style={{'--registration-accent':accent,'--registration-action-text':onAccent} as CSSProperties}>
+        style={appearance}>
         <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-surface)] p-5 sm:p-8">
             <header className="space-y-1 text-center">
                 {branding.crest && /^https:\/\//i.test(branding.crest) &&
@@ -289,6 +284,9 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 <p className="text-lg font-semibold">Player Registration</p>
                 <p className="text-[var(--registration-progress-muted)]">{branding.team}{branding.ageGroup && ' · ' + branding.ageGroup} · {branding.season}{branding.eligibilityCategory && ' · '+eligibilityLabel(branding.eligibilityCategory)}</p>
             </header>
+            {ageWarning?.discrepant && <p role="status" className="registration-warning rounded-xl border p-3">
+                {ageWarning.description} You can submit the application for club review.
+            </p>}
             {error && <p role="alert" className="registration-validation rounded-lg border p-3">{error}</p>}
             {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
             {signIn && <form className="space-y-3" onSubmit={submitAccount}>

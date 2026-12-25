@@ -1,8 +1,9 @@
+import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
-import { resolveClubBranding } from '../../lib/clubBranding'
+import { registrationAppearance } from './registrationAppearance'
 import { ParticipantSexField, eligibilityLabel } from './ParticipantSexField'
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
@@ -15,6 +16,7 @@ export type PublicRegistrationContext = {
     club: string; team: string; season: string; ageGroup?: string; crest?: string
     primaryColour?: string; secondaryColour?: string; country?: string; individual: boolean
     registrationMode: 'youth' | 'adult'; declarationId: string; declarationVersion: string
+    theme?: import('../../theme/organisationTheme').OrganisationThemeSource; dateOfBirthRequired?: boolean
     eligibilityCategory?: string | null; declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
 }
 
@@ -67,9 +69,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const focus = useRef<HTMLHeadingElement>(null)
     const adult = context.registrationMode === 'adult'
     const stageLabels = adult ? stages : stages.map((stage, index) => index === 1 ? 'Parent or guardian details' : stage)
-    const dateRequired = !adult || context.minimumAge != null || context.maximumAge != null
+    const dateRequired = context.dateOfBirthRequired || !adult || context.minimumAge != null || context.maximumAge != null
     const crest = context.crest && /^https:\/\//i.test(context.crest) ? context.crest : ''
-    const {accent,onAccent}=resolveClubBranding(context)
+    const appearance=registrationAppearance(context)
 
     const emergencyPrimary = reuse ? contact : emergency
 
@@ -124,16 +126,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     : adult ? 'Enter a valid date of birth for an adult player.' : 'Enter a valid date of birth for a player under 18.')
                 return
             }
-            if (context.ageCutoff) {
-                const cutoff = new Date(context.ageCutoff + 'T00:00:00')
-                const birthday = new Date(cutoff.getFullYear(), birth.getMonth(), birth.getDate())
-                const age = cutoff.getFullYear() - birth.getFullYear() - Number(birthday > cutoff)
-                if (birth > cutoff || (context.minimumAge != null && age < context.minimumAge) ||
-                    (context.maximumAge != null && age > context.maximumAge)) {
-                    setError('The player does not meet the age requirements for this team.')
-                    return
-                }
-            }
+
         }
         if (step === 1) {
             const hasEmail = emailValid(contact.email)
@@ -199,8 +192,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         }
     }
 
+    const ageWarning = context ? registrationAgeCheck(player.dob, context) : null
     return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
-        style={{ '--registration-accent': accent, '--registration-action-text': onAccent } as CSSProperties}>
+        style={appearance}>
         <div className="mx-auto max-w-3xl space-y-6 rounded-[20px] bg-[var(--registration-surface)] p-4 shadow-sm sm:p-6">
             <header className="space-y-1 border-b border-[var(--registration-pending)] pb-3 text-center">
                 {crest ? <RegistrationClubCrest src={crest} />
@@ -214,6 +208,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <p className="text-sm text-[var(--registration-progress-muted)]">{context.team}{context.ageGroup ? ' · ' + context.ageGroup : ''} · {context.season}{context.eligibilityCategory && ' · '+eligibilityLabel(context.eligibilityCategory)}</p>
                 </div>
             </header>
+            {ageWarning?.discrepant && <p role="status" className="registration-warning rounded-xl border p-3">
+                {ageWarning.description} You can submit the application for club review.
+            </p>}
             {error && <p role="alert" className="registration-validation rounded-xl border p-3">{error}</p>}
             {receipt ? <section className="space-y-3" aria-label="Submission receipt">
                 <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>

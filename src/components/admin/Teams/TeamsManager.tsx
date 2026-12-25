@@ -671,6 +671,7 @@ export function TeamsManager({
 
             {showTeamModal && (
                 <TeamModal
+                    registrationTeam={isClubOrganisation && editingTeam ? { organisationId: currentOrganisation.id, teamId: editingTeam.id } : undefined}
                     mode={
                         editingTeam
                             ? 'edit'
