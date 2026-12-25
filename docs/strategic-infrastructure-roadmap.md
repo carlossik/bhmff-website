@@ -1,10 +1,19 @@
 # TournamentHQ infrastructure migration roadmap
 
-## Decision and release order
+## Owner-approved delivery sequence
 
-Complete the accepted Finance, basketball, registration, RSVP, attendance, communications and nightly quality increments through their existing release gates. Establish a verified recovery point before changing production. After those releases stabilise, freeze non-essential features and make infrastructure acceptance the priority. Academy FC is the sole acceptance tenant. Bexley Borough requires completed infrastructure acceptance and separate onboarding approval. AssureLinkCompliance remains a separate assessment and authorisation.
+This sequence supersedes all earlier delivery orders. Each phase requires explicit owner acceptance before the next phase starts. A deployment or passing test run does not constitute acceptance.
 
-## Current baseline and evidence
+1. **Registration.** Complete remediation, controlled production promotion and the owner's personal UAT. The current Academy baseline is `09e40f2` with migration `064`. Owner acceptance is pending.
+2. **WhatsApp, Email and Communications.** Start after the owner accepts registration. Complete integration, focused end-to-end checks and the owner's personal UAT. Direct registration invitation sending and provider delivery and failure tracking belong here. Live sending requires separate authorisation.
+3. **Basketball and multi-sport.** Resume only after the owner explicitly accepts both registration and Communications. Preserve candidate `6587070` and reserved migration `060`. Hold further development, tests and deployment until that gate clears, then follow the controlled production release and UAT process.
+4. **Infrastructure.** Complete assessment, migration, disaster recovery and stability improvements. Preserve existing recovery safeguards for approved releases. Hosting purchases, DNS changes and production data migration require separate approval.
+5. **Operational readiness.** Complete automated nightly regression, operational readiness and acceptance of outstanding FCFS functional parity. Use focused daytime regression checks and reuse existing tooling.
+6. **Bexley Borough FC.** Onboard only after the prior phases are accepted and the owner gives explicit go-live approval. Academy FC remains the sole pilot until then.
+
+Keep the scope focused. Avoid repeating successful tests, buying unapproved services or starting unrelated work. AssureLinkCompliance remains a separate assessment and authorisation.
+
+## Historical infrastructure inventory
 
 | Area | Observed baseline | Evidence still needed |
 | --- | --- | --- |

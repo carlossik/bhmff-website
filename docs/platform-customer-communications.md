@@ -1,5 +1,11 @@
 # Platform Customer Communications
 
+## Delivery gate and handover
+
+Start Communications after the owner explicitly accepts registration. Complete WhatsApp, Email and Communications integration, focused end-to-end testing and the owner's personal UAT. Track direct registration invitation sending and provider delivery and failure events here. Preserve the manual sharing fallback and existing sender, consent and tenant controls.
+
+Basketball stays on hold until the owner accepts both registration and Communications. Live sending and Bexley Borough onboarding require separate authorisation. The Bexley example below is a future onboarding procedure. Follow the [owner-approved delivery sequence](strategic-infrastructure-roadmap.md#owner-approved-delivery-sequence).
+
 Platform administrators can add a prospect without creating a tenant. Use an unassigned platform demo enquiry or link an existing acquisition record if available. A contact imported from either source starts with all channel permissions off. Record the communication basis or channel opt-in before sending.
 
 For Bexley Borough, add the named contact, confirm the email address and communication basis, upload the approved PDF or Word DOCX, save a draft and review the recipient and documents. Bulk drafts contain one recipient each and disable CC. Enter {{name}} for personalised email or SMS copy. WhatsApp substitutes the contact name into the approved Meta template's body variable.

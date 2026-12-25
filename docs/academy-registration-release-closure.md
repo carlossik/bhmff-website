@@ -1,5 +1,11 @@
 # Academy registration release closure
 
+## Current handover and acceptance gate
+
+Academy registration is live at `09e40f2` with migration `064`. The owner's personal registration UAT remains open. The promotion procedure below records the original pilot release and must not be used as a new deployment checklist.
+
+Communications starts only after explicit owner registration acceptance. Manual invitation sharing is available. Provider-backed sending and delivery and failure tracking are deferred to Communications. Basketball is held until the owner accepts both workstreams. Follow the [owner-approved delivery sequence](strategic-infrastructure-roadmap.md#owner-approved-delivery-sequence) for subsequent phases.
+
 ## Production ledger
 
 The linked production Supabase ledger was read without applying migrations. Registration foundation versions `20261220002800` through `20261220003400` are recorded. Versions `20261220003500` through `20261220003900` are absent. The closure candidate adds `20261220004000` through `20261220004300`. Recheck the ledger and pilot state immediately before any promotion. Do not replay the foundation or run an unrestricted database push.
