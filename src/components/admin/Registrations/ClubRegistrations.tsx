@@ -1,3 +1,4 @@
+import { RegistrationLinkActions } from './RegistrationLinkActions'
 import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
 import { registrationReviewChanged } from './usePendingRegistrations'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
@@ -55,7 +56,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [statusFilter, setStatusFilter] = useState('')
     const [workspace, setWorkspace] = useState<Workspace | null>(null)
     const [approvalDefault, setApprovalDefault] = useState<'review' | 'verified_individual'>('review')
-    const [correctionLink, setCorrectionLink] = useState('')
+    const [correctionLink, setCorrectionLink] = useState<Omit<RegistrationCommunication, 'channel'> | null>(null)
     const [teamCategories,setTeamCategories] = useState<Record<string,string | null>>({})
     const [scopeIndex, setScopeIndex] = useState('')
     const [linkSetup, setLinkSetup] = useState<LinkSetup | null>(null)
@@ -67,7 +68,6 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [email, setEmail] = useState('')
     const [mode, setMode] = useState('youth')
     const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string} | null>(null)
-    const [copyNotice,setCopyNotice] = useState('')
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
     const [linkFilter,setLinkFilter] = useState('Active')
     const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
@@ -81,6 +81,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [reviewAgePolicy, setReviewAgePolicy] = useState<{ id: string; rule: Parameters<typeof registrationAgeCheck>[1] } | null>(null)
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
+    const [applicantReason, setApplicantReason] = useState('')
     const [reviewDecision, setReviewDecision] = useState<'correction_requested' | 'rejected' | null>(null)
     const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
@@ -181,6 +182,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         })
     }
     const application = workspace?.submissions.find(item => item.id === selected)
+    const correctionDraft = correctionLink ?? (registrationDraft?.correction?.applicationId === selected ? registrationDraft : null)
     const manualReview = Boolean(application?.public_unverified)
     useEffect(() => {
         let current = true
@@ -329,7 +331,6 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="font-bold">Registration links</h3>
-                    {copyNotice && <p role="status">{copyNotice}</p>}
                     <label>Show links
                         <select className={input} value={linkFilter} onChange={event=>setLinkFilter(event.target.value)}>
                             {['All','Active','Expired','Revoked'].map(filter=><option key={filter}>{filter}</option>)}
@@ -347,28 +348,12 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-slate-300">Created {new Date(link.created_at).toLocaleString('en-GB')} · Expires {new Date(link.expires_at).toLocaleString('en-GB')}</p>
                         <div className="flex flex-wrap gap-2">
                             {status==='Active' && <>
-                                {link.distributable && <>
-                                    <button type="button" className={action} disabled={busy} onClick={()=>{
-                                        if (current) {
-                                            void (async()=>{
-                                                try {
-                                                    await navigator.clipboard.writeText(current.url)
-                                                    setCopyNotice('Registration link copied.')
-                                                } catch {
-                                                    document.querySelector<HTMLInputElement>('[aria-label="Complete registration URL"]')?.focus()
-                                                    setCopyNotice('Copy the selected registration link using your device controls.')
-                                                }
-                                            })()
-                                        } else setLinkConfirmation({link,action:'replace'})
-                                    }}>{current?'Copy Link':'Replace link for copying'}</button>
-                                    {current && onCompose && (['email','whatsapp'] as const).map(channel =>
-                                        <button key={channel} type="button" className={action} disabled={busy || (link.individual && channel === 'whatsapp')}
-                                            onClick={()=>onCompose({ organisationId, linkId:link.id, url:current.url,
-                                                club:link.club, team:link.team, season:link.season, recipient:link.recipient, channel })}>
-                                            Send via {channel === 'email' ? 'Email' : 'WhatsApp'}
-                                        </button>)}
-                                    {link.individual && current && <p className="w-full text-sm">Send this individual invitation to its bound email address.</p>}
-                                </>}
+                                {link.distributable && (current ? <RegistrationLinkActions
+                                    draft={{ organisationId, linkId:link.id, url:current.url, club:link.club, team:link.team,
+                                        season:link.season, recipient:link.recipient }} onCompose={onCompose} disabled={busy}
+                                    onCopyFallback={() => document.querySelector<HTMLInputElement>('[aria-label="Complete registration URL"]')?.focus()} />
+                                    : <button type="button" className={action} disabled={busy}
+                                        onClick={() => setLinkConfirmation({link,action:'replace'})}>Replace link for copying</button>)}
                                 <button type="button" className={action + ' text-[#fca5a5]'} disabled={busy}
                                     onClick={()=>setLinkConfirmation({link,action:'revoke'})}>Revoke Link</button>
                             </>}
@@ -409,7 +394,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 </div>}
                 {!application && !filtered.length && <p className="p-3 text-slate-300">No applications match these filters.</p>}
                 {!application && filtered.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
-                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingApplication(false); setGuardian(''); setConfirmed(false); setDecisionReason(''); setCorrectionLink('') }}>
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingApplication(false); setGuardian(''); setConfirmed(false); setDecisionReason(''); setApplicantReason(''); setCorrectionLink(null) }}>
                     <strong className="block">{row.player_first_name} {row.player_last_name}</strong>
                     <span className="mr-2 text-sm text-slate-300">{row.team}</span>
                     <StatusBadge status={row.approved_at ? 'approved' : row.review_state === 'rejected' ? 'rejected' : 'pending'} label={statusOf(row)} />
@@ -441,7 +426,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     {application.approved_at && <div className="rounded-xl bg-[#17291c] p-4 text-[#86efac]" role="status">
                         <strong>Player successfully registered</strong>
                         <p>{application.player_first_name} {application.player_last_name} has been added to the Squad.</p>
-                        <RegistrationConfirmationStatus organisationId={organisationId} submissionId={application.id} />
+
                     </div>}
                     <header className="flex items-center gap-4 rounded-xl bg-[#17291c] p-4">
                         {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
@@ -458,6 +443,8 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-[#aabcaf]">Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
                             {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
                     </section>
+                    <RegistrationConfirmationStatus key={application.id+':'+(application.approved_at ?? application.review_state ?? '')}
+                        organisationId={organisationId} submissionId={application.id} />
                     <details className="space-y-1 rounded-xl bg-[#17291c] p-4">
                         <summary className="cursor-pointer font-bold">Signed declaration</summary>
                         <p>Signed by {application.signature_name} · Declaration {application.version}</p>
@@ -465,15 +452,30 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
                         <button type="button" className={action} disabled={busy} onClick={() => {
-                            setCorrectionLink('')
-                            void mutate(() => supabase.rpc('issue_club_registration_correction', { p_org: organisationId, p_submission: application.id }), data => {
-                                const result = (data as { secret: string }[])?.[0]
-                                if (result) setCorrectionLink(location.origin + '/register/player#token=' + result.secret)
-                            })
+                            setCorrectionLink(null)
+                            void mutate(async () => {
+                                const issued = await supabase.rpc('issue_club_registration_correction', { p_org: organisationId, p_submission: application.id })
+                                const result = issued.data?.[0]
+                                if (issued.error || !result) return issued
+                                const context = await supabase.rpc('registration_correction_communication_context', {
+                                    p_org: organisationId, p_link: result.link_id, p_secret: result.secret, p_application: application.id,
+                                })
+                                return { error: context.error, data: context.data ? {
+                                    organisationId, linkId: result.link_id, url: location.origin + '/register/player#token=' + result.secret,
+                                    club: context.data.club, team: context.data.team, season: context.data.season, recipient: context.data.email,
+                                    correction: { applicationId: application.id, whatsapp: context.data.whatsapp },
+                                } : null }
+                            }, data => setCorrectionLink(data as Omit<RegistrationCommunication,'channel'> | null))
                         }}>Create private correction link</button>
-                        {correctionLink && <label className="block">Copy the correction link for the original applicant
-                            <input className={input} readOnly value={correctionLink} onFocus={event => event.target.select()} />
-                        </label>}
+                        {correctionDraft && <section className="space-y-3 rounded-xl border border-[var(--organisation-border)] bg-[var(--organisation-surface)] p-4">
+                            <h5 className="font-semibold">Private correction link created</h5>
+                            <p>Send the link to the original applicant. The message directs them to the secure registration portal.</p>
+                            <label className="block">Secure correction link
+                                <input id="secure-correction-link" className={input} readOnly value={correctionDraft.url} onFocus={event => event.target.select()} />
+                            </label>
+                            <RegistrationLinkActions draft={correctionDraft} onCompose={onCompose} disabled={busy}
+                                onCopyFallback={() => document.getElementById('secure-correction-link')?.focus()} />
+                        </section>}
                     </div>}
                     {manualReview && !application.approved_at && application.review_state !== 'rejected' && (editingApplication
                         ? <StaffRegistrationCorrection key={application.id} organisationId={organisationId} submissionId={application.id}
@@ -556,6 +558,14 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <label className="block">Review reason
                             <textarea className={input} maxLength={500} value={decisionReason} onChange={e => setDecisionReason(e.target.value)} />
                         </label>
+                        <label className="block">Applicant-facing rejection reason
+                            <select className={input} value={applicantReason} onChange={event => setApplicantReason(event.target.value)}>
+                                <option value="">Select a reason to reject the application</option>
+                                <option value="age">Does not meet the team age requirements</option>
+                                <option value="capacity">No registration place available</option>
+                                <option value="incomplete">Required registration information could not be confirmed</option>
+                            </select>
+                        </label>
                         {reviewDecision && <ConfirmDialog
                             title={reviewDecision === 'rejected' ? 'Reject application?' : 'Request a correction?'}
                             message={reviewDecision === 'rejected'
@@ -566,12 +576,17 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             onConfirm={() => {
                                 const decision = reviewDecision
                                 setReviewDecision(null)
-                                void mutate(() => supabase.rpc('record_club_registration_review', {
-                                    p_org: organisationId, p_submission: application.id, p_decision: decision, p_reason: decisionReason.trim(),
-                                }))
+                                void mutate(() => decision === 'rejected'
+                                    ? supabase.rpc('reject_club_registration_with_outcome', {
+                                        p_org: organisationId, p_submission: application.id, p_internal_reason: decisionReason.trim(),
+                                        p_applicant_reason: applicantReason,
+                                    })
+                                    : supabase.rpc('record_club_registration_review', {
+                                        p_org: organisationId, p_submission: application.id, p_decision: decision, p_reason: decisionReason.trim(),
+                                    }))
                             }} />}
                         {(['correction_requested', 'rejected'] as const).map(decision => <button key={decision} type="button"
-                            className={action} disabled={busy || !decisionReason.trim()}
+                            className={action} disabled={busy || !decisionReason.trim() || (decision === 'rejected' && !applicantReason)}
                             onClick={() => setReviewDecision(decision)}>{decision === 'rejected' ? 'Reject application' : 'Request correction'}</button>)}
                     </>}
                 </div>}

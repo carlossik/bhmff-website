@@ -88,6 +88,7 @@ export type SendCommunicationInput = {
      */
     channels?: CommunicationChannel[]
     registrationUrl?: string
+    registrationLinkId?: string
     registrationConsentConfirmed?: boolean
     whatsappConsentConfirmed?: boolean
     whatsappTemplate?: { name: string; language: string; parameters: Record<string, string> }

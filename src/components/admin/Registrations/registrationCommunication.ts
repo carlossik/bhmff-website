@@ -6,5 +6,6 @@ export type RegistrationCommunication = {
     team: string
     season: string
     recipient: string | null
+    correction?: { applicationId: string; whatsapp: string | null }
     channel: 'email' | 'whatsapp'
 }

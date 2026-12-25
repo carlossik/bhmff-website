@@ -932,11 +932,12 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 organisationId={currentOrganisation.id}
                 organisationName={currentOrganisation.name}
                 recipients={[]}
-                title="Registration invitation"
+                title={registrationDraft.correction ? "Registration correction request" : "Registration invitation"}
                 fixedChannel={registrationDraft.channel}
                 registrationDraft={registrationDraft}
                 onRegistrationChannel={onRegistrationChannel}
-                sourceType="registration_invitation" sourceId={registrationDraft.linkId}
+                sourceType={registrationDraft.correction ? "registration_correction" : "registration_invitation"}
+                sourceId={registrationDraft.correction?.applicationId ?? registrationDraft.linkId}
                 onClose={() => setRegistrationComposerOpen(false)}
                 onSent={() => {
                     setRegistrationComposerOpen(false)

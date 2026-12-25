@@ -38,3 +38,27 @@ export function registrationInvitationMessage({club, team, season, url, individu
         whatsappParameters: { 'body:1':'Parent or player', 'body:2':club, 'body:3':team, 'body:4':url },
     }
 }
+
+
+export const registrationCorrectionTemplate = {
+    ...registrationInvitationTemplate,
+    name: 'player_registration_correction',
+    components: [{
+        type: 'BODY',
+        text: 'Hello {{1}}, {{2}} needs you to review your registration for {{3}}. Open your secure registration link to review and resubmit: {{4}}.',
+        example: registrationInvitationTemplate.components[0].example,
+    }],
+} as const
+
+export function registrationCorrectionMessage({ club, team, season, url }: {
+    club: string; team: string; season: string; url: string
+}) {
+    const subject = 'Registration update requested — ' + club.replace(/[\r\n]/g, ' ')
+    const text = club + ' has asked you to review your registration for ' + team + ' (' + season + ').' +
+        '\n\nOpen your private registration link and follow the instructions to review and resubmit. Do not forward this link.' +
+        '\n\n' + url + '\n\nPowered by TournamentHQ'
+    return {
+        subject, text,
+        whatsappParameters: { 'body:1':'Parent or player', 'body:2':club, 'body:3':team, 'body:4':url },
+    }
+}

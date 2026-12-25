@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 
+type Outcome = { outcome: string; occurred_at: string; applicant_reason?: string }
+const outcomeLabels: Record<string,string> = {
+    submitted:'Application submitted',resubmitted:'Application resubmitted',enrolled:'Added to Squad',
+    correction_requested:'Correction requested',rejected:'Application rejected',
+}
 type Status = { channel: string; status: string; detail?: string; created_at?: string }
-const labels: Record<string,string> = {queued:'Queued · live sending disabled',unavailable:'Unavailable',
+const labels: Record<string,string> = {queued:'Queued',unavailable:'Recipient or channel requires review',
+    permission_required:'Communication permission required',recipient_review_required:'Recipient verification required',
+    delivered:'Delivered',provider_not_configured:'Provider not configured',template_unavailable:'Approved template unavailable',
     sending:'Sending',sent:'Accepted by provider',failed:'Failed',unconfirmed:'Delivery unconfirmed'}
 
 export function RegistrationConfirmationStatus({ organisationId, submissionId, memberId, overview = false }: {
     organisationId: string; submissionId?: string; memberId?: string; overview?: boolean
 }) {
+    const [outcomes,setOutcomes] = useState<Outcome[]>([])
     const [items,setItems] = useState<Status[] | null>(null)
     const [busy,setBusy] = useState(false)
     const [notice,setNotice] = useState('')
@@ -23,6 +31,9 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
     }
     useEffect(()=>{
         let active=true
+        setOutcomes([])
+        if (submissionId) void supabase.rpc('list_club_registration_outcomes',{p_org:organisationId,p_submission:submissionId})
+            .then(({data,error})=>{if(active&&!error)setOutcomes(data ?? [])})
         void supabase.rpc('list_registration_confirmations',{
             p_org:organisationId,p_submission:submissionId ?? null,p_member:memberId ?? null,
         }).then(({data,error})=>{if(active&&!error)setItems(data ?? [])})
@@ -30,6 +41,12 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
     },[organisationId,submissionId,memberId])
     return <section aria-label="Registration communications" className="space-y-2">
         <h3 className="font-bold">{overview ? 'Registration confirmation' : 'Registration communications'}</h3>
+        {outcomes.length>0 && <ul className="space-y-1 text-sm">
+            {outcomes.map(item => <li key={item.outcome}>
+                {outcomeLabels[item.outcome] ?? item.outcome} · {new Date(item.occurred_at).toLocaleString('en-GB')}
+                {item.applicant_reason && <p>Applicant-facing reason. {item.applicant_reason}</p>}
+            </li>)}
+        </ul>}
         {!items?.length && <p className="text-sm text-[#aabcaf]">{items?'No registration confirmation recorded.':'Checking registration confirmations…'}</p>}
         {items?.map(item=><div key={item.channel} className="border-t border-[#304335] pt-2">
             <p className="flex flex-wrap justify-between gap-2"><span>{item.channel==='email'?'Email confirmation':'WhatsApp confirmation'}</span>

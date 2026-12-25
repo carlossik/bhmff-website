@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
-import { registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
+import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
 test('manages Academy invitations without exposing saved link secrets or using native confirmation', async () => {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
@@ -18,14 +18,19 @@ test('manages Academy invitations without exposing saved link secrets or using n
         submitted_at:'2026-01-02',date_of_birth:null,public_unverified:true,relationship_type:'self',guardian_name:'Synthetic Adult'}
       const youth={...adult,id:'youth',player_last_name:'Youth',relationship_type:'mother'}
       const veterans={...adult,id:'veterans',player_last_name:'Veterans'}
-      const submissions=[adult,youth,veterans]
+      const correction={...youth,id:'correction',player_last_name:'Correction',review_state:'correction_requested',
+        review_reason:'Sensitive internal fixture note',verified_email:'original@example.invalid'}
+      const submissions=[adult,youth,veterans,correction]
       export const supabase={
         rpc:async(name,args)=>{
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
-          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='search_registration_publication_content') return {data:[]}
+          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
           if(name==='get_public_registration_review') return {data:null}
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}
+          if(name==='issue_club_registration_correction') return {data:[{link_id:'correction-link',secret:'c'.repeat(64)}]}
+          if(name==='registration_correction_communication_context') return {data:{club:'Synthetic Academy FC',team:'Test Team A',
+            season:'2026/27',email:'original@example.invalid',whatsapp:'+233241234567'}}
           if(name==='record_club_registration_review'){return {data:null}}
           if(name==='registration_review_requires_dob') return {data:args.p_submission!=='adult'}
           if(name==='approve_staff_reviewed_registration'){
@@ -74,7 +79,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
                         getProviderStatus:async()=>[{channel:'email',provider:'resend',configured:true,dryRun:false,
                             replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
                             configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
-                        whatsAppAction:async()=>({templates:[${JSON.stringify(registrationInvitationTemplate)}]}),
+                        whatsAppAction:async()=>({templates:[${JSON.stringify(registrationInvitationTemplate)},${JSON.stringify(registrationCorrectionTemplate)}]}),
                         send:async input=>{window.testDelivery=input;return {accepted:1,failed:0,skipped:0}}
                     }`
                 if(id==='\0distribution-fixture') return `
@@ -225,6 +230,37 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await eligibility.check()
         await approve.click()
         await page.getByText('Synthetic Adult has been added to the Squad.').waitFor()
+        await page.getByRole('button',{name:'Back to applications'}).click()
+        await page.getByRole('button',{name:/Synthetic Correction/}).click()
+        await page.getByRole('button',{name:'Create private correction link'}).click()
+        const privateLink=await page.getByLabel('Secure correction link').inputValue()
+        await page.getByRole('button',{name:'Copy Link',exact:true}).click()
+        assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),privateLink)
+        await screenshot('correction-link-mobile')
+        await page.setViewportSize({width:1280,height:950})
+        await screenshot('correction-link-desktop')
+        await page.getByRole('button',{name:'Send via Email'}).click()
+        const correctionComposer=page.getByRole('dialog',{name:'Registration correction request'})
+        assert.equal(await correctionComposer.getByLabel('Recipient email').inputValue(),'original@example.invalid')
+        assert.equal(await correctionComposer.getByLabel('Recipient email').getAttribute('readonly'),'')
+        assert.match(await correctionComposer.getByLabel('Subject').inputValue(),/Registration update requested/)
+        const correctionBody=await correctionComposer.getByPlaceholder('Write your message…').inputValue()
+        assert.ok(correctionBody.includes(privateLink))
+        assert.ok(!correctionBody.includes('Sensitive internal fixture note'))
+        await screenshot('correction-email-desktop')
+        await page.setViewportSize({width:390,height:880})
+        await correctionComposer.getByRole('button',{name:'WhatsApp',exact:true}).click()
+        const boundPhone=correctionComposer.getByLabel('Recipient mobile number')
+        assert.equal(await boundPhone.inputValue(),'+233241234567')
+        assert.equal(await boundPhone.isDisabled(),true)
+        await screenshot('correction-whatsapp-mobile')
+        await correctionComposer.getByLabel('The recipient agreed to receive this invitation.').check()
+        await correctionComposer.getByRole('button',{name:'Send message'}).click()
+        const correctionDelivery=await page.evaluate(()=>window.testDelivery)
+        assert.equal(correctionDelivery.sourceType,'registration_correction')
+        assert.equal(correctionDelivery.sourceId,'correction')
+        assert.equal(correctionDelivery.registrationLinkId,'correction-link')
+        assert.equal(correctionDelivery.whatsappTemplate.parameters['body:4'],privateLink)
         const fallback=await browser.newPage({locale:'en'})
         await fallback.route('**/.netlify/functions/telephone-region',route=>route.fulfill({status:503}))
         await fallback.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test?telephone')

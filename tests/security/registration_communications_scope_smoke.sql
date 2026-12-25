@@ -1,10 +1,12 @@
--- Run after migration 065 in the disposable synthetic Academy database.
+-- Run after migrations 065 and 066 in the disposable synthetic Academy database.
 do $test$
 declare
     source public.club_registration_links;
     actor uuid;
     reusable record;
     individual record;
+    correction record;
+    applicant uuid;
 begin
     select l.* into strict source from public.club_registration_links l
     join public.organisations o on o.id=l.organisation_id and o.name='Synthetic Academy FC'
@@ -31,6 +33,35 @@ begin
       values(source.organisation_id,source.team_id,'guardian','Synthetic Opt-out','optout@example.invalid',false);
     if public.validate_registration_communication(source.organisation_id,reusable.link_id,reusable.secret,'email','optout@example.invalid') is not null then
         raise exception 'Email opt-out was bypassed';
+    end if;
+    applicant:=public.submit_public_club_registration(reusable.secret,gen_random_uuid(),source.declaration_id,
+        'Synthetic','Correction Invitation',(current_date-interval '14 years')::date,'Synthetic Guardian',
+        'original@example.invalid','+233241234567','parent','Synthetic Guardian',true,true,true,false,'email',null,
+        '{"emergencyPrimary":{"name":"Synthetic Contact","relationship":"Friend","phone":"+447400123456"},
+          "medical":{"choice":"none"},"media":{"website":false,"social":false,"highlights":false,"livestream":false,"promotion":false},
+          "playerAddress":{"country":"GB","postcode":"SW1A 1AA","line1":"1 Example Street","town":"London"},
+          "guardianAddress":{"country":"GB","postcode":"SW1A 1AA","line1":"1 Example Street","town":"London"}}'::jsonb);
+    perform public.record_club_registration_review(source.organisation_id,applicant,'correction_requested','Synthetic confidential staff note');
+    select * into strict correction from public.issue_club_registration_correction(source.organisation_id,applicant);
+    if public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'email','original@example.invalid',applicant) is null
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'whatsapp','+233241234567',applicant) is null
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'email','wrong@example.invalid',applicant) is not null
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'whatsapp','+233241234568',applicant) is not null
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'email','original@example.invalid',gen_random_uuid()) is not null
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'email','original@example.invalid') is not null then
+        raise exception 'Correction capability applicant binding failed';
+    end if;
+    begin
+        perform public.reject_club_registration_with_outcome(source.organisation_id,applicant,'Synthetic confidential staff note',null);
+        raise exception 'Rejection accepted without an applicant-facing reason';
+    exception when invalid_parameter_value then null;
+    end;
+    perform public.reject_club_registration_with_outcome(source.organisation_id,applicant,'Synthetic confidential staff note','age');
+    if (select count(*) from public.club_registration_outcome_events where submission_id=applicant)<>3
+        or not exists(select from public.club_registration_outcome_events where submission_id=applicant and outcome='rejected'
+            and applicant_reason like 'The applicant does not%' and applicant_reason not like '%confidential%')
+        or public.validate_registration_communication(source.organisation_id,correction.link_id,correction.secret,'email','original@example.invalid',applicant) is not null then
+        raise exception 'Outcome event or closed correction guard failed';
     end if;
     perform public.revoke_club_registration_link(source.organisation_id,reusable.link_id);
     if public.validate_registration_communication(source.organisation_id,reusable.link_id,reusable.secret,'email','new@example.invalid') is not null then

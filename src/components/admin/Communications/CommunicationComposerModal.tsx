@@ -1,7 +1,7 @@
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { parseTelephone } from '../../../lib/telephone'
-import { registrationInvitationMessage, registrationInvitationTemplate } from '../../../../supabase/functions/_shared/registrationInvitation'
+import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationMessage, registrationInvitationTemplate } from '../../../../supabase/functions/_shared/registrationInvitation'
 import {
     useEffect,
     useMemo,
@@ -191,10 +191,11 @@ export function CommunicationComposerModal({
         useState(defaultTemplateCode ?? '')
     const [messageBody, setMessageBody] =
         useState(initialMessageBody)
-    const invitation = useMemo(() => registrationDraft ? registrationInvitationMessage({
-        ...registrationDraft, individual: Boolean(registrationDraft.recipient),
-    }) : null, [registrationDraft])
-    const [recipientAddress, setRecipientAddress] = useState(registrationDraft?.recipient ?? '')
+    const invitation = useMemo(() => registrationDraft
+        ? registrationDraft.correction ? registrationCorrectionMessage(registrationDraft)
+            : registrationInvitationMessage({ ...registrationDraft, individual: Boolean(registrationDraft.recipient) })
+        : null, [registrationDraft])
+    const [recipientAddress, setRecipientAddress] = useState((fixedChannel === 'whatsapp' ? registrationDraft?.correction?.whatsapp : registrationDraft?.recipient) ?? '')
     const [registrationConsent, setRegistrationConsent] = useState(false)
     const [emailSubject, setEmailSubject] = useState(invitation?.subject ?? '')
     const registrationPhone = parseTelephone(recipientAddress)?.number
@@ -219,6 +220,7 @@ export function CommunicationComposerModal({
     const [whatsAppConsent, setWhatsAppConsent] = useState(false)
     const [whatsAppLoading, setWhatsAppLoading] = useState(false)
     const selectedWhatsAppTemplate = whatsAppTemplates.find((item) => `${item.name}|${item.language}` === whatsAppTemplateKey) ?? null
+    const expectedRegistrationTemplate = registrationDraft?.correction ? registrationCorrectionTemplate : registrationInvitationTemplate
     const usesClubWhatsApp = selectedChannel === 'whatsapp' && providers.some((item) => item.channel === 'whatsapp' && item.provider === 'meta')
 
     useEffect(() => {
@@ -235,9 +237,9 @@ export function CommunicationComposerModal({
             if (active) {
                 setWhatsAppTemplates(items)
                 const template = registrationDraft ? items.find(item =>
-                    item.name === registrationInvitationTemplate.name && item.language === registrationInvitationTemplate.language &&
+                    item.name === expectedRegistrationTemplate.name && item.language === expectedRegistrationTemplate.language &&
                     item.category === 'UTILITY' && item.components.filter(part => part.type.toUpperCase() === 'BODY').length === 1 &&
-                    item.components.find(part => part.type.toUpperCase() === 'BODY')?.text === registrationInvitationTemplate.components[0].text)
+                    item.components.find(part => part.type.toUpperCase() === 'BODY')?.text === expectedRegistrationTemplate.components[0].text)
                     : fixtureUpdateTemplate(items)
                 if (template && invitation && registrationDraft) setWhatsAppParameters({
                     ...invitation.whatsappParameters, 'body:3': registrationDraft.team + ' (' + registrationDraft.season + ')',
@@ -249,7 +251,7 @@ export function CommunicationComposerModal({
             if (active) setError(caught instanceof Error ? caught.message : 'Unable to load approved WhatsApp templates.')
         }).finally(() => { if (active) setWhatsAppLoading(false) })
         return () => { active = false }
-    }, [open, organisationId, competitionId, usesClubWhatsApp, registrationDraft, invitation])
+    }, [open, organisationId, competitionId, usesClubWhatsApp, registrationDraft, invitation, expectedRegistrationTemplate])
 
     useEffect(() => {
         if (!open) return
@@ -485,7 +487,7 @@ export function CommunicationComposerModal({
                     selectedTemplate?.code ?? null,
                 messageClass: 'service',
                 sourceType,
-                ...(registrationDraft ? { registrationUrl: registrationDraft.url, registrationConsentConfirmed: registrationConsent } : {}),
+                ...(registrationDraft ? { registrationUrl: registrationDraft.url, registrationConsentConfirmed: registrationConsent, registrationLinkId: registrationDraft.linkId } : {}),
                 sourceId,
                 routingMode: 'explicit',
                 channels: [selectedChannel],
@@ -620,14 +622,14 @@ export function CommunicationComposerModal({
                             </p>}
                             {registrationDraft && <section className="space-y-3">
                                 <div className="flex gap-2">
-                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'email'} onClick={() => onRegistrationChannel?.('email')}>Email</button>
-                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'whatsapp' || Boolean(registrationDraft.recipient)} onClick={() => onRegistrationChannel?.('whatsapp')}>WhatsApp</button>
+                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'email' || Boolean(registrationDraft.correction && !registrationDraft.recipient)} onClick={() => onRegistrationChannel?.('email')}>Email</button>
+                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'whatsapp' || (registrationDraft.correction ? !registrationDraft.correction.whatsapp : Boolean(registrationDraft.recipient))} onClick={() => onRegistrationChannel?.('whatsapp')}>WhatsApp</button>
                                 </div>
                                 {fixedChannel === 'email' ? <label className="block">Recipient email
                                     <input type="email" readOnly={Boolean(registrationDraft.recipient)} disabled={sending} value={recipientAddress}
                                         className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1710] p-3" onChange={event => setRecipientAddress(event.target.value)} />
                                 </label> : <InternationalTelephoneInput label="Recipient mobile number" value={recipientAddress}
-                                    onChange={setRecipientAddress} fieldClassName="mt-2 rounded-lg border border-white/10 bg-[#0b1710] p-3" disabled={sending} />}
+                                    onChange={setRecipientAddress} fieldClassName="mt-2 rounded-lg border border-white/10 bg-[#0b1710] p-3" disabled={sending || Boolean(registrationDraft.correction)} />}
                                 <label className="flex gap-2"><input type="checkbox" checked={registrationConsent}
                                     disabled={sending} onChange={event => setRegistrationConsent(event.target.checked)} />
                                     The recipient agreed to receive this invitation.
@@ -636,7 +638,7 @@ export function CommunicationComposerModal({
                             </section>}
                             {fixedChannel === 'email' && <label className="block text-sm font-bold text-slate-300">
                                 Subject
-                                <input value={emailSubject} onChange={event => setEmailSubject(event.target.value)} maxLength={200}
+                                <input readOnly={Boolean(registrationDraft?.correction)} value={emailSubject} onChange={event => setEmailSubject(event.target.value)} maxLength={200}
                                     placeholder={previewSubject ?? 'Email subject'} className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1710] p-3 text-white" />
                             </label>}
                             {!usesClubWhatsApp && isGeneralMessage && (
@@ -645,6 +647,7 @@ export function CommunicationComposerModal({
                                         Message
                                     </label>
                                     <textarea
+                                        readOnly={Boolean(registrationDraft?.correction)}
                                         value={messageBody}
                                         onChange={(event) =>
                                             setMessageBody(event.target.value)
