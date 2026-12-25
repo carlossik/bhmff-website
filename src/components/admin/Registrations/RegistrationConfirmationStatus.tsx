@@ -50,6 +50,7 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
         setAvailability(null)
         void supabase.functions.invoke('communications',{body:{action:'provider_status',organisationId}})
             .then(({data,error})=>{if(active&&!error&&Array.isArray(data?.providers))setAvailability(data.providers)})
+            .catch(()=>{if(active)setAvailability(null)})
         void supabase.rpc('list_registration_outcome_deliveries',{
             p_org:organisationId,p_submission:submissionId ?? null,p_member:memberId ?? null,
         }).then(({data,error})=>{if(active&&!error)setDispatches(data ?? [])})

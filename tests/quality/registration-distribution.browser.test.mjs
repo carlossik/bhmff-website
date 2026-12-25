@@ -24,7 +24,8 @@ test('manages Academy invitations without exposing saved link secrets or using n
       export const supabase={
         rpc:async(name,args)=>{
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
-          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='list_registration_outcome_deliveries'||name==='search_registration_publication_content') return {data:[]}
+          if(name==='list_registration_outcome_deliveries') return {data:[{id:'test-event',outcome:'rejected',channel:'whatsapp',status:'permission_required'}]}
+          if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
           if(name==='get_public_registration_review') return {data:null}
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}
@@ -55,7 +56,13 @@ test('manages Academy invitations without exposing saved link secrets or using n
         },
         from:()=>{const query={select:()=>query,eq:()=>query,is:()=>query,in:()=>query,
             then:resolve=>resolve({data:[],count:0})};return query},
-        functions:{invoke:()=>{throw new Error('Live invocation was attempted')}},
+        functions:{invoke:async(name,options)=>{
+          if(name==='communications'&&options?.body?.action==='provider_status') return {data:{providers:[
+            {channel:'email',registrationOutcomeDispatchEnabled:false,organisationChannelEnabled:false,configured:false},
+            {channel:'whatsapp',registrationOutcomeDispatchEnabled:false,organisationChannelEnabled:false,configured:false},
+          ]}}
+          throw new Error('Live invocation was attempted')
+        }},
       }
     `
     const server=await createServer({
@@ -213,6 +220,10 @@ test('manages Academy invitations without exposing saved link secrets or using n
             await page.getByRole('button',{name:new RegExp('Synthetic '+name)}).click()
             await page.getByText('Record the player’s date of birth to check the registration age requirements.').waitFor()
             assert.equal(await approve.isDisabled(),true)
+            const status=page.getByRole('region',{name:'Registration communications'})
+            await status.getByText('Automatic sending disabled',{exact:true}).waitFor()
+            await status.getByText('No delivery attempt',{exact:true}).waitFor()
+            await status.getByText(/Communication permission required/).waitFor()
             await page.getByRole('button',{name:'Back to applications'}).click()
         }
         await page.getByRole('button',{name:/Synthetic Adult/}).click()
