@@ -205,12 +205,23 @@ When('the guardian signs the declaration and submits',async function() {
     this.attach(JSON.stringify({submission:this.submission,request:this.requestId,apiStatus:response.status()}),'application/json')
 })
 
-Then('staff can verify, approve and find exactly one enrolment',async function() {
+Then('the verified submission can be claimed and held without sending',async function() {
     const args={p_secret:this.secret,p_request:this.requestId,p_submission:this.submission}
     const challenge=await rpc(this.service,'issue_public_registration_email_challenge',args)
     assert.ok(challenge?.code,'Local challenge generation failed')
     // A synthetic test sink uses the code directly. No SMTP or provider is contacted.
     assert.equal(await rpc(this.guardian.user,'verify_public_registration_email',{...args,p_code:challenge.code}),true)
+    sql(`insert into public.communication_settings(organisation_id,email_enabled,whatsapp_enabled)
+values(${quoted(this.org)},true,false) on conflict(organisation_id) do update set email_enabled=true,whatsapp_enabled=false;`)
+    const job=await rpc(this.service,'claim_registration_outcome_delivery',{p_channel:'email'})
+    assert.equal(job?.submission_id,this.submission)
+    assert.equal(await rpc(this.service,'finish_leased_registration_outcome',{
+        p_delivery:job.id,p_claimed_at:job.claimed_at,p_status:'blocked',p_detail:'Synthetic acceptance provider disabled',
+    }),true)
+    this.delivery=job.id
+})
+
+Then('staff can review, approve and find exactly one enrolment',async function() {
     const workspace=await rpc(this.staff.user,'list_club_registration_workspace',{p_org:this.org})
     this.application=workspace.submissions.find(row=>row.id===this.submission)
     assert.ok(this.application?.photo_path)
@@ -263,15 +274,10 @@ Then('only authorised staff can retrieve its photograph',async function() {
 Then('the submission and approval have outcome records with delivery held',async function() {
     const events=JSON.parse(sql(`select json_agg(outcome order by occurred_at) from public.club_registration_outcome_events where submission_id=${quoted(this.submission)};`))
     assert.deepEqual(events,['submitted','enrolled'])
-    sql(`insert into public.communication_settings(organisation_id,email_enabled,whatsapp_enabled)
-values(${quoted(this.org)},true,false) on conflict(organisation_id) do update set email_enabled=true,whatsapp_enabled=false;`)
-    const job=await rpc(this.service,'claim_registration_outcome_delivery',{p_channel:'email'})
-    assert.equal(job?.submission_id,this.submission)
-    assert.equal(await rpc(this.service,'finish_leased_registration_outcome',{
-        p_delivery:job.id,p_claimed_at:job.claimed_at,p_status:'blocked',p_detail:'Synthetic acceptance provider disabled',
-    }),true)
-    assert.equal(sql(`select status from public.club_registration_outcome_deliveries where id=${quoted(job.id)} and message_id is null;`),'blocked')
-    this.attach(JSON.stringify({submission:this.submission,events,delivery:job.id,status:'blocked',providerCalled:false}),'application/json')
+    assert.equal(sql(`select status from public.club_registration_outcome_deliveries where id=${quoted(this.delivery)} and message_id is null;`),'blocked')
+    // Manual creation of a reusable-link guardian preserves the club contact's messaging restrictions.
+    assert.equal(await rpc(this.service,'claim_registration_outcome_delivery',{p_channel:'email'}),null)
+    this.attach(JSON.stringify({submission:this.submission,events,delivery:this.delivery,status:'blocked',providerCalled:false}),'application/json')
 })
 
 After({tags:'@local-api'},async function({result}) {

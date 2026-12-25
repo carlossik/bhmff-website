@@ -7,6 +7,7 @@ Feature: Youth registration on local services
     And the guardian records contact, medical and media choices
     And the guardian saves a review edit and cancels another
     And the guardian signs the declaration and submits
-    Then staff can verify, approve and find exactly one enrolment
+    Then the verified submission can be claimed and held without sending
+    And staff can review, approve and find exactly one enrolment
     And only authorised staff can retrieve its photograph
     And the submission and approval have outcome records with delivery held
