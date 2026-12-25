@@ -7,6 +7,8 @@ const outcomeLabels: Record<string,string> = {
     correction_requested:'Correction requested',rejected:'Application rejected',
 }
 type Status = { id?: string; outcome?: string; channel: string; status: string; detail?: string; created_at?: string }
+type DispatchAvailability = { channel: string; registrationOutcomeDispatchEnabled: boolean; organisationChannelEnabled: boolean; configured: boolean }
+const beforeDelivery = new Set(['pending','permission_required','recipient_review_required','provider_not_configured'])
 const labels: Record<string,string> = {pending:'Pending',claimed:'Processing',blocked:'Needs attention',queued:'Queued',unavailable:'Recipient or channel requires review',
     permission_required:'Communication permission required',recipient_review_required:'Recipient verification required',
     delivered:'Delivered',provider_not_configured:'Provider not configured',template_unavailable:'Approved template unavailable',
@@ -18,6 +20,7 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
     const [outcomes,setOutcomes] = useState<Outcome[]>([])
     const [items,setItems] = useState<Status[] | null>(null)
     const [dispatches,setDispatches] = useState<Status[]>([])
+    const [availability,setAvailability] = useState<DispatchAvailability[] | null>(null)
     const [busy,setBusy] = useState(false)
     const [notice,setNotice] = useState('')
     async function retry(channel: string) {
@@ -44,6 +47,9 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
         let active=true
         setOutcomes([])
         setDispatches([])
+        setAvailability(null)
+        void supabase.functions.invoke('communications',{body:{action:'provider_status',organisationId}})
+            .then(({data,error})=>{if(active&&!error&&Array.isArray(data?.providers))setAvailability(data.providers)})
         void supabase.rpc('list_registration_outcome_deliveries',{
             p_org:organisationId,p_submission:submissionId ?? null,p_member:memberId ?? null,
         }).then(({data,error})=>{if(active&&!error)setDispatches(data ?? [])})
@@ -62,12 +68,26 @@ export function RegistrationConfirmationStatus({ organisationId, submissionId, m
                 {item.applicant_reason && <p>Applicant-facing reason. {item.applicant_reason}</p>}
             </li>)}
         </ul>}
+        <div className="rounded-xl border border-[#304335] p-3 text-sm">
+            <p className="font-semibold">{availability?.length && availability.every(item=>!item.registrationOutcomeDispatchEnabled)
+                ? 'Automatic sending disabled' : 'Automatic dispatch availability'}</p>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[#aabcaf]">
+                {['email','whatsapp'].map(channel=>{
+                    const item=availability?.find(provider=>provider.channel===channel)
+                    return <p key={channel}>{channel==='email'?'Email':'WhatsApp'} · {!item ? 'Availability unavailable'
+                        : !item.registrationOutcomeDispatchEnabled ? 'Disabled'
+                        : item.organisationChannelEnabled && item.configured ? 'Available' : 'Club channel unavailable'}</p>
+                })}
+            </div>
+        </div>
         {!items?.length && !dispatches.length && <p className="text-sm text-[#aabcaf]">{items?'No registration confirmation recorded.':'Checking registration confirmations…'}</p>}
         {dispatches.map(item=><div key={item.id+':'+item.channel} className="border-t border-[#304335] pt-2">
             <p className="flex flex-wrap justify-between gap-2">
                 <span>{item.channel==='email'?'Email':'WhatsApp'} · {outcomeLabels[item.outcome ?? ''] ?? 'Registration outcome'}</span>
-                <strong>{labels[item.status] ?? item.status}</strong>
+                <strong>{beforeDelivery.has(item.status) ? 'No delivery attempt' : labels[item.status] ?? item.status}</strong>
             </p>
+            {beforeDelivery.has(item.status) && <p className="text-sm text-[#aabcaf]">Recipient and channel checks · {
+                item.status==='pending'?'Eligible · awaiting dispatch':labels[item.status]}</p>}
             {item.detail && <p className="text-sm text-[#aabcaf]">{item.detail}</p>}
             {item.status==='blocked' && item.id && <button type="button" disabled={busy}
                 className="mt-2 text-sm font-semibold text-lime-300" onClick={()=>void retryOutcome(item.id!)}>Requeue outcome</button>}

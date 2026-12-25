@@ -372,7 +372,8 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <p className="text-sm text-[var(--registration-progress-muted)]">The address must match the verified account completing this application.</p>
                 </div>}
                 {step === 2 && <div className="space-y-3">
-                    <fieldset className="space-y-2"><legend className="font-semibold">Operational messages</legend>
+                    <fieldset className="space-y-2"><legend className="font-semibold">Optional registration and club updates</legend>
+                        <p className="text-sm">Your contact preference does not turn on automatic updates. Choose which channels the club may use after verification. These choices are separate from publicity permission.</p>
                         <label className="flex gap-2"><input type="checkbox" checked={draft.email} onChange={e => change('email', e.target.checked)} /> I agree to receive operational email</label>
                         <label className="flex gap-2"><input type="checkbox" checked={draft.whatsapp} onChange={e => change('whatsapp', e.target.checked)} /> I agree to receive operational WhatsApp messages</label>
                     </fieldset>

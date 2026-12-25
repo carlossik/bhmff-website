@@ -691,7 +691,14 @@ export function getSelectedProvider(
 
 export async function sendWithProvider(
     request: ProviderSendRequest,
+    controlledRegistrationEmail = false,
 ): Promise<ProviderSendResult> {
+    if (controlledRegistrationEmail) {
+        if (request.channel !== 'email' || request.platform || providerForChannel('email') !== 'resend') {
+            throw new Error('The controlled registration test requires club Resend email.')
+        }
+        return sendResend(request)
+    }
     if (request.platform) {
         if (request.channel === 'email') return sendResend(request)
         if (request.channel === 'sms' && env('PLATFORM_CUSTOMER_SMS_PROVIDER') === 'twilio') return sendTwilio(request)

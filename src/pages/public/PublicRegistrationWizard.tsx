@@ -327,6 +327,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                             onChange={relationship => setContact({ ...contact, relationship })} />
                     </>}
                     <fieldset className="space-y-2"><legend className="font-semibold">Preferred contact method</legend>
+                        <p className="text-sm">This preference does not give the club permission to send automatic updates. Choose those permissions separately below.</p>
                         {Object.entries({ email: 'Email', whatsapp: 'WhatsApp', telephone: 'Telephone', none: 'No preference' }).map(([value, label]) =>
                             <label key={value} className="flex min-h-10 items-center gap-2"><input type="radio" name="contact-method" checked={preference === value} onChange={() => setPreference(value)} />{label}</label>)}
                     </fieldset>
@@ -334,8 +335,11 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <InternationalTelephoneInput label="Mobile or telephone" value={contact.phone} onChange={phone => setContact({ ...contact, phone })} fieldClassName={field} organisationCountry={context.country} required={preference === 'telephone' || preference === 'whatsapp' && shareMobile} />
                     <label className="flex gap-2"><input type="checkbox" checked={shareMobile} onChange={e => setShareMobile(e.target.checked)} />Use this mobile number for WhatsApp</label>
                     {!shareMobile && <InternationalTelephoneInput label="Alternative WhatsApp number" value={alternative} onChange={setAlternative} fieldClassName={field} organisationCountry={context.country} required />}
+                    <fieldset className="space-y-2"><legend className="font-semibold">Optional registration and club updates</legend>
+                    <p className="text-sm">Only selected channels can send updates, after the club verifies your contact details. These choices are separate from media and marketing permissions.</p>
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
+                    </fieldset>
                     {!adult && <fieldset className={panel + ' space-y-2'}>
                         <legend className="font-semibold">Parent or guardian address</legend>
                         <p>Do you live at the same address as the player?</p>

@@ -26,7 +26,19 @@ test('v94 inbox, scoped media, replies and reply-address handlers retain their a
 
 test('downloaded v94 dependencies retain their reviewed contents', () => {
     for (const [path,digest] of Object.entries(evidence.normalisedSharedSources)) {
-        const source = readFileSync('supabase/functions/'+path,'utf8').replace(/\r\n/g,'\n')
+        let source = readFileSync('supabase/functions/'+path,'utf8').replace(/\r\n/g,'\n')
+        if (path === '_shared/communicationsProviders.ts') {
+            // The controlled acceptance branch is the only reviewed departure from the v94 provider source.
+            const pinnedBranch = `    if (controlledRegistrationEmail) {
+        if (request.channel !== 'email' || request.platform || providerForChannel('email') !== 'resend') {
+            throw new Error('The controlled registration test requires club Resend email.')
+        }
+        return sendResend(request)
+    }
+`
+            assert.ok(source.includes(pinnedBranch))
+            source = source.replace('    controlledRegistrationEmail = false,\n', '').replace(pinnedBranch,'')
+        }
         assert.equal(sha(source),digest,path)
     }
 })

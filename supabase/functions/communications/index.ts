@@ -1,4 +1,4 @@
-import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, type outcomeContent } from '../_shared/registrationOutcomes.ts'
+import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, outcomeContent } from '../_shared/registrationOutcomes.ts'
 import { workerSecretMatches } from '../_shared/calendarReminders.ts'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
 import { parsePhoneNumberFromString } from 'npm:libphonenumber-js@1.13.19/max'
@@ -872,6 +872,10 @@ async function handleProviderStatus(
             ...(item.channel === 'email' ? { replyVerified } : {}),
             ...item,
             registrationInvitationsEnabled: Deno.env.get('THQ_REGISTRATION_COMMUNICATIONS_ENABLED') === 'true',
+            registrationOutcomeDispatchEnabled: item.channel !== 'sms'
+                && Deno.env.get('THQ_REGISTRATION_OUTCOMES_' + item.channel.toUpperCase() + '_ENABLED') === 'true'
+                && !item.dryRun,
+            organisationChannelEnabled: channelEnabled(settings, item.channel),
             configured:
                 item.configured &&
                 channelEnabled(settings, item.channel),
@@ -1916,7 +1920,7 @@ async function handleSend(
     body: JsonRecord,
     controlledWhatsAppTest = false,
     clubReply?: ClubReply,
-    automaticOutcome?: { deliveryId: string; claimedAt: string; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
+    automaticOutcome?: { deliveryId: string; claimedAt: string; controlledEmail?: true; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
 ): Promise<Response> {
     const templateCode = stringValue(
         body,
@@ -2306,7 +2310,7 @@ async function handleSend(
                 whatsappPhone,
             )
 
-            if (!channelEnabled(settings, channel)) {
+            if (!channelEnabled(settings, channel) && !(automaticOutcome?.controlledEmail && channel === 'email')) {
                 await insertDelivery(context, {
                     messageId,
                     recipientId,
@@ -2424,7 +2428,7 @@ async function handleSend(
                                 channel,
                             ),
                         variables,
-                    })
+                    }, automaticOutcome?.controlledEmail)
 
                 if (provider === 'meta') {
                     const { error: receiptError } = await context.admin.rpc('record_meta_whatsapp_submission', {
@@ -2518,6 +2522,46 @@ function providerResultProviderPlaceholder(
     provider: ProviderName,
 ): ProviderName {
     return provider
+}
+
+const academyRejectionTestOrganisation = 'c9dfebb2-b512-4f51-a635-68c1038f8a88'
+
+async function controlledAcademyRejectionEmail(request: Request): Promise<Response> {
+    const pinned = Deno.env.get('THQ_ACADEMY_REJECTION_EMAIL_TEST_JOB')
+    if (!pinned) throw new CommunicationsError(503,'The controlled Academy email test is closed.')
+    if (!await workerSecretMatches(request.headers.get('x-registration-worker-secret') ?? '',
+        Deno.env.get('THQ_ACADEMY_REJECTION_EMAIL_TEST_SECRET')?.trim() ?? '')) {
+        throw new CommunicationsError(401,'Unauthorised controlled test.')
+    }
+    const job = JSON.parse(pinned) as RegistrationOutcomeJob & { claimed_at: string; verified_recipient_user: string }
+    const age = Date.now()-Date.parse(job.occurred_at)
+    if (job.organisation_id !== academyRejectionTestOrganisation || job.outcome !== 'rejected' ||
+        !Number.isFinite(age) || age < 0 || age > 15 * 60_000 || getSelectedProvider('email') !== 'resend') {
+        throw new CommunicationsError(409,'The pinned rejection email test is unavailable.')
+    }
+
+    const admin = adminClient()
+    const [{ data: actor, error: actorError }, { data: recipient, error: recipientError }] = await Promise.all([
+        admin.auth.admin.getUserById(job.actor),
+        admin.auth.admin.getUserById(job.verified_recipient_user),
+    ])
+    const { data: membership, error: membershipError } = await admin.from('organisation_memberships').select('user_id')
+        .eq('organisation_id',job.organisation_id).eq('user_id',job.actor).eq('active',true).eq('role','super_admin').maybeSingle()
+    if (actorError || !actor.user || recipientError || !recipient.user?.email_confirmed_at ||
+        recipient.user.email?.trim().toLowerCase() !== job.destination || membershipError || !membership) throw new CommunicationsError(403,'The verified Academy test mailbox is unavailable.')
+    const check = await admin.rpc('validate_registration_outcome_delivery',{p_delivery:job.id})
+    if (check.error || check.data !== true) throw new CommunicationsError(409,'The one-shot claim is unavailable or already used.')
+
+    const context: AccessContext = { admin, user:actor.user, accessToken:'', organisationId:job.organisation_id,
+        organisationName:job.club, organisationType:'club', canSendGeneral:true, canSendFinance:false, isPlatformAdmin:false }
+    const content = outcomeContent(job)
+    // The pre-reserved lease is consumed inside handleSend before any provider call.
+    // Only this pinned Email can make a live Resend call while global dry-run stays enabled.
+    return await handleSend(context,{
+        sourceType:'registration_outcome',sourceId:job.submission_id,messageClass:'service',
+        routingMode:'explicit',channels:['email'],subject:content.subject,body:content.text,
+        recipients:[{recipientName:job.recipient_name,email:job.destination,variables:{}}],
+    },false,undefined,{deliveryId:job.id,claimedAt:job.claimed_at,html:content.html,occurredAt:job.occurred_at,controlledEmail:true})
 }
 
 async function registrationOutcomeDispatch(request: Request, body: JsonRecord): Promise<Response> {
@@ -2623,6 +2667,7 @@ Deno.serve(async (request: Request) => {
 
     try {
         const body = await requestBody(request)
+        if (body.action==='academy_rejection_email_test') return await controlledAcademyRejectionEmail(request)
         if (body.action==='registration_outcome_dispatch') return await registrationOutcomeDispatch(request,body)
         const action = actionValue(
             requiredString(body, 'action'),
