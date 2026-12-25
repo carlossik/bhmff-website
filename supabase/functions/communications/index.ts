@@ -2533,20 +2533,21 @@ async function registrationOutcomeEmailBranding(admin: AccessContext['admin'], j
         logo:publicClubEmailLogo(data.logo_url,requiredEnvironment('SUPABASE_URL'),job.organisation_id) }
 }
 
-const academyRejectionTestOrganisation = 'c9dfebb2-b512-4f51-a635-68c1038f8a88'
+const academyOutcomeTestOrganisation = 'c9dfebb2-b512-4f51-a635-68c1038f8a88'
 
-async function controlledAcademyRejectionEmail(request: Request): Promise<Response> {
-    const pinned = Deno.env.get('THQ_ACADEMY_REJECTION_EMAIL_TEST_JOB')
+async function controlledAcademyOutcomeEmail(request: Request, outcome: 'rejected' | 'enrolled'): Promise<Response> {
+    const binding = outcome === 'enrolled' ? 'THQ_ACADEMY_ENROLMENT_EMAIL_TEST' : 'THQ_ACADEMY_REJECTION_EMAIL_TEST'
+    const pinned = Deno.env.get(binding + '_JOB')
     if (!pinned) throw new CommunicationsError(503,'The controlled Academy email test is closed.')
     if (!await workerSecretMatches(request.headers.get('x-registration-worker-secret') ?? '',
-        Deno.env.get('THQ_ACADEMY_REJECTION_EMAIL_TEST_SECRET')?.trim() ?? '')) {
+        Deno.env.get(binding + '_SECRET')?.trim() ?? '')) {
         throw new CommunicationsError(401,'Unauthorised controlled test.')
     }
     const job = JSON.parse(pinned) as RegistrationOutcomeJob & { claimed_at: string; verified_recipient_user: string }
     const age = Date.now()-Date.parse(job.occurred_at)
-    if (job.organisation_id !== academyRejectionTestOrganisation || job.outcome !== 'rejected' ||
+    if (job.organisation_id !== academyOutcomeTestOrganisation || job.outcome !== outcome ||
         !Number.isFinite(age) || age < 0 || age > 15 * 60_000 || getSelectedProvider('email') !== 'resend') {
-        throw new CommunicationsError(409,'The pinned rejection email test is unavailable.')
+        throw new CommunicationsError(409,'The pinned outcome email test is unavailable.')
     }
 
     const admin = adminClient()
@@ -2677,7 +2678,8 @@ Deno.serve(async (request: Request) => {
 
     try {
         const body = await requestBody(request)
-        if (body.action==='academy_rejection_email_test') return await controlledAcademyRejectionEmail(request)
+        if (body.action==='academy_rejection_email_test') return await controlledAcademyOutcomeEmail(request,'rejected')
+        if (body.action==='academy_enrolment_email_test') return await controlledAcademyOutcomeEmail(request,'enrolled')
         if (body.action==='registration_outcome_dispatch') return await registrationOutcomeDispatch(request,body)
         const action = actionValue(
             requiredString(body, 'action'),
