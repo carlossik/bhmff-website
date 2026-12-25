@@ -234,12 +234,13 @@ export const clubSquadService = {
 
     async saveRegistration(input: {
         organisationId: string; seasonId: string; teamId: string; memberId?: string
-        age: 'minor' | 'adult'; participantSex?: string; values: ClubSquadMemberFormValues & {
+        age: 'minor' | 'adult'; participantSex?: string; externalIdentifier?: string; values: ClubSquadMemberFormValues & {
             squad_contact_preference: string; squad_email_consent: boolean; squad_whatsapp_consent: boolean
         }
         guardians: unknown[]
     }): Promise<void> {
-        const { error } = await supabase.rpc('save_squad_registration_with_participant_sex', {
+        const { error } = await supabase.rpc(input.externalIdentifier ? 'save_squad_registration_with_external_identifier' : 'save_squad_registration_with_participant_sex', {
+            ...(input.externalIdentifier && { p_identifier: input.externalIdentifier }),
             p_sex: input.participantSex ?? null,
             p_org: input.organisationId, p_season: input.seasonId, p_team: input.teamId,
             p_member: input.memberId ?? null, p_player: input.values, p_age: input.age, p_guardians: input.guardians,

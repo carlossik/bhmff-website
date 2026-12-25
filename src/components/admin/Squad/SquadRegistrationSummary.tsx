@@ -1,3 +1,4 @@
+import { SquadPlayerIdentifier } from '../../common/PlayerIdentifier'
 import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import { SquadParticipantSex } from './SquadParticipantSex'
 import { clubFinanceService } from '../../../services/clubFinanceService'
@@ -147,6 +148,7 @@ export function SquadRegistrationSummary(props: ProfileProps) {
         {notice && <p role="status">{notice}</p>}
         {tab==='Overview' && <>
             <SquadParticipantSex organisationId={organisationId} memberId={memberId} />
+            <SquadPlayerIdentifier key={memberId} organisationId={organisationId} memberId={memberId} field="block w-full rounded-lg border border-current/30 bg-transparent px-3 py-2" />
             <section className="squad-profile-card"><h3>Player information</h3>
                 <dl>{[['Team',props.team],['Season',props.season],['Squad number',props.number ?? 'Not assigned'],
                     ['Position',props.position || 'Not assigned'],['Registration date',summary?.submittedAt ? new Date(summary.submittedAt).toLocaleDateString('en-GB') : 'Not recorded'],

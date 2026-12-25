@@ -25,7 +25,10 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                         window.photoUploads=(window.photoUploads||0)+1
                         window.privatePhotoBytes=request.body.size
                         return {data:{ok:true}}
-                    }}, rpc: async (_, data) => {
+                    }}, rpc: async (name, data) => {
+                        if (name === 'registration_player_identifier_scheme') return {data:{
+                            code:'fa-fan', label:'FA Number (FAN)', guidance_url:'https://myaccount.thefa.com',
+                        }}
                         window.submittedApplication = data
                         return { data: 'SYNTHETIC-REF' }
                     } }
@@ -82,7 +85,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 page.on('response',response=>{ if (response.status()>=400) signals.httpErrors++ })
             }
             const capture = async stage => {
-                if (!screenshots || (journey === 'veterans' && stage !== 'eligibility-warning')) return
+                if (!screenshots || (journey === 'veterans' && !['eligibility-warning','external-identifier'].includes(stage))) return
                 await page.evaluate(() => window.scrollTo(0,0))
                 await page.screenshot({path: resolve(screenshots,journey + '-' + stage + '.png'),fullPage:true})
             }
@@ -152,6 +155,10 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             }
             await page.getByLabel('First name').fill('Synthetic')
             await page.getByLabel('Last name').fill(journey)
+            const identifierField = page.getByLabel('FA Number (FAN) (optional)', { exact:true })
+            await identifierField.waitFor()
+            if (journey !== 'adult') await identifierField.fill(youth ? '001234' : '000765')
+            await capture('external-identifier')
             await page.getByLabel('Prefer not to say').check()
             const dob = page.getByLabel('Date of birth')
             const under18 = new Date()
@@ -242,6 +249,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 await page.getByRole('img',{name:'Selected player photograph'}).waitFor()
                 await page.getByRole('button',{name:'Remove selected photo'}).click()
                 await page.getByLabel('First name').fill('Cancelled edit')
+                await identifierField.fill('999999')
                 await page.getByRole('button',{name:'Cancel and return to review'}).click()
                 await photo.waitFor()
                 assert.equal(await page.getByText('Cancelled edit',{exact:true}).count(),0)
@@ -268,6 +276,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.getByText(/Thank you for applying to Synthetic Academy FC/).waitFor()
             await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             const submitted = await page.evaluate(() => window.submittedApplication)
+            assert.equal(submitted.p_identifier, youth ? '001234' : journey === 'veterans' ? '000765' : null)
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
             assert.equal(submitted.p_details.emergencyPrimary.phone,youth ? '+233241234567' : '+447400123457')
             if (youth) {

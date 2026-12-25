@@ -1,3 +1,4 @@
+import { ApplicationPlayerIdentifier } from '../../common/PlayerIdentifier'
 import { RegistrationLinkActions } from './RegistrationLinkActions'
 import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
 import { registrationReviewChanged } from './usePendingRegistrations'
@@ -443,6 +444,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-[#aabcaf]">Preferred contact {application.preferred_channel === 'none' ? 'No preference' : application.preferred_channel}
                             {application.alternative_whatsapp && ' · Alternative WhatsApp ' + application.alternative_whatsapp}</p>
                     </section>
+                    <ApplicationPlayerIdentifier organisationId={organisationId} submissionId={application.id} />
                     <RegistrationConfirmationStatus key={application.id+':'+(application.approved_at ?? application.review_state ?? '')}
                         organisationId={organisationId} submissionId={application.id} />
                     <details className="space-y-1 rounded-xl bg-[#17291c] p-4">

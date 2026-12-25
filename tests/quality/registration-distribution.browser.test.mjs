@@ -28,6 +28,8 @@ test('manages Academy invitations without exposing saved link secrets or using n
             ? [{id:'historical-delivery',outcome:'submitted',channel:'email',status:'delivered'}]
             : [{id:'test-event',outcome:'rejected',channel:'whatsapp',status:'permission_required'}]}
           if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
+          if(name==='read_registration_external_identifier') return {data:args.p_submission==='youth'
+            ? {label:'FA Number (FAN)',value:'001234',conflict:true} : null}
           if(name==='get_public_registration_review') return {data:null}
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}
@@ -222,6 +224,10 @@ test('manages Academy invitations without exposing saved link secrets or using n
             await page.getByRole('button',{name:new RegExp('Synthetic '+name)}).click()
             await page.getByText('Record the player’s date of birth to check the registration age requirements.').waitFor()
             assert.equal(await approve.isDisabled(),true)
+            if (name==='Youth') {
+                await page.getByText(/001234.*Applicant supplied/).waitFor()
+                await page.getByText(/This identifier is already assigned within the club/).waitFor()
+            }
             const status=page.getByRole('region',{name:'Registration communications'})
             await status.getByText('Automatic sending disabled',{exact:true}).waitFor()
             await status.getByText('No delivery attempt',{exact:true}).waitFor()

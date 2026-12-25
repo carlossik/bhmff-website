@@ -29,6 +29,7 @@ const fixtures = {
         phone_e164: '+447700900111', whatsapp_e164: null, squad_contact_preference: 'none', operational_email_enabled: true, operational_whatsapp_enabled: false };
     export const supabase = {
         rpc: async (name, args) => {
+            if (name === 'team_player_identifier_scheme') return {data:{code:'fa-fan',label:'FA Number (FAN)'}}
             if (name === 'save_squad_guardian_relationship') {
                 window.additionalGuardian = args.p_relationship;
                 return { data: 'second', error: null };
@@ -50,7 +51,7 @@ const fixtures = {
                 return { data: { ...contact, squad_contact_preference: args.p_preference }, error: null };
             }
             return { data: [
-                { contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Guâ€¦', linked: true, has_relationship: true, relationship_label: 'Parent', is_primary: Boolean(window.primaryGuardian) },
+                { contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Gu…', linked: true, has_relationship: true, relationship_label: 'Parent', is_primary: Boolean(window.primaryGuardian) },
                 ...(window.additionalGuardian ? [{ contact_id: 'second', display_name: 'Second synthetic guardian', linked: true, has_relationship: true, relationship_label: window.additionalGuardian }] : []),
             ], error: null };
         },
@@ -61,7 +62,7 @@ const fixtures = {
     }`,    TeamPaymentSettings: `export const TeamPaymentSettings = () => null`,
 }
 
-test('Squad registration opens Add Player and Edit Player for youth and adult teams', async () => {
+async function exerciseSquadRegistration(identifierOnly = false) {
     const server = await createServer({
         configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' },
         server: { host: '127.0.0.1', port: 0 },
@@ -96,6 +97,19 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
         await server.listen()
         const { port } = server.httpServer.address()
         browser = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+        if (identifierOnly) {
+            const page = await browser.newPage({viewport:{width:390,height:844}})
+            page.setDefaultTimeout(7000)
+            await page.goto('http://127.0.0.1:' + port + '/squad-registration-fixture?team=adult')
+            await page.getByRole('button', { name:'Add player', exact:true }).click()
+            const identifier = page.getByLabel('FA Number (FAN) (optional)', { exact:true })
+            await identifier.fill('001122')
+            assert.equal(await identifier.inputValue(), '001122')
+            await page.getByRole('button', { name:'Cancel', exact:true }).click()
+            await page.getByRole('button', { name:'Add player', exact:true }).click()
+            assert.equal(await identifier.inputValue(), '')
+            return
+        }
         for (const [mode, width] of [['youth', 1440], ['youth', 768], ['youth', 390], ['adult', 1440], ['adult', 390]]) {
             const page = await browser.newPage({ viewport: { width, height: width === 390 ? 740 : 900 } })
             page.setDefaultTimeout(7000)
@@ -109,9 +123,9 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 const dialog = page.getByRole('dialog', { name: 'Manage Parent / Guardian' })
                 const email = dialog.getByRole('textbox', { name: 'Guardian email' })
                 await email.waitFor()
-                if (!await dialog.getByText('Parent Â· Verified Â· Primary', { exact: true }).count()) {
+                if (!await dialog.getByText('Parent · Verified · Primary', { exact: true }).count()) {
                     await dialog.getByRole('button', { name: 'Make primary guardian Synthetic guardian' }).click()
-                    await dialog.getByText('Parent Â· Verified Â· Primary', { exact: true }).waitFor()
+                    await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
                 }
                 assert.equal(await email.inputValue(), 'guardian@example.invalid')
                 assert.equal(await page.getByRole('heading', { name: 'Edit Player', exact: true }).count(), 0)
@@ -160,9 +174,9 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 assert.equal(await page.evaluate(() => window.guardianUpdate.p_email), 'updated@example.invalid')
                 await dialog.getByRole('button', { name: 'Edit details for Synthetic guardian' }).click()
                 await email.waitFor()
-                if (!await dialog.getByText('Parent Â· Verified Â· Primary', { exact: true }).count()) {
+                if (!await dialog.getByText('Parent · Verified · Primary', { exact: true }).count()) {
                     await dialog.getByRole('button', { name: 'Make primary guardian Synthetic guardian' }).click()
-                    await dialog.getByText('Parent Â· Verified Â· Primary', { exact: true }).waitFor()
+                    await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
                 }
                 assert.equal(await email.inputValue(), 'updated@example.invalid')
                 await dialog.getByRole('button', { name: 'Add another guardian' }).click()
@@ -174,7 +188,7 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
                 await save.click()
                 await dialog.getByText('Changes saved', { exact: false }).waitFor()
                 await dialog.getByText('Second synthetic guardian', { exact: true }).waitFor()
-                await dialog.getByText('Parent Â· Verified Â· Primary', { exact: true }).waitFor()
+                await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
                 await page.keyboard.press('Escape')
                 await dialog.waitFor({ state: 'hidden' })
             }
@@ -213,7 +227,7 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
             await page.getByRole('button', { name: 'Cancel', exact: true }).click()
             await page.getByTitle('Edit player', { exact: true }).click()
             await page.getByRole('heading', { name: 'Edit Player', exact: true }).waitFor()
-            if (mode === 'youth') await section.getByText('Synthetic guardian Â· Verified guardian').waitFor()
+            if (mode === 'youth') await section.getByText('Synthetic guardian · Verified guardian').waitFor()
             else await section.getByText('Agreed to receive operational email').waitFor()
             assert.deepEqual(errors, [], errors.join('\n'))
             await page.close()
@@ -235,4 +249,7 @@ test('Squad registration opens Add Player and Edit Player for youth and adult te
         await browser?.close()
         await server.close()
     }
-})
+}
+
+test('Squad registration opens Add Player and Edit Player for youth and adult teams', () => exerciseSquadRegistration())
+test('REG-016 manual Squad registration accepts a leading-zero identifier and discards cancelled edits', () => exerciseSquadRegistration(true))

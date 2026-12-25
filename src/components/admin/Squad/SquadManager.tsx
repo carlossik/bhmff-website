@@ -1,3 +1,4 @@
+import { PlayerIdentifierField, type IdentifierScheme } from '../../common/PlayerIdentifier'
 import { usePendingRegistrations } from '../Registrations/usePendingRegistrations'
 import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
@@ -276,7 +277,7 @@ export function SquadManager(props: SquadManagerProps) {
     return <SquadErrorBoundary><SquadWorkspace {...props} /></SquadErrorBoundary>
 }
 
-function SquadWorkspace({ initialSelection }: SquadManagerProps) {
+function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplications }: SquadManagerProps) {
     const {
         currentOrganisation,
     } = useOrganisation()
@@ -308,6 +309,8 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     const [teamId, setTeamId] =
         useState(initialSelection?.teamId ?? '')
 
+    const [identifierScheme, setIdentifierScheme] = useState<IdentifierScheme | null>(null)
+    const [identifier, setIdentifier] = useState('')
     const [participantSex,setParticipantSex] = useState('not_specified')
     const [savedParticipantSex,setSavedParticipantSex] = useState<string | null>(null)
     const [participantSexStatus,setParticipantSexStatus] = useState('')
@@ -535,7 +538,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
             ],
         )
 
-    const pendingRegistrations = usePendingRegistrations(teamId && seasonId ? props.reviewOrganisation : undefined, teamId, seasonId)
+    const pendingRegistrations = usePendingRegistrations(teamId && seasonId ? reviewOrganisation : undefined, teamId, seasonId)
 
     const loadSquad =
         useCallback(
@@ -755,6 +758,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
     }, [loadGuardianStatuses, members])
 
     function openCreate() {
+        setIdentifier('')
         setAge(requiresGuardian ? 'minor' : '')
         setGuardianDrafts([]); setGuardianDraftIndex(null)
         setAdultPreference('none')
@@ -767,6 +771,16 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
         setShowForm(true)
         setError(null)
     }
+
+    useEffect(() => {
+        let current = true
+        setIdentifierScheme(null)
+        setIdentifier('')
+        if (organisationId && teamId) void supabase.rpc('team_player_identifier_scheme', { p_org: organisationId, p_team: teamId }).then(({ data }) => {
+            if (current) setIdentifierScheme(data)
+        })
+        return () => { current = false }
+    }, [organisationId, teamId])
 
     function openEdit(
         member: ClubSquadMember,
@@ -877,6 +891,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 savedPhotoUrl = values.photo_url
                 await clubSquadService.saveRegistration({
                     organisationId, seasonId, teamId, memberId: editingMember?.id, age,
+                    externalIdentifier: !editingMember && identifierScheme ? identifier.trim() : undefined,
                     participantSex: editingMember && (!savedParticipantSex || savedParticipantSex===participantSex) ? undefined : participantSex,
                     values: { ...values, squad_contact_preference: adultPreference,
                         squad_email_consent: adultEmailConsent, squad_whatsapp_consent: adultWhatsAppConsent },
@@ -890,6 +905,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 throw saveError
             }
 
+            setIdentifier('')
             let photoCleanupFailed = false
             if (editingMember?.player.photo_url &&
                 editingMember.player.photo_url !== savedPhotoUrl) {
@@ -1490,7 +1506,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                 </dl>
                 {pendingRegistrations !== null && <div className="my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/20 p-3">
                     <span>Pending registrations <strong>{pendingRegistrations}</strong></span>
-                    <button type="button" className="btn secondary" onClick={() => props.onReviewApplications?.(seasonId, teamId)}>Review applications</button>
+                    <button type="button" className="btn secondary" onClick={() => onReviewApplications?.(seasonId, teamId)}>Review applications</button>
                 </div>}
                 <label className="squad-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search players</span>
                     <input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search players…" />
@@ -1648,6 +1664,7 @@ function SquadWorkspace({ initialSelection }: SquadManagerProps) {
                                         className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
                                     />
                                 </label>
+                                {!editingMember && identifierScheme && <PlayerIdentifierField scheme={identifierScheme} value={identifier} onChange={setIdentifier} field="block w-full rounded-lg border border-current/30 bg-transparent px-3 py-2" />}
                                 <fieldset className="rounded-xl border border-lime-500/70 p-3 md:col-span-2"
                                     disabled={saving || Boolean(editingMember && !savedParticipantSex)}>
                                     <legend className="px-1 text-sm font-semibold">Sex</legend>

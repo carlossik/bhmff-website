@@ -1,3 +1,4 @@
+import { PlayerIdentifierField, usePlayerIdentifierScheme } from '../../components/common/PlayerIdentifier'
 import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
 import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
@@ -64,6 +65,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const [step, setStep] = useState(-1)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
+    const identifierScheme = usePlayerIdentifierScheme(secret)
+    const [identifier, setIdentifier] = useState('')
     const [receipt, setReceipt] = useState('')
     const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
@@ -119,7 +122,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
 
     function beginReviewEdit(destination: number) {
         const restoreSections = [
-            () => { setPlayer(player); setSex(sex); setPlayerAddress(playerAddress); setPhoto(photo) },
+            () => { setPlayer(player); setSex(sex); setIdentifier(identifier); setPlayerAddress(playerAddress); setPhoto(photo) },
             () => {
                 setContact(contact); setPreference(preference); setAlternative(alternative); setShareMobile(shareMobile)
                 setEmailConsent(emailConsent); setWhatsAppConsent(whatsAppConsent); setSameAddress(sameAddress); setGuardianAddress(guardianAddress)
@@ -225,7 +228,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 if (photoError) { setError('The private photograph could not be uploaded. Try again or remove it.'); return }
                 setUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc('submit_public_registration_with_participant_sex', {
+            const { data, error: failure } = await supabase.rpc(identifierScheme ? 'submit_public_registration_with_external_identifier' : 'submit_public_registration_with_participant_sex', {
+                ...(identifierScheme && { p_identifier: identifier.trim() || null }),
                 p_sex: sex,
                 p_secret: secret, p_request: request.current, p_declaration: context.declarationId,
                 p_first: player.first, p_last: player.last, p_dob: player.dob || null,
@@ -318,6 +322,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <label className="block">Date of birth{!dateRequired && ' (optional)'}<input className={field} type="date" required={dateRequired} max={new Date().toISOString().slice(0, 10)} value={player.dob} onChange={e => setPlayer({ ...player, dob: e.target.value })} /></label>
                     {adult && !dateRequired && <p className="text-sm text-[var(--registration-progress-muted)]">If you leave your date of birth blank, the club must confirm your age before approving your application.</p>}
                     <ParticipantSexField value={sex} onChange={setSex} disabled={busy} />
+                    {identifierScheme && <PlayerIdentifierField scheme={identifierScheme} value={identifier} onChange={setIdentifier} field={field} guardian={!adult} />}
                 </>}
                 {step === 0 && <RegistrationAddressFields label={adult ? 'Your residential address' : 'Player residential address'} field={field} address={playerAddress} onChange={setPlayerAddress} />}
                 {step === 1 && <>
@@ -401,6 +406,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                         <ReviewFields rows={[
                             ['Full name', player.first + ' ' + player.last], ['Date of birth', player.dob ? formatReviewDate(player.dob) : null],
                             ['Sex', sex === 'prefer_not_to_say' ? 'Prefer not to say' : sex ? sex[0].toUpperCase() + sex.slice(1) : null],
+                            ...(identifierScheme ? [[identifierScheme.label,identifier] as const] : []),
                             ['Club', context.club], ['Team', context.team], ['Season', context.season],
                             ['Residential address', displayRegistrationAddress(playerAddress)],
                         ]} />

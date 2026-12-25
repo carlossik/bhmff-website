@@ -1,3 +1,4 @@
+import { PlayerIdentifierField, usePlayerIdentifierScheme } from '../../components/common/PlayerIdentifier'
 import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
 import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
@@ -95,6 +96,8 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
     const [accountAccepted, setAccountAccepted] = useState(false)
     const [password, setPassword] = useState('')
     const [sessionRevision, setSessionRevision] = useState(0)
+    const identifierScheme = usePlayerIdentifierScheme(secret)
+    const [identifier, setIdentifier] = useState('')
     const [receipt, setReceipt] = useState('')
     const [registered, setRegistered] = useState(false)
     const [whatsappNumber, setWhatsAppNumber] = useState('')
@@ -147,7 +150,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
 
     function editReview(destination: number) {
         setEditSnapshot(() => () => {
-            setDraft(draft); setSex(sex); setPhoto(photo); setApplicantEmail(applicantEmail)
+            setDraft(draft); setSex(sex); setIdentifier(identifier); setPhoto(photo); setApplicantEmail(applicantEmail)
             setWhatsAppNumber(whatsappNumber); setSharedMobile(sharedMobile); setPreference(preference)
         })
         goTo(destination)
@@ -182,6 +185,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         setAccountAccepted(false)
         setEditSnapshot(null)
         setDraft(initial)
+        setIdentifier('')
         setPhoto(null)
         setPhotoUploaded(false)
         setSharedMobile(true)
@@ -235,7 +239,8 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 }
                 setPhotoUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc('submit_individual_registration_with_participant_sex', {
+            const { data, error: failure } = await supabase.rpc(identifierScheme ? 'submit_individual_registration_with_external_identifier' : 'submit_individual_registration_with_participant_sex', {
+                ...(identifierScheme && { p_identifier: identifier.trim() || null }),
                 p_sex: sex,
                 p_applicant_email: applicantEmail,
                 p_secret: secret, p_request: request, p_declaration: context.declarationId,
@@ -355,6 +360,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <label className="block">Last name<input className={field} required maxLength={100} value={draft.last} onChange={e => change('last', e.target.value)} /></label>
                     <label className="block">Date of birth{!requiresDob && ' (optional)'}<input className={field} type="date" required={requiresDob} value={draft.dob} onChange={e => change('dob', e.target.value)} /></label>
                     <ParticipantSexField value={sex} onChange={setSex} disabled={busy} />
+                    {identifierScheme && <PlayerIdentifierField scheme={identifierScheme} value={identifier} onChange={setIdentifier} field={field} guardian={!adult} />}
                     <RegistrationPhoto photo={photo} onChange={setPhoto} disabled={busy || photoUploaded} />
                 </div>}
                 {step === 1 && <div className="space-y-3">
@@ -387,6 +393,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <ReviewSection label="Player details" onEdit={() => editReview(0)}>
                         <ReviewFields rows={[
                             ['Full name',draft.first+' '+draft.last],['Date of birth',draft.dob],['Sex',sex.replace(/_/g,' ')],
+                            ...(identifierScheme ? [[identifierScheme.label,identifier] as const] : []),
                             ['Club',branding.club],['Team',branding.team],['Season',branding.season],['Photograph',photo ? 'Attached' : 'Not attached'],
                         ]} />
                     </ReviewSection>
