@@ -1,3 +1,4 @@
+import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
@@ -336,11 +337,8 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                         setMobile={value => { change('mobile', value); if (sharedMobile) change('whatsapp', false) }}
                         setWhatsApp={value => { setWhatsAppNumber(value); change('whatsapp', false) }} />
                     <GuardianPreferences value={preference} change={setPreference} />
-                    {!adult && <label className="block">Relationship to player<select className={field} required value={draft.relationship} onChange={e => change('relationship', e.target.value)}>
-                        <option value="">Select relationship</option>
-                        <option value="mother">Mother</option><option value="father">Father</option><option value="parent">Parent</option>
-                        <option value="legal guardian">Legal guardian</option><option value="other">Other authorised adult</option>
-                    </select></label>}
+                    {!adult && <RelationshipSelect fieldClassName={field} value={draft.relationship}
+                        onChange={relationship => change('relationship', relationship)} />}
                     <label className="block">{adult ? 'Player email address' : 'Parent or guardian email address'}
                         <input className={field} type="email" required maxLength={254} autoComplete="email"
                             value={applicantEmail} onChange={event => setApplicantEmail(event.target.value)} />

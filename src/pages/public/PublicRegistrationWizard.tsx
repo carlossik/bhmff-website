@@ -1,3 +1,4 @@
+import { RelationshipSelect } from '../../components/common/RelationshipSelect'
 import { registrationAgeCheck } from './registrationAgeCheck'
 import { RegistrationClubCrest } from './RegistrationClubCrest'
 import { RegistrationFooter } from './RegistrationFooter'
@@ -29,7 +30,7 @@ const mediaLabels = {
     promotion: 'Promotional and marketing materials',
 }
 const conditions = ['Asthma', 'Diabetes', 'Severe allergies', 'Epilepsy', 'Heart condition', 'Previous serious injury', 'Medication needs', 'Other']
-const emptyContact = { name: '', relationship: '', phone: '', email: '' }
+const emptyContact = { name: '', relationship: '', relationshipDescription: '', phone: '', email: '' }
 const field = 'mt-1 block min-h-11 w-full rounded-xl border border-[var(--registration-pending)] bg-[var(--registration-input)] px-3 py-2 text-[var(--registration-text)]'
 const primary = 'min-h-12 rounded-xl bg-[var(--registration-accent)] px-5 py-2 font-semibold text-[var(--registration-action-text)] disabled:opacity-50'
 const panel = 'rounded-2xl border border-[var(--registration-pending)] bg-[var(--registration-card)] p-4'
@@ -97,7 +98,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     function contactFields(value: typeof emptyContact, change: (next: typeof emptyContact) => void, label: string) {
         return <>
             <label className="block">{label} full name<input className={field} required maxLength={160} value={value.name} onChange={e => change({ ...value, name: e.target.value })} /></label>
-            <label className="block">Relationship to player<input className={field} required maxLength={80} value={value.relationship} onChange={e => change({ ...value, relationship: e.target.value })} /></label>
+            <RelationshipSelect value={value.relationship} onChange={relationship => change({ ...value, relationship, relationshipDescription: '' })}
+                fieldClassName={field} emergency description={value.relationshipDescription}
+                onDescriptionChange={relationshipDescription => change({ ...value, relationshipDescription })} />
             <InternationalTelephoneInput label="Emergency telephone" value={value.phone} onChange={phone => change({ ...value, phone })} fieldClassName={field} organisationCountry={context.country} required />
             <label className="block">Emergency email (optional)<input className={field} type="email" maxLength={254} value={value.email} onChange={e => change({ ...value, email: e.target.value })} /></label>
         </>
@@ -266,10 +269,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 {step === 1 && <>
                     {!adult && <>
                         <label className="block">Parent or guardian full name<input className={field} required maxLength={160} value={contact.name} onChange={e => setContact({ ...contact, name: e.target.value })} /></label>
-                        <label className="block">Relationship to player<select className={field} required value={contact.relationship} onChange={e => setContact({ ...contact, relationship: e.target.value })}>
-                            <option value="">Select relationship</option>
-                            {['mother', 'father', 'parent', 'legal guardian', 'other'].map(value => <option key={value} value={value}>{value.charAt(0).toUpperCase() + value.slice(1)}</option>)}
-                        </select></label>
+                        <RelationshipSelect fieldClassName={field} value={contact.relationship}
+                            onChange={relationship => setContact({ ...contact, relationship })} />
                     </>}
                     <fieldset className="space-y-2"><legend className="font-semibold">Preferred contact method</legend>
                         {Object.entries({ email: 'Email', whatsapp: 'WhatsApp', telephone: 'Telephone', none: 'No preference' }).map(([value, label]) =>

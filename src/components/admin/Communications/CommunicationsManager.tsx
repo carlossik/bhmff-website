@@ -1,3 +1,4 @@
+import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
@@ -220,26 +221,32 @@ function savedCentreTab(organisationId: string | null): CentreTab {
     return centreTabs.find(tab => tab === saved) ?? 'Overview'
 }
 
-export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup }: { notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup, registrationDraft, onRegistrationChannel }: { registrationDraft?: RegistrationCommunication; onRegistrationChannel?: (channel: RegistrationCommunication["channel"]) => void; notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
     const { currentOrganisation, currentRole } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
         currentOrganisation?.organisation_type === 'club'
 
-    const [tab, setTab] = useState<CentreTab>(() => savedCentreTab(organisationId))
+    const [tab, setTab] = useState<CentreTab>(() => registrationDraft ? (registrationDraft.channel === 'email' ? 'Email' : 'WhatsApp') : savedCentreTab(organisationId))
     const [pendingTemplates, setPendingTemplates] = useState<number | null>(null)
     const [whatsAppUnread, setWhatsAppUnread] = useState<number | null>(null)
     const [emailSearch, setEmailSearch] = useState('')
     const [emailFolder, setEmailFolder] = useState<EmailFolder>('Inbox')
     const [emailSettingsOpen, setEmailSettingsOpen] = useState(false)
+    const [registrationComposerOpen, setRegistrationComposerOpen] = useState(Boolean(registrationDraft))
     const [emailComposeOpen, setEmailComposeOpen] = useState(false)
+    useEffect(() => {
+        if (!registrationDraft) return
+        setTab(registrationDraft.channel === 'email' ? 'Email' : 'WhatsApp')
+        setRegistrationComposerOpen(true)
+    }, [registrationDraft])
     const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
     function selectTab(next: CentreTab) {
         setTab(next)
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
     }
     useEffect(() => {
-        setTab(sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
+        setTab(registrationDraft ? (registrationDraft.channel === 'email' ? 'Email' : 'WhatsApp') : sourceKey ? 'WhatsApp' : savedCentreTab(organisationId))
         setEmailSearch('')
         setEmailFolder('Inbox')
         setEmailComposeOpen(false)
@@ -919,6 +926,24 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 </div>
 
             </section>)}
+            {registrationDraft && <CommunicationComposerModal
+                key={registrationDraft.linkId + ':' + registrationDraft.channel}
+                open={registrationComposerOpen}
+                organisationId={currentOrganisation.id}
+                organisationName={currentOrganisation.name}
+                recipients={[]}
+                title="Registration invitation"
+                fixedChannel={registrationDraft.channel}
+                registrationDraft={registrationDraft}
+                onRegistrationChannel={onRegistrationChannel}
+                sourceType="registration_invitation" sourceId={registrationDraft.linkId}
+                onClose={() => setRegistrationComposerOpen(false)}
+                onSent={() => {
+                    setRegistrationComposerOpen(false)
+                    if (registrationDraft.channel === 'email') openEmailFolder('Sent')
+                    void load(true)
+                }}
+            />}
             <CommunicationComposerModal
                 open={composerOpen}
                 organisationId={currentOrganisation.id}

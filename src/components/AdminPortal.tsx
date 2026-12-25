@@ -1,3 +1,4 @@
+import type { RegistrationCommunication } from './admin/Registrations/registrationCommunication'
 import { usePendingRegistrations } from './admin/Registrations/usePendingRegistrations'
 import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
@@ -890,6 +891,8 @@ function OperationalAdminPortal({
 
     const reviewOrganisation = visibleTabs.includes('Registrations') ? effectiveProfile.currentOrganisation.id : undefined
     const pendingRegistrations = usePendingRegistrations(reviewOrganisation)
+    const [registrationCommunication, setRegistrationCommunication] = useState<RegistrationCommunication>()
+    const registrationDraft = registrationCommunication?.organisationId === currentOrganisation?.id ? registrationCommunication : undefined
     const openRegistrationReview = () => setActiveTab('Registrations')
 
     const platformNotificationAccess = platformWorkspaceActive
@@ -995,6 +998,7 @@ function OperationalAdminPortal({
 
     useEffect(() => {
         setActiveTab('Dashboard')
+        setRegistrationCommunication(undefined)
         setDbTeams([])
         setOrganisationStats(
             emptyOrganisationStats
@@ -2452,7 +2456,11 @@ function OperationalAdminPortal({
                 return <ClubSeasonsManager />
 
             case 'Registrations':
-                return <ClubRegistrations key={currentOrganisation.id} organisationId={currentOrganisation.id} />
+                return <ClubRegistrations key={currentOrganisation.id} organisationId={currentOrganisation.id}
+                    registrationDraft={registrationDraft} onCompose={visibleTabs.includes('Communications') ? draft => {
+                        setRegistrationCommunication(draft)
+                        setActiveTab('Communications')
+                    } : undefined} />
 
             case 'Squad':
                 return <SquadManager key={currentOrganisation.id} reviewOrganisation={reviewOrganisation} onReviewApplications={(seasonId, teamId) => {
@@ -2525,6 +2533,8 @@ function OperationalAdminPortal({
 
             case 'Communications':
                 return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id}
+                    registrationDraft={registrationDraft} onRegistrationChannel={channel => setRegistrationCommunication(current =>
+                        current ? { ...current, channel } : undefined)}
                     notificationRevision={notifications.revision} onWhatsAppSetup={visibleTabs.includes('WhatsApp Setup') ? () => {
                         setNotificationTarget(null)
                         setActiveTab('WhatsApp Setup')

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 
-type PublicReviewContact = { name: string; relationship: string; phone: string; email?: string }
+type PublicReviewContact = { name: string; relationship: string; relationshipDescription?: string; phone: string; email?: string }
 type PublicReviewDetails = {
     emergencyPrimary: PublicReviewContact
     emergencySecondary?: PublicReviewContact
@@ -107,7 +107,7 @@ export function PublicRegistrationReview({ organisationId, submissionId, profile
                 <h4 className="font-semibold">{index === 0 ? 'Primary emergency contact' : 'Secondary emergency contact'}</h4>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
                     <dt>Name</dt><dd>{contact.name}</dd>
-                    <dt>Relationship</dt><dd>{contact.relationship}</dd>
+                    <dt>Relationship</dt><dd>{contact.relationship}{contact.relationshipDescription && ' · ' + contact.relationshipDescription}</dd>
                     <dt>Telephone</dt><dd>{contact.phone}</dd>
                     {contact.email && <><dt>Email</dt><dd>{contact.email}</dd></>}
                 </dl>

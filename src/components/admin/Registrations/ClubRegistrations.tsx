@@ -1,7 +1,8 @@
 import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
 import { registrationReviewChanged } from './usePendingRegistrations'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
-import { RegistrationDistributionDialog, type ManagedRegistrationLink, type RegistrationDistributionChannel } from './RegistrationDistributionDialog'
+import type { RegistrationCommunication } from './registrationCommunication'
+import type { ManagedRegistrationLink } from './registrationLinkTypes'
 import { IssuedRegistrationLink } from './IssuedRegistrationLink'
 import { eligibilityLabel } from '../../../pages/public/ParticipantSexField'
 import { RegistrationConfirmationStatus } from './RegistrationConfirmationStatus'
@@ -43,7 +44,11 @@ function registrationLinkStatus(link: ManagedRegistrationLink) {
     return Date.parse(link.expires_at)<=Date.now()?'Expired':'Active'
 }
 
-export function ClubRegistrations({ organisationId }: { organisationId: string }) {
+export function ClubRegistrations({ organisationId, onCompose, registrationDraft }: {
+    organisationId: string
+    onCompose?: (draft: RegistrationCommunication) => void
+    registrationDraft?: RegistrationCommunication
+}) {
     const [section, setSection] = useState('Applications')
     const [search, setSearch] = useState('')
     const [teamFilter, setTeamFilter] = useState('')
@@ -66,7 +71,6 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
     const [linkFilter,setLinkFilter] = useState('Active')
     const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
-    const [distribution,setDistribution] = useState<{link:ManagedRegistrationLink;channel?:RegistrationDistributionChannel}|null>(null)
     const [editingApplication, setEditingApplication] = useState(false)
     const [selected, setSelected] = useState('')
     const [guardian, setGuardian] = useState('')
@@ -102,7 +106,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         if (!policy.error) setApprovalDefault(policy.data)
     }
     useEffect(() => {
-        setIssued(null);setManaged([]);setDistribution(null);setLinkConfirmation(null)
+        setIssued(null);setManaged([]);setLinkConfirmation(null)
         void load()
     }, [organisationId])
 
@@ -334,7 +338,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                 </div>
                 {managed.filter(link=>linkFilter==='All' || registrationLinkStatus(link)===linkFilter).map(link=>{
                     const status=registrationLinkStatus(link)
-                    const current=issued?.id===link.id ? issued : null
+                    const current=issued?.id===link.id ? issued : registrationDraft?.linkId===link.id ? registrationDraft : null
                     return <section key={link.id} className="space-y-3 rounded-xl border border-white/15 bg-[#17291c] p-4">
                         <div className="flex flex-wrap justify-between gap-2">
                             <h4 className="font-semibold">{link.team} · {link.season}</h4><span>{status}</span>
@@ -357,15 +361,17 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                                             })()
                                         } else setLinkConfirmation({link,action:'replace'})
                                     }}>{current?'Copy Link':'Replace link for copying'}</button>
-                                    {(['email','whatsapp','sms','share'] as const).map(channel=><button key={channel} type="button" className={action} disabled={busy}
-                                        onClick={()=>setDistribution({link,channel})}>
-                                        {channel==='share'?'Share registration link':`Send via ${{email:'Email',whatsapp:'WhatsApp',sms:'SMS'}[channel]}`}
-                                    </button>)}
+                                    {current && onCompose && (['email','whatsapp'] as const).map(channel =>
+                                        <button key={channel} type="button" className={action} disabled={busy || (link.individual && channel === 'whatsapp')}
+                                            onClick={()=>onCompose({ organisationId, linkId:link.id, url:current.url,
+                                                club:link.club, team:link.team, season:link.season, recipient:link.recipient, channel })}>
+                                            Send via {channel === 'email' ? 'Email' : 'WhatsApp'}
+                                        </button>)}
+                                    {link.individual && current && <p className="w-full text-sm">Send this individual invitation to its bound email address.</p>}
                                 </>}
                                 <button type="button" className={action + ' text-[#fca5a5]'} disabled={busy}
                                     onClick={()=>setLinkConfirmation({link,action:'revoke'})}>Revoke Link</button>
                             </>}
-                            <button type="button" className={action} onClick={()=>setDistribution({link})}>Invitation history</button>
                         </div>
                     </section>
                 })}
@@ -391,8 +397,6 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                             description:link.team+' · '+link.season})
                     })
                 }} />}
-            {distribution && <RegistrationDistributionDialog key={distribution.link.id} organisationId={organisationId} link={distribution.link}
-                initialChannel={distribution.channel} secret={issued?.id===distribution.link.id?issued.secret:undefined} onClose={()=>setDistribution(null)} />}
             {section === 'Applications' && <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
                 {!application && <div className="grid gap-2 sm:grid-cols-3">
                     <input className={input} aria-label="Search player or guardian" placeholder="Search player or guardian…" value={search} onChange={e => setSearch(e.target.value)} />

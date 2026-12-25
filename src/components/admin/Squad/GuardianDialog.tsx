@@ -1,3 +1,4 @@
+import { RelationshipSelect } from '../../common/RelationshipSelect'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { parseTelephone } from '../../../lib/telephone'
 import { AlertTriangle } from 'lucide-react'
@@ -125,12 +126,7 @@ export function GuardianRegistrationDialog({ initial, choices, player, onClose, 
                     {choices.map(item => <option key={item.contact_id} value={item.contact_id}>{item.display_name} · {item.destination_hint}</option>)}
                 </select>
             </label>
-            <label className="block">Relationship to player
-                <select required className={field} value={draft.relationship} onChange={event => change('relationship', event.target.value)}>
-                    <option value="">Select relationship</option><option value="mother">Mother</option><option value="father">Father</option>
-                    <option value="parent">Parent</option><option value="legal guardian">Legal guardian</option><option value="other">Other authorised adult</option>
-                </select>
-            </label>
+            <RelationshipSelect fieldClassName={field} value={draft.relationship} onChange={value => change('relationship', value)} />
             {!draft.contact_id && <>
                 <label className="block">Full name<input required className={field} value={draft.name} onChange={event => change('name', event.target.value)} /></label>
                 <label className="block">Email address<input type="email" className={field} value={draft.email} onChange={event => change('email', event.target.value)} /></label>

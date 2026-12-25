@@ -87,6 +87,8 @@ export type SendCommunicationInput = {
      * switch channels when the sender has chosen a method.
      */
     channels?: CommunicationChannel[]
+    registrationUrl?: string
+    registrationConsentConfirmed?: boolean
     whatsappConsentConfirmed?: boolean
     whatsappTemplate?: { name: string; language: string; parameters: Record<string, string> }
     recipients: CommunicationRecipientDraft[]
@@ -108,6 +110,7 @@ export type SendCommunicationResult = {
 }
 
 export type CommunicationProviderStatus = {
+    registrationInvitationsEnabled?: boolean
     connected?: boolean
     activationRequired?: boolean
     replyVerified?: boolean

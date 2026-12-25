@@ -1,3 +1,4 @@
+import { RelationshipSelect } from '../../common/RelationshipSelect'
 import { useEffect, useRef, useState } from 'react'
 import { SquadResidentialAddresses } from './SquadResidentialAddresses'
 import { supabase } from '../../../lib/supabaseClient'
@@ -196,15 +197,7 @@ export function SquadGuardianMatch({ organisationId, teamId, playerId, playerNam
         }
     }
 
-    const relationshipField = <label className="block">Relationship to player
-        <select className="mt-1 block w-full rounded border border-white/20 bg-[#102017] p-2 [color-scheme:dark]" value={relationship}
-            disabled={busy} onChange={event => setRelationship(event.target.value)}>
-            <option value="">Select relationship</option>
-            <option value="mother">Mother</option><option value="father">Father</option>
-            <option value="legal guardian">Legal guardian</option><option value="parent">Parent</option>
-            <option value="other">Other authorised adult</option>
-        </select>
-    </label>
+    const relationshipField = <RelationshipSelect fieldClassName="mt-1 block w-full rounded border border-[var(--organisation-border)] bg-[var(--organisation-surface)] p-2" value={relationship} disabled={busy} onChange={setRelationship} />
     const replaceField = <label className="block">Replace a linked guardian (optional)
         <select className="mt-1 block w-full rounded border border-white/20 bg-[#102017] p-2 [color-scheme:dark]" value={replace}
             disabled={busy} onChange={event => setReplace(event.target.value)}>

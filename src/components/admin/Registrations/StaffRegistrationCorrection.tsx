@@ -1,9 +1,10 @@
+import { RelationshipSelect } from '../../common/RelationshipSelect'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 import { RegistrationAddressFields, type RegistrationAddress } from '../../../pages/public/RegistrationAddressFields'
 
-type Contact = { name: string; relationship: string; phone: string; email?: string }
+type Contact = { name: string; relationship: string; relationshipDescription?: string; phone: string; email?: string }
 type Correction = {
     first: string; last: string; dob: string; guardian: string; relationship: string; email: string; mobile: string; whatsapp: string
     playerAddress?: RegistrationAddress; guardianAddress?: RegistrationAddress
@@ -72,10 +73,7 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
                     required={key === 'first' || key === 'last' || key === 'guardian'} value={draft[key]}
                     onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
             </label>)}
-            {draft.relationship !== 'self' && <label>Relationship to player<select className={field} value={draft.relationship}
-                onChange={event => setDraft({ ...draft, relationship: event.target.value })}>
-                {['mother','father','parent','legal guardian','other'].map(value => <option key={value}>{value}</option>)}
-            </select></label>}
+            {draft.relationship !== 'self' && <RelationshipSelect fieldClassName={field} value={draft.relationship} onChange={relationship => setDraft({ ...draft, relationship })} />}
         </fieldset>
         {(['playerAddress','guardianAddress'] as const).map(key => {
             const address = draft[key]
@@ -93,8 +91,12 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
                     {(['name','relationship','phone','email'] as const).map(property => property === 'phone'
                         ? <InternationalTelephoneInput key={property} label="Telephone" fieldClassName={field} value={contact.phone}
                             preserveLegacy onChange={phone => setDraft({ ...draft, [key]: { ...contact, phone } })} />
+                        : property === 'relationship' ? <RelationshipSelect key={property} emergency fieldClassName={field}
+                            value={contact.relationship} description={contact.relationshipDescription}
+                            onChange={relationship => setDraft({ ...draft, [key]: { ...contact, relationship, relationshipDescription: '' } })}
+                            onDescriptionChange={relationshipDescription => setDraft({ ...draft, [key]: { ...contact, relationshipDescription } })} />
                         : <label key={property}>
-                        {{ name: 'Name', relationship: 'Relationship', phone: 'Telephone', email: 'Email' }[property]}
+                        {property === 'name' ? 'Name' : 'Email'}
                         <input className={field} value={contact[property] ?? ''}
                             onChange={event => setDraft({ ...draft, [key]: { ...contact, [property]: event.target.value } })} />
                     </label>)}

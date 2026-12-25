@@ -1,9 +1,11 @@
-import { Modal } from '../../common/Modal'
+import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
+import { parseTelephone } from '../../../lib/telephone'
+import { registrationInvitationMessage, registrationInvitationTemplate } from '../../../../supabase/functions/_shared/registrationInvitation'
 import {
     useEffect,
     useMemo,
     useState,
-    type ReactNode,
 } from 'react'
 import {
     Mail,
@@ -35,6 +37,8 @@ export type CommunicationComposerModalProps = {
     sourceType?: string | null
     sourceId?: string | null
     title?: string
+    registrationDraft?: RegistrationCommunication
+    onRegistrationChannel?: (channel: RegistrationCommunication["channel"]) => void
     initialMessageBody?: string
     fixedChannel?: CommunicationChannel
     onClose: () => void
@@ -162,27 +166,14 @@ function templateDisplayName(
     return template.name
 }
 
-type RegistrationComposerProps = {
-    registrationContent: ReactNode
-    title: string
-    onClose: () => void
-}
-
-export function CommunicationComposerModal(props: CommunicationComposerModalProps | RegistrationComposerProps) {
-    if ('registrationContent' in props) {
-        return <Modal title={props.title} onClose={props.onClose} compact>
-            {props.registrationContent}
-        </Modal>
-    }
-    return <StandardCommunicationComposer {...props} />
-}
-
-function StandardCommunicationComposer({
+export function CommunicationComposerModal({
     open,
     organisationId,
     competitionId,
     organisationName,
-    recipients,
+    recipients: suppliedRecipients,
+    registrationDraft,
+    onRegistrationChannel,
     defaultTemplateCode = null,
     sourceType = null,
     sourceId = null,
@@ -200,7 +191,20 @@ function StandardCommunicationComposer({
         useState(defaultTemplateCode ?? '')
     const [messageBody, setMessageBody] =
         useState(initialMessageBody)
-    const [emailSubject, setEmailSubject] = useState('')
+    const invitation = useMemo(() => registrationDraft ? registrationInvitationMessage({
+        ...registrationDraft, individual: Boolean(registrationDraft.recipient),
+    }) : null, [registrationDraft])
+    const [recipientAddress, setRecipientAddress] = useState(registrationDraft?.recipient ?? '')
+    const [registrationConsent, setRegistrationConsent] = useState(false)
+    const [emailSubject, setEmailSubject] = useState(invitation?.subject ?? '')
+    const registrationPhone = parseTelephone(recipientAddress)?.number
+    const registrationEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipientAddress.trim()) ? recipientAddress.trim() : null
+    const recipients = registrationDraft ? [{
+        recipientName: 'Parent or player',
+        email: fixedChannel === 'email' ? registrationEmail : null,
+        phone: fixedChannel === 'whatsapp' ? registrationPhone : null,
+        whatsappPhone: fixedChannel === 'whatsapp' ? registrationPhone : null,
+    }] : suppliedRecipients
     const [selectedChannel, setSelectedChannel] =
         useState<CommunicationChannel | null>(null)
     const [loading, setLoading] = useState(false)
@@ -227,10 +231,17 @@ function StandardCommunicationComposer({
         setWhatsAppConsent(false)
         setWhatsAppFixtures([])
         setWhatsAppFixtureId('')
-        void Promise.all([whatsAppConnectionService.templates(organisationId, competitionId), loadWhatsAppFixtures(organisationId, competitionId)]).then(([items, fixtures]) => {
+        void Promise.all([whatsAppConnectionService.templates(organisationId, competitionId), registrationDraft ? Promise.resolve([]) : loadWhatsAppFixtures(organisationId, competitionId)]).then(([items, fixtures]) => {
             if (active) {
                 setWhatsAppTemplates(items)
-                const template = fixtureUpdateTemplate(items)
+                const template = registrationDraft ? items.find(item =>
+                    item.name === registrationInvitationTemplate.name && item.language === registrationInvitationTemplate.language &&
+                    item.category === 'UTILITY' && item.components.filter(part => part.type.toUpperCase() === 'BODY').length === 1 &&
+                    item.components.find(part => part.type.toUpperCase() === 'BODY')?.text === registrationInvitationTemplate.components[0].text)
+                    : fixtureUpdateTemplate(items)
+                if (template && invitation && registrationDraft) setWhatsAppParameters({
+                    ...invitation.whatsappParameters, 'body:3': registrationDraft.team + ' (' + registrationDraft.season + ')',
+                })
                 setWhatsAppTemplateKey(template ? `${template.name}|${template.language}` : '')
                 setWhatsAppFixtures(fixtures)
             }
@@ -238,16 +249,16 @@ function StandardCommunicationComposer({
             if (active) setError(caught instanceof Error ? caught.message : 'Unable to load approved WhatsApp templates.')
         }).finally(() => { if (active) setWhatsAppLoading(false) })
         return () => { active = false }
-    }, [open, organisationId, competitionId, usesClubWhatsApp])
+    }, [open, organisationId, competitionId, usesClubWhatsApp, registrationDraft, invitation])
 
     useEffect(() => {
         if (!open) return
         let active = true
 
         setTemplateCode(defaultTemplateCode ?? '')
-        setMessageBody(initialMessageBody)
+        setMessageBody(invitation?.text ?? initialMessageBody)
         setSelectedChannel(fixedChannel ?? null)
-        setEmailSubject('')
+        setEmailSubject(invitation?.subject ?? '')
         setError(null)
         setSuccess(null)
         setLoading(true)
@@ -281,6 +292,7 @@ function StandardCommunicationComposer({
     }, [
         defaultTemplateCode,
         initialMessageBody,
+        invitation,
         fixedChannel,
         open,
         organisationId,
@@ -294,7 +306,7 @@ function StandardCommunicationComposer({
         [templateCode, templates],
     )
 
-    const isGeneralMessage =
+    const isGeneralMessage = Boolean(registrationDraft) ||
         defaultTemplateCode === 'general_operational_message' ||
         templateCode === 'general_operational_message'
 
@@ -395,7 +407,22 @@ function StandardCommunicationComposer({
         ? coverageCount(selectedChannel, recipients)
         : 0
 
+    const registrationProvider = registrationDraft ? providerFor(registrationDraft.channel) : undefined
+    const registrationProblem = registrationDraft && (!registrationProvider?.configured || registrationProvider.dryRun ||
+        registrationProvider.activationRequired || (registrationDraft.channel === 'whatsapp' && registrationProvider.provider !== 'meta') ||
+        (registrationDraft.channel === 'email' && registrationProvider.provider !== 'resend'))
+        ? (registrationDraft.channel === 'whatsapp' ? 'Connect and activate this club’s WhatsApp sender to send registration invitations.' : 'Configure a live club email sender before sending invitations.')
+        : registrationDraft && registrationProvider?.registrationInvitationsEnabled !== true
+            ? 'Direct invitation sending is disabled for this release.'
+            : registrationDraft?.channel === 'whatsapp' && !selectedWhatsAppTemplate && !whatsAppLoading
+                ? 'The approved registration invitation template is unavailable for this club.' : null
+
     async function send(): Promise<void> {
+        if (registrationDraft && (registrationProblem || !registrationConsent ||
+            (registrationDraft.channel === 'email' && !messageBody.includes(registrationDraft.url)))) {
+            setError(registrationProblem ?? 'Confirm recipient consent and keep the secure registration link in the message.')
+            return
+        }
         if (recipients.length === 0) {
             setError('Add at least one recipient.')
             return
@@ -440,7 +467,7 @@ function StandardCommunicationComposer({
 
         if (usesClubWhatsApp) {
             if (!selectedWhatsAppTemplate || whatsAppLoading) { setError('Select a fixture to preview its update.'); return }
-            if (!whatsAppConsent) { setError('Confirm that recipients have agreed to receive WhatsApp service messages.'); return }
+            if (!(registrationDraft ? registrationConsent : whatsAppConsent)) { setError('Confirm that recipients have agreed to receive WhatsApp service messages.'); return }
             if (whatsAppTemplateFields(selectedWhatsAppTemplate).some((field) => !whatsAppParameters[field]?.trim())) {
                 setError('This fixture needs both team names, a date, kickoff time and venue. Update its details in Fixtures, then reopen this message.'); return
             }
@@ -458,22 +485,23 @@ function StandardCommunicationComposer({
                     selectedTemplate?.code ?? null,
                 messageClass: 'service',
                 sourceType,
+                ...(registrationDraft ? { registrationUrl: registrationDraft.url, registrationConsentConfirmed: registrationConsent } : {}),
                 sourceId,
                 routingMode: 'explicit',
                 channels: [selectedChannel],
-                ...(usesClubWhatsApp && selectedWhatsAppTemplate ? { whatsappConsentConfirmed: whatsAppConsent, whatsappTemplate: { name: selectedWhatsAppTemplate.name, language: selectedWhatsAppTemplate.language, parameters: whatsAppParameters } } : {}),
+                ...(usesClubWhatsApp && selectedWhatsAppTemplate ? { whatsappConsentConfirmed: registrationDraft ? registrationConsent : whatsAppConsent, whatsappTemplate: { name: selectedWhatsAppTemplate.name, language: selectedWhatsAppTemplate.language, parameters: whatsAppParameters } } : {}),
                 recipients: recipients.map((recipient) => ({
                     ...recipient,
                     variables: {
                         ...(recipient.variables ?? {}),
-                        ...(isGeneralMessage
+                        ...(!registrationDraft && isGeneralMessage
                             ? { message_body: messageBody.trim() }
                             : {}),
                     },
                 })),
                 ...(fixedChannel === 'email' && emailSubject.trim() ? { subject: emailSubject.trim() } : {}),
                 body:
-                    (competitionId || !selectedTemplate) && isGeneralMessage
+                    (registrationDraft || competitionId || !selectedTemplate) && isGeneralMessage
                         ? messageBody.trim()
                         : null,
             })
@@ -590,6 +618,22 @@ function StandardCommunicationComposer({
                             {fixedChannel === 'email' && providerFor('email')?.replyVerified !== true && <p className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-sm text-amber-200">
                                 Email replies may bounce until your club has a verified reply address. If you need a response, include a club contact address you know can receive email.
                             </p>}
+                            {registrationDraft && <section className="space-y-3">
+                                <div className="flex gap-2">
+                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'email'} onClick={() => onRegistrationChannel?.('email')}>Email</button>
+                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'whatsapp' || Boolean(registrationDraft.recipient)} onClick={() => onRegistrationChannel?.('whatsapp')}>WhatsApp</button>
+                                </div>
+                                {fixedChannel === 'email' ? <label className="block">Recipient email
+                                    <input type="email" readOnly={Boolean(registrationDraft.recipient)} disabled={sending} value={recipientAddress}
+                                        className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1710] p-3" onChange={event => setRecipientAddress(event.target.value)} />
+                                </label> : <InternationalTelephoneInput label="Recipient mobile number" value={recipientAddress}
+                                    onChange={setRecipientAddress} fieldClassName="mt-2 rounded-lg border border-white/10 bg-[#0b1710] p-3" disabled={sending} />}
+                                <label className="flex gap-2"><input type="checkbox" checked={registrationConsent}
+                                    disabled={sending} onChange={event => setRegistrationConsent(event.target.checked)} />
+                                    The recipient agreed to receive this invitation.
+                                </label>
+                                {!loading && registrationProblem && <p role="status">{registrationProblem}</p>}
+                            </section>}
                             {fixedChannel === 'email' && <label className="block text-sm font-bold text-slate-300">
                                 Subject
                                 <input value={emailSubject} onChange={event => setEmailSubject(event.target.value)} maxLength={200}
@@ -613,7 +657,7 @@ function StandardCommunicationComposer({
                                 </section>
                             )}
 
-                            {usesClubWhatsApp && <section className="space-y-3">
+                            {usesClubWhatsApp && !registrationDraft && <section className="space-y-3">
                                 <p className="text-sm text-slate-300">{providerFor('whatsapp')?.detail}</p>
                                 <label className="block text-sm font-bold text-slate-300">Message category
                                     <select value="fixture_update" disabled className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1710] px-4 py-3 text-white">
@@ -732,7 +776,10 @@ function StandardCommunicationComposer({
                         disabled={
                             loading ||
                             sending ||
-                            (usesClubWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
+                            (registrationDraft && (Boolean(registrationProblem) || !registrationConsent ||
+                                (registrationDraft.channel === 'whatsapp' && (whatsAppLoading || !selectedWhatsAppTemplate)) ||
+                                (registrationDraft.channel === 'email' && !messageBody.includes(registrationDraft.url)))) ||
+                            (!registrationDraft && usesClubWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
                             !selectedChannel ||
                             selectedCoverage === 0 ||
                             (

@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
 test('manages Academy invitations without exposing saved link secrets or using native confirmation', async () => {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
@@ -11,7 +12,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
     const backend=`
       const active={id:'existing',club:'Synthetic Academy FC',team:'Test Team A',season:'2026/27',created_at:'2026-01-02',expires_at:'2099-01-01',revoked_at:null,used_at:null,individual:false,recipient:null,distributable:true}
       const expired={...active,id:'expired',team:'Expired Team',created_at:'2025-01-01',expires_at:'2025-12-31'}
-      const history=[]
+      const issuedLinks=[]
       const scopes=[{teamId:'team',seasonId:'season',label:'Test Team A · 2026/27'}]
       const adult={id:'adult',player_first_name:'Synthetic',player_last_name:'Adult',team:'Test Adult Team',
         submitted_at:'2026-01-02',date_of_birth:null,public_unverified:true,relationship_type:'self',guardian_name:'Synthetic Adult'}
@@ -32,21 +33,23 @@ test('manages Academy invitations without exposing saved link secrets or using n
             adult.approved_at='2026-01-03'
             return {data:'member'}
           }
-          if(name==='list_registration_link_management') return {data:[active,expired]}
+          if(name==='list_registration_link_management') return {data:[...issuedLinks,active,expired]}
           if(name==='club_registration_approval_default') return {data:'verified_individual'}
           if(name==='issue_configured_registration_link'){
             if(args.p_auto!==Boolean(args.p_email)) throw new Error('Individual automatic-enrolment choice not preserved')
-            return {data:[{link_id:'issued-link',secret:'a'.repeat(64)}]}
+            const id='issued-'+issuedLinks.length
+            issuedLinks.unshift({...active,id,individual:Boolean(args.p_email),recipient:args.p_email})
+            return {data:[{link_id:id,secret:'a'.repeat(64)}]}
           }
-          if(name==='list_registration_distribution_history') return {data:history}
-          if(name==='revoke_club_registration_link'){active.revoked_at='2026-01-03';return {data:null}}
-          if(name==='prepare_registration_distribution'){
-            history.unshift({id:args.p_request,channel:args.p_channel,recipient:args.p_recipient,staff_name:'Synthetic Staff',status:'prepared',created_at:'2026-01-03',completed:false})
-            return {data:{linkId:'synthetic-child',individual:false,secret:'a'.repeat(64)}}
+          if(name==='revoke_club_registration_link'){
+            const link=[active,...issuedLinks].find(item=>item.id===args.p_link)
+            link.revoked_at='2026-01-03'
+            return {data:null}
           }
           throw new Error('Unexpected fixture RPC')
         },
-        from:()=>({select:()=>({eq:()=>({in:async()=>({data:[]})})})}),
+        from:()=>{const query={select:()=>query,eq:()=>query,is:()=>query,in:()=>query,
+            then:resolve=>resolve({data:[],count:0})};return query},
         functions:{invoke:()=>{throw new Error('Live invocation was attempted')}},
       }
     `
@@ -56,15 +59,30 @@ test('manages Academy invitations without exposing saved link secrets or using n
             name:'registration-management-fixture',enforce:'pre',
             resolveId(source){
                 if(source.endsWith('/lib/supabaseClient')) return '\0distribution-backend'
+                if(source.endsWith('/context/OrganisationContext')) return '\0organisation'
+                if((source.endsWith('/services/communicationsService') || source==='./communicationsService')) return '\0communications'
+                if(source==='./ClubWhatsAppInbox') return '\0inbox'
                 if(source==='/distribution-fixture.tsx') return '\0distribution-fixture'
             },
             load(id){
                 if(id==='\0distribution-backend') return backend
+                if(id==='\0organisation') return `const state={currentOrganisation:{id:'synthetic',name:'Synthetic Academy FC',organisation_type:'club'},currentRole:'super_admin'}; export const useOrganisation=()=>state`
+                if(id==='\0inbox') return 'export const ClubWhatsAppInbox=()=>null'
+                if(id==='\0communications') return `
+                    export const communicationsService={
+                        getHistory:async()=>[],getRecipientDirectory:async()=>[],getTemplates:async()=>[],
+                        getProviderStatus:async()=>[{channel:'email',provider:'resend',configured:true,dryRun:false,
+                            replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
+                            configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
+                        whatsAppAction:async()=>({templates:[${JSON.stringify(registrationInvitationTemplate)}]}),
+                        send:async input=>{window.testDelivery=input;return {accepted:1,failed:0,skipped:0}}
+                    }`
                 if(id==='\0distribution-fixture') return `
                     import '/src/styles.css'
                     import React from 'react'
                     import {createRoot} from 'react-dom/client'
                     import {InternationalTelephoneInput} from '/src/components/common/InternationalTelephoneInput'
+                    import {CommunicationsManager} from '/src/components/admin/Communications/CommunicationsManager'
                     import {ClubRegistrations} from '/src/components/admin/Registrations/ClubRegistrations'
                     function TelephoneFixture() {
                         const [saved,setSaved]=React.useState('+233241234567')
@@ -76,8 +94,19 @@ test('manages Academy invitations without exposing saved link secrets or using n
                             React.createElement(InternationalTelephoneInput, {label:'New telephone', fieldClassName:'block', value:empty, onChange:setEmpty, organisationCountry:'NG'}),
                             React.createElement('output', {'data-testid':'canonical'}, empty))
                     }
+                    function Workspace() {
+                        const [draft,setDraft]=React.useState()
+                        const [communications,setCommunications]=React.useState(false)
+                        return communications
+                            ? React.createElement(React.Fragment,null,
+                                React.createElement('button',{onClick:()=>setCommunications(false)},'Back to registrations'),
+                                React.createElement(CommunicationsManager,{registrationDraft:draft,onRegistrationChannel:channel=>setDraft({...draft,channel})}))
+                            : React.createElement(ClubRegistrations,{organisationId:'synthetic',registrationDraft:draft,onCompose:next=>{
+                                setDraft(next);setCommunications(true)
+                            }})
+                    }
                     createRoot(document.getElementById('root')).render(location.search
-                        ? React.createElement(TelephoneFixture) : React.createElement(ClubRegistrations,{organisationId:'synthetic'}))
+                        ? React.createElement(TelephoneFixture) : React.createElement(Workspace))
                 `
             },
             configureServer(vite){
@@ -95,13 +124,15 @@ test('manages Academy invitations without exposing saved link secrets or using n
         browser=await chromium.launch(process.env.PLAYWRIGHT_CHROME?{executablePath:process.env.PLAYWRIGHT_CHROME}:{})
         const page=await browser.newPage({viewport:{width:390,height:880},colorScheme:'dark'})
         page.setDefaultTimeout(10000)
+        await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: async value => { window.copiedRegistrationLink=value } },
+        }))
         const dialogs=[]
         page.on('dialog',async dialog=>{dialogs.push(dialog.type());await dialog.dismiss()})
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test')
         await page.getByRole('button',{name:'Registration links',exact:true}).click()
-        await page.getByRole('button',{name:'Send via WhatsApp'}).waitFor()
         assert.equal(await page.getByText(/Expired Team/).count(),0)
         assert.equal(await page.getByLabel('Complete registration URL').count(),0)
         await page.getByLabel('Team and season').selectOption('0')
@@ -116,43 +147,57 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await page.getByRole('button',{name:'Use a reusable team link'}).click()
         assert.equal(await page.getByRole('checkbox',{name:/Allow automatic enrolment/}).count(),0)
         await page.getByRole('button',{name:'Create link',exact:true}).last().click()
-        await screenshot('registration-links-mobile')
-        await page.setViewportSize({width:1280,height:950})
-        await screenshot('registration-links-desktop')
-        await page.setViewportSize({width:390,height:880})
-        await page.getByRole('button',{name:'Send via WhatsApp'}).click()
-        await page.getByText(/Local numbers use \+233/).waitFor()
-        await page.getByLabel('Recipient telephone',{exact:true}).fill('0241234567')
-        await page.getByLabel('The recipient agreed to receive this registration invitation.').check()
-        await page.getByRole('button',{name:'Prepare manual invitation'}).click()
-        const whatsApp=await page.getByRole('link',{name:'Open in WhatsApp'}).getAttribute('href')
-        assert.match(whatsApp,/^https:\/\/wa\.me\/233241234567\?text=/)
-        assert.match(decodeURIComponent(whatsApp),/#token=a{64}/)
-        await screenshot('whatsapp-invitation-mobile')
-        const composer=page.getByRole('dialog',{name:'Send registration link'})
-        assert.equal(await composer.evaluate(node=>node.scrollWidth<=node.clientWidth),true)
-        await page.setViewportSize({width:1280,height:950})
-        await screenshot('whatsapp-invitation-desktop')
-        await page.setViewportSize({width:390,height:880})
-        await page.keyboard.press('Escape')
-        await page.getByRole('button',{name:'Send via SMS'}).click()
-        await page.getByLabel('Recipient telephone',{exact:true}).fill('+234 802 123 4567')
-        await page.getByLabel('The recipient agreed to receive this registration invitation.').check()
-        await page.getByRole('button',{name:'Prepare manual invitation'}).click()
-        assert.match(await page.getByRole('link',{name:'Open SMS composer'}).getAttribute('href'),/^sms:\+2348021234567\?body=/)
-        await page.keyboard.press('Escape')
+        await page.getByRole('button',{name:'Send via Email'}).waitFor()
+        await page.getByRole('button',{name:'Copy Link',exact:true}).last().click()
         await page.getByRole('button',{name:'Send via Email'}).click()
-        await page.getByLabel('Recipient email').fill('synthetic@example.invalid')
-        await page.getByLabel('The recipient agreed to receive this registration invitation.').check()
-        await page.getByRole('button',{name:'Prepare manual invitation'}).click()
-        await page.getByRole('link',{name:'Open email composer'}).waitFor()
-        await page.keyboard.press('Escape')
-        await page.getByRole('button',{name:'Revoke Link',exact:true}).click()
+        await page.getByRole('heading',{name:'Communications Centre'}).waitFor()
+        const composer=page.getByRole('dialog',{name:'Registration invitation'})
+        await composer.getByLabel('Subject').waitFor()
+        assert.match(await composer.getByLabel('Subject').inputValue(),/Synthetic Academy FC/)
+        const message=composer.getByPlaceholder('Write your message…')
+        const generatedLink=(await message.inputValue()).match(/https?:[^\s]+#token=[a-f0-9]{64}/)[0]
+        assert.match(await message.inputValue(),/Test Team A \(2026\/27\)/)
+        assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),generatedLink)
+        await composer.getByLabel('Recipient email').fill('new-parent@example.invalid')
+        await screenshot('registration-email-mobile')
+        await page.setViewportSize({width:1280,height:950})
+        await screenshot('registration-email-desktop')
+        await composer.getByRole('button',{name:'WhatsApp',exact:true}).click()
+        await composer.getByLabel('Recipient mobile number').fill('+234 802 123 4567')
+        await composer.getByText(/Connect and activate/).waitFor()
+        assert.equal(await composer.getByRole('button',{name:'Send message'}).isDisabled(),true)
+        await screenshot('registration-whatsapp-unavailable-desktop')
+        await page.setViewportSize({width:390,height:880})
+        await screenshot('registration-whatsapp-unavailable-mobile')
+        await composer.getByRole('button',{name:'Email',exact:true}).click()
+        assert.match(await message.inputValue(),new RegExp(generatedLink.split('#')[1]))
+        await composer.getByLabel('Recipient email').fill('new-parent@example.invalid')
+        await composer.getByLabel('The recipient agreed to receive this invitation.').check()
+        await composer.getByRole('button',{name:'Send email'}).click()
+        const delivery=await page.evaluate(()=>window.testDelivery)
+        assert.equal(delivery.recipients[0].email,'new-parent@example.invalid')
+        assert.equal(delivery.registrationUrl,generatedLink)
+        assert.deepEqual(delivery.channels,['email'])
+        await page.getByRole('button',{name:'Back to registrations'}).click()
+        await page.getByRole('button',{name:'Registration links',exact:true}).click()
+        await page.evaluate(()=>{window.mockWhatsApp=true})
+        await page.getByRole('button',{name:'Send via WhatsApp'}).click()
+        await composer.getByLabel('Recipient mobile number').fill('+234 802 123 4567')
+        await composer.getByLabel('The recipient agreed to receive this invitation.').check()
+        await composer.getByRole('button',{name:'Send message'}).click()
+        const sentWhatsApp=await page.evaluate(()=>window.testDelivery)
+        assert.deepEqual(sentWhatsApp.channels,['whatsapp'])
+        assert.equal(sentWhatsApp.recipients[0].whatsappPhone,'+2348021234567')
+        assert.equal(sentWhatsApp.whatsappTemplate.parameters['body:4'],generatedLink)
+        await page.getByRole('button',{name:'Back to registrations'}).click()
+        await page.getByRole('button',{name:'Registration links',exact:true}).click()
+        assert.equal(await page.getByRole('button',{name:'Invitation history'}).count(),0)
+        assert.equal(await page.getByRole('link',{name:/Open in WhatsApp|Open email composer/}).count(),0)
+        await page.getByRole('button',{name:'Revoke Link',exact:true}).first().click()
         const confirmation=page.getByRole('dialog',{name:'Revoke registration link?'})
         await confirmation.waitFor()
         await screenshot('registration-revocation-mobile')
         await confirmation.getByRole('button',{name:'Revoke Link'}).click()
-        await page.getByText('No links match this filter.').waitFor()
         await page.getByLabel('Show links').selectOption('Revoked')
         await page.getByRole('heading',{name:'Test Team A · 2026/27',exact:true}).waitFor()
         assert.equal(await page.getByRole('button',{name:'Send via WhatsApp'}).count(),0)

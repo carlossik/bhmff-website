@@ -1,3 +1,5 @@
+import { registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
+import { parsePhoneNumberFromString } from 'npm:libphonenumber-js@1.13.19/max'
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { clubAnnouncementDeliveryKey } from '../_shared/clubAnnouncementDelivery.ts'
 // @ts-ignore
@@ -99,6 +101,7 @@ type RecipientInput = {
 
 type AccessContext = {
     admin: SupabaseClient
+    accessToken: string
     user: User
     organisationId: string
     organisationName: string
@@ -632,6 +635,7 @@ async function requireAccess(
 
     return {
         admin,
+        accessToken: token,
         user,
         organisationId,
         organisationName: organisation.name,
@@ -847,10 +851,12 @@ async function handleProviderStatus(
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
+        activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
     return jsonResponse({
         providers: statuses.map((item) => ({
             ...item,
+            registrationInvitationsEnabled: Deno.env.get('THQ_REGISTRATION_COMMUNICATIONS_ENABLED') === 'true',
             configured:
                 item.configured &&
                 channelEnabled(settings, item.channel),
@@ -1704,6 +1710,51 @@ async function handleSend(
         )
     }
 
+    const isRegistration = sourceType === 'registration_invitation'
+    let registration: { team: string; season: string; individual: boolean; url: string } | null = null
+    if (isRegistration) {
+        if (Deno.env.get('THQ_REGISTRATION_COMMUNICATIONS_ENABLED') !== 'true') {
+            throw new CommunicationsError(503, 'Direct invitation sending is disabled for this release.')
+        }
+        const channel = explicitChannels[0]
+        if (context.competitionId || context.organisationType !== 'club' || !sourceId || explicitChannels.length !== 1 ||
+            (channel !== 'email' && channel !== 'whatsapp') || body.registrationConsentConfirmed !== true ||
+            recipients.length !== 1 || recipients[0].contactId || recipients[0].playerId || recipients[0].teamId ||
+            Object.keys(recipients[0].variables).length > 0) {
+            throw new CommunicationsError(400, 'Review one registration invitation and confirm recipient consent.')
+        }
+        const value = stringValue(body, 'registrationUrl')
+        const parsed = value && URL.canParse(value) ? new URL(value) : null
+        const origin = Deno.env.get('THQ_REGISTRATION_APP_ORIGIN')?.trim() || 'https://app.tournamenthq.co.uk'
+        const secret = parsed && /^#token=([a-f0-9]{64})$/.exec(parsed.hash)?.[1]
+        if (!parsed || parsed.origin !== origin || parsed.username || parsed.password || parsed.search || !secret) {
+            throw new CommunicationsError(400, 'The original secure registration link is required.')
+        }
+        const recipient = channel === 'email' ? recipients[0].email : recipients[0].whatsappPhone
+        const phone = channel === 'whatsapp' && recipient ? parsePhoneNumberFromString(recipient, { extract: false }) : null
+        if (!recipient || (channel === 'whatsapp' && (!phone?.isValid() || phone.number !== recipient || phone.ext))) {
+            throw new CommunicationsError(400, 'Enter a valid recipient for the selected channel.')
+        }
+        const caller = createClient(requiredEnvironment('SUPABASE_URL'), requiredEnvironment('SUPABASE_ANON_KEY'), {
+            global: { headers: { Authorization: 'Bearer ' + context.accessToken } }, auth: { persistSession: false, autoRefreshToken: false },
+        })
+        const { data, error } = await caller.rpc('validate_registration_communication', {
+            p_org: context.organisationId, p_link: sourceId, p_secret: secret, p_channel: channel, p_recipient: recipient,
+        })
+        if (error || !data || parsed.pathname !== (data.individual ? '/register/player' : '/r/' + sourceId)) {
+            throw new CommunicationsError(403, 'The link or recipient is unavailable for this invitation.')
+        }
+        if (channel === 'email' && (!customBody?.includes(parsed.href) || !customSubject || templateCode)) {
+            throw new CommunicationsError(400, 'Keep the original registration link in your email and provide a subject.')
+        }
+        registration = { ...data, url: parsed.href }
+        if (channelDryRunEnabled(channel) || !liveProviderAvailable(channel, context, channel === 'whatsapp' ? await loadWhatsAppConnection(context.admin,context.organisationId) : null)
+            || (channel === 'email' && getSelectedProvider('email') !== 'resend')) {
+            throw new CommunicationsError(503, 'The club invitation channel is unavailable.')
+        }
+    }
+    const redact = (value: string | null) => value?.replace(/#token=[0-9a-f]{64}/gi, '[registration token withheld]') ?? null
+
     const settings = await loadSettings(context)
     const templates = await effectiveTemplates(context)
     const template = templateCode
@@ -1756,6 +1807,20 @@ async function handleSend(
         const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
         whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
         if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
+        if (registration) {
+            if (whatsappTemplate.name !== registrationInvitationTemplate.name ||
+                whatsappTemplate.language !== registrationInvitationTemplate.language || whatsappTemplate.category !== 'UTILITY' ||
+                whatsappTemplate.components.filter(part => part.text).length !== 1 ||
+                whatsappTemplate.components.find(part => part.type.toUpperCase() === 'BODY')?.text !== registrationInvitationTemplate.components[0].text ||
+                whatsappConnection?.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+                whatsappConnection?.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+                throw new CommunicationsError(400, 'Configure the approved club-owned WhatsApp registration invitation.')
+            }
+            whatsappSelection.parameters = {
+                'body:1': 'Parent or player', 'body:2': context.organisationName,
+                'body:3': registration.team + ' (' + registration.season + ')', 'body:4': registration.url,
+            }
+        }
         if (context.competitionId) {
             const fixtureId = stringValue(body, 'fixtureId')
             const fixtures = await tournamentFixtures({ ...context, competitionId: context.competitionId })
@@ -1790,8 +1855,10 @@ async function handleSend(
             source_type: context.competitionId ? 'competition_communication' : sourceType,
             source_id: context.competitionId ?? sourceId,
             ...(context.competitionId ? { competition_id: context.competitionId } : {}),
-            subject_template: baseSubject,
-            body_template: whatsappTemplate && whatsappSelection ? renderWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters) : baseBody,
+            subject_template: registration ? redact(baseSubject) : baseSubject,
+            body_template: registration
+                ? redact(whatsappTemplate && whatsappSelection ? renderWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters) : baseBody)
+                : whatsappTemplate && whatsappSelection ? renderWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters) : baseBody,
             status: 'processing',
             created_by: context.user.id,
             updated_at: now,
@@ -1850,7 +1917,7 @@ async function handleSend(
                 email: recipient.email,
                 phone_e164: phone,
                 whatsapp_e164: whatsappPhone,
-                variables: recipient.variables,
+                variables: registration ? { registration_consent_confirmed: true } : recipient.variables,
             })
             .select('id')
             .single()
@@ -2080,9 +2147,8 @@ async function handleSend(
                 recipientAccepted = true
             } catch (sendError) {
                 const messageText =
-                    sendError instanceof Error
-                        ? sendError.message
-                        : 'The provider rejected this message.'
+                    registration ? 'The provider could not accept the registration invitation.'
+                        : sendError instanceof Error ? sendError.message : 'The provider rejected this message.'
 
                 if (provider === 'meta') {
                     // A signed callback may have already advanced this row while the HTTP response was in flight.
