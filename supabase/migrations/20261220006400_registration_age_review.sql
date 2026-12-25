@@ -117,7 +117,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
       and public.calendar_can_manage(p_org,p_team);
 $$;
 
-create function public.issue_configured_registration_link(p_org uuid,p_team uuid,p_season uuid,p_expires_at timestamptz,p_mode text,p_email text default null)
+create function public.issue_configured_registration_link(p_org uuid,p_team uuid,p_season uuid,p_expires_at timestamptz,p_mode text,p_email text default null,p_auto boolean default false)
 returns table(link_id uuid,secret text) language plpgsql security invoker set search_path='' as $$
 declare setup jsonb;
 begin
@@ -127,16 +127,19 @@ begin
         raise exception 'Set an active club declaration in Registrations before creating a link.' using errcode='22023';
     end if;
     return query select i.link_id,i.secret from public.issue_club_registration_with_eligibility(
-        p_org,p_team,p_season,(setup->>'declaration')::uuid,p_expires_at,p_email,false,p_mode,
+        p_org,p_team,p_season,(setup->>'declaration')::uuid,p_expires_at,p_email,
+        coalesce(p_auto,false) and nullif(btrim(p_email),'') is not null and p_mode='youth'
+            and public.club_registration_approval_default(p_org)='verified_individual',
+        p_mode,
         (setup->>'minimumAge')::integer,(setup->>'maximumAge')::integer,(setup->>'ageCutoff')::date) i;
 end;
 $$;
 revoke all on function public.set_registration_team_age_policy(uuid,uuid,integer,integer,date),
     public.set_active_registration_declaration(uuid,uuid),public.registration_link_setup(uuid,uuid),
-    public.issue_configured_registration_link(uuid,uuid,uuid,timestamptz,text,text) from public,anon;
+    public.issue_configured_registration_link(uuid,uuid,uuid,timestamptz,text,text,boolean) from public,anon;
 grant execute on function public.set_registration_team_age_policy(uuid,uuid,integer,integer,date),
     public.set_active_registration_declaration(uuid,uuid),public.registration_link_setup(uuid,uuid),
-    public.issue_configured_registration_link(uuid,uuid,uuid,timestamptz,text,text) to authenticated;
+    public.issue_configured_registration_link(uuid,uuid,uuid,timestamptz,text,text,boolean) to authenticated;
 
 
 -- Reuse a capability still in the composer's memory after checking its hashed

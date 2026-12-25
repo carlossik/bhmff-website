@@ -55,6 +55,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
     const [scopeIndex, setScopeIndex] = useState('')
     const [linkSetup, setLinkSetup] = useState<LinkSetup | null>(null)
     const [individualInvitation, setIndividualInvitation] = useState(false)
+    const [automatic, setAutomatic] = useState(false)
     const [version, setVersion] = useState('Draft 1')
     const [wording, setWording] = useState('Draft for synthetic acceptance only. I confirm I am authorised to register this player and that the information I supplied is accurate.')
     const [expiry, setExpiry] = useState(defaultExpiry)
@@ -146,6 +147,7 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
         void mutate(() => supabase.rpc('issue_configured_registration_link', {
             p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId,
             p_expires_at: new Date(expiry).toISOString(), p_email: recipient || null, p_mode: mode,
+            p_auto: Boolean(recipient && mode === 'youth' && automatic && approvalDefault === 'verified_individual'),
         }), data => {
             const row = (data as { secret: string; link_id: string }[])?.[0]
             if (row) {
@@ -307,10 +309,14 @@ export function ClubRegistrations({ organisationId }: { organisationId: string }
                         : <button type="button" className="underline" onClick={() => setSection('Declarations')}>Configure the active club declaration</button>}
                 </div>}
                 {individualInvitation && <label>Recipient email<input className={input} required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
+                {individualInvitation && mode === 'youth' && approvalDefault === 'verified_individual' &&
+                    <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
+                        Allow automatic enrolment for a previously verified guardian when all eligibility and safeguarding checks pass.
+                    </label>}
                 <p className="text-sm text-slate-300">{individualInvitation ? 'The applicant must use the invited email address.' : 'Reusable team links always require club review.'}</p>
                 <div className="flex flex-wrap gap-2">
                     <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !linkSetup?.declaration}>Create link</button>
-                    <button type="button" className={action} onClick={() => setIndividualInvitation(value => !value)}>
+                    <button type="button" className={action} onClick={() => { setAutomatic(false); setIndividualInvitation(value => !value) }}>
                         {individualInvitation ? 'Use a reusable team link' : 'Prepare an individual invitation'}
                     </button>
                 </div>

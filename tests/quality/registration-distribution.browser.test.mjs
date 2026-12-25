@@ -33,7 +33,11 @@ test('manages Academy invitations without exposing saved link secrets or using n
             return {data:'member'}
           }
           if(name==='list_registration_link_management') return {data:[active,expired]}
-          if(name==='club_registration_approval_default') return {data:'review'}
+          if(name==='club_registration_approval_default') return {data:'verified_individual'}
+          if(name==='issue_configured_registration_link'){
+            if(args.p_auto!==Boolean(args.p_email)) throw new Error('Individual automatic-enrolment choice not preserved')
+            return {data:[{link_id:'issued-link',secret:'a'.repeat(64)}]}
+          }
           if(name==='list_registration_distribution_history') return {data:history}
           if(name==='revoke_club_registration_link'){active.revoked_at='2026-01-03';return {data:null}}
           if(name==='prepare_registration_distribution'){
@@ -104,6 +108,14 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await page.getByText('Club declaration: v1').waitFor()
         assert.equal(await page.getByLabel('Age cutoff date').count(),0)
         assert.equal(await page.getByLabel('Recipient email').count(),0)
+        await page.getByRole('button',{name:'Prepare an individual invitation'}).click()
+        await page.getByLabel('Recipient email').fill('verified-guardian@example.invalid')
+        await page.getByRole('checkbox',{name:/Allow automatic enrolment for a previously verified guardian/}).check()
+        await page.getByRole('button',{name:'Create link',exact:true}).last().click()
+        await page.getByRole('region',{name:'Registration link created'}).waitFor()
+        await page.getByRole('button',{name:'Use a reusable team link'}).click()
+        assert.equal(await page.getByRole('checkbox',{name:/Allow automatic enrolment/}).count(),0)
+        await page.getByRole('button',{name:'Create link',exact:true}).last().click()
         await screenshot('registration-links-mobile')
         await page.setViewportSize({width:1280,height:950})
         await screenshot('registration-links-desktop')
