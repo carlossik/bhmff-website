@@ -1,17 +1,20 @@
 # TournamentHQ infrastructure migration roadmap
 
+[CKEFA company-wide programme](ckefa-programme.md) covers all products. This document retains the TournamentHQ engineering assessment. Only infrastructure planning may proceed alongside registration implementation.
+
 ## Owner-approved delivery sequence
 
 This sequence supersedes all earlier delivery orders. Each phase requires explicit owner acceptance before the next phase starts. A deployment or passing test run does not constitute acceptance.
 
-1. **Registration.** Complete remediation, controlled production promotion and the owner's personal UAT. The current Academy baseline is `09e40f2` with migration `064`. Owner acceptance is pending.
-2. **WhatsApp, Email and Communications.** Start after the owner accepts registration. Complete integration, focused end-to-end checks and the owner's personal UAT. Direct registration invitation sending and provider delivery and failure tracking belong here. Live sending requires separate authorisation.
-3. **Basketball and multi-sport.** Resume only after the owner explicitly accepts both registration and Communications. Preserve candidate `6587070` and reserved migration `060`. Hold further development, tests and deployment until that gate clears, then follow the controlled production release and UAT process.
-4. **Infrastructure.** Complete assessment, migration, disaster recovery and stability improvements. Preserve existing recovery safeguards for approved releases. Hosting purchases, DNS changes and production data migration require separate approval.
-5. **Operational readiness.** Complete automated nightly regression, operational readiness and acceptance of outstanding FCFS functional parity. Use focused daytime regression checks and reuse existing tooling.
-6. **Bexley Borough FC.** Onboard only after the prior phases are accepted and the owner gives explicit go-live approval. Academy FC remains the sole pilot until then.
+1. **Registration delivery.** Complete remediation, automated acceptance and approved production promotion.
+2. **Owner registration acceptance.** Complete personal production UAT and record explicit owner acceptance before Communications starts.
+3. **WhatsApp, Email and Communications.** Start after the owner accepts registration. Complete integration, focused end-to-end checks and the owner's personal UAT. Direct registration invitation sending and provider delivery and failure tracking belong here. Live sending requires separate authorisation.
+4. **Basketball and multi-sport.** Resume only after the owner explicitly accepts both registration and Communications. Preserve candidate `6587070` and reserved migration `060`. Hold further development, tests and deployment until that gate clears, then follow the controlled production release and UAT process.
+5. **Infrastructure.** Complete assessment, migration, disaster recovery and stability improvements. Preserve existing recovery safeguards for approved releases. Hosting purchases, DNS changes and production data migration require separate approval.
+6. **Operational readiness.** Complete automated nightly regression, operational readiness and acceptance of outstanding FCFS functional parity. Use focused daytime regression checks and reuse existing tooling.
+7. **Bexley Borough FC.** Onboard only after the prior phases are accepted and the owner gives explicit go-live approval. Academy FC remains the sole pilot until then.
 
-Keep the scope focused. Avoid repeating successful tests, buying unapproved services or starting unrelated work. AssureLinkCompliance remains a separate assessment and authorisation.
+Keep the scope focused. Avoid repeating successful tests, buying unapproved services or starting unrelated work. The group assessment includes AssureLinkCompliance. Its implementation needs separate authorisation.
 
 ## Historical infrastructure inventory
 
@@ -47,7 +50,7 @@ Planning allowances before quotes are £35–£80 per month for a modest single-
 
 1. Take a current encrypted PostgreSQL recovery point and separate roles/configuration and object inventory. Record archive matching, extension prerequisites, custody and restore evidence. Export object bodies with least-privilege read access, compare direct checksums and store encrypted manifest plus recoverable keys under independent access controls.
 2. Rehearse on isolated, production-equivalent disposable infrastructure. Keep endpoints private, block provider egress, strip scheduled work and test restore-time Auth/RLS, Ledger, migrations, Storage access and referential integrity. Set proposed targets of a 24-hour recovery point for nightly backups and a two-hour recovery time pending measured rehearsal and approval. Shorter recovery point objectives require tested WAL archiving or a continuous replication design.
-3. Trial the Academy workflows with synthetic fixtures covering mobile registration, guardian reconciliation, private photo access, communications in simulated mode, Finance, football and basketball. Run focused recovery and representative load checks. Reuse accepted workflow evidence where behaviour is unchanged. Complete automated nightly regression in phase 5 after infrastructure acceptance. Publish evidence and deficiencies for approval.
+3. Trial the Academy workflows with synthetic fixtures covering mobile registration, guardian reconciliation, private photo access, communications in simulated mode, Finance, football and basketball. Run focused recovery and representative load checks. Reuse accepted workflow evidence where behaviour is unchanged. Complete automated nightly regression in phase 6 after infrastructure acceptance. Publish evidence and deficiencies for approval.
 4. Agree a bounded write-freeze window, TTL and rollback thresholds. Restore the initial copy in advance. Freeze production writes only during the approved cutover, take a final consistent snapshot plus object delta, verify schema, ownership, ledger and checksums, then shift traffic. Keep callback activation and scheduled jobs under explicit flags.
 5. If smoke checks fail before accepting writes, route back to the prior frontend/database and keep workers disabled. After accepting writes, reconcile any new transactions and object changes before switching authority. Avoid two writable systems. Retain the previous service and archives through the approved verification window. Retire legacy endpoints only after sign-off.
 
