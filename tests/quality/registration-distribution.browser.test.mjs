@@ -24,7 +24,9 @@ test('manages Academy invitations without exposing saved link secrets or using n
       export const supabase={
         rpc:async(name,args)=>{
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
-          if(name==='list_registration_outcome_deliveries') return {data:[{id:'test-event',outcome:'rejected',channel:'whatsapp',status:'permission_required'}]}
+          if(name==='list_registration_outcome_deliveries') return {data:args.p_submission==='adult'
+            ? [{id:'historical-delivery',outcome:'submitted',channel:'email',status:'delivered'}]
+            : [{id:'test-event',outcome:'rejected',channel:'whatsapp',status:'permission_required'}]}
           if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
           if(name==='get_public_registration_review') return {data:null}
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
@@ -224,9 +226,13 @@ test('manages Academy invitations without exposing saved link secrets or using n
             await status.getByText('Automatic sending disabled',{exact:true}).waitFor()
             await status.getByText('No delivery attempt',{exact:true}).waitFor()
             await status.getByText(/Communication permission required/).waitFor()
+            if (name==='Youth' && screenshotDir) await status.screenshot({path:resolve(screenshotDir,'administrator-notification-status.png')})
             await page.getByRole('button',{name:'Back to applications'}).click()
         }
         await page.getByRole('button',{name:/Synthetic Adult/}).click()
+        const historicalStatus=page.getByRole('region',{name:'Registration communications'})
+        await historicalStatus.getByText('Automatic sending disabled',{exact:true}).waitFor()
+        await historicalStatus.getByText('Delivered',{exact:true}).waitFor()
         await page.getByLabel('Review reason').fill('Synthetic correction request')
         await page.getByRole('button',{name:'Request correction',exact:true}).click()
         await page.getByRole('dialog',{name:'Request a correction?'}).waitFor()

@@ -1,3 +1,4 @@
+import { publicClubEmailLogo } from '../_shared/clubEmail.ts'
 import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, outcomeContent } from '../_shared/registrationOutcomes.ts'
 import { workerSecretMatches } from '../_shared/calendarReminders.ts'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
@@ -2414,7 +2415,7 @@ async function handleSend(
                         body: renderedBody,
                         ...(automaticOutcome ? {
                             idempotencyKey:'registration-outcome/'+automaticOutcome.deliveryId,
-                            ...(channel==='email' && automaticOutcome.html ? {emailPresentation:{html:automaticOutcome.html,attachments:[]}} : {}),
+                            ...(channel==='email' && automaticOutcome.html ? {emailPresentation:{html:automaticOutcome.html}} : {}),
                         } : {}),
                         senderName:
                             settings.sender_name?.trim() ||
@@ -2524,6 +2525,14 @@ function providerResultProviderPlaceholder(
     return provider
 }
 
+async function registrationOutcomeEmailBranding(admin: AccessContext['admin'], job: RegistrationOutcomeJob) {
+    const {data,error} = await admin.from('organisations').select('name,logo_url,primary_colour,accent_colour')
+        .eq('id',job.organisation_id).eq('status','active').maybeSingle()
+    if (error || !data) return { name:job.club,primaryColour:job.colour }
+    return { name:data.name,primaryColour:data.primary_colour,accentColour:data.accent_colour,
+        logo:publicClubEmailLogo(data.logo_url,requiredEnvironment('SUPABASE_URL'),job.organisation_id) }
+}
+
 const academyRejectionTestOrganisation = 'c9dfebb2-b512-4f51-a635-68c1038f8a88'
 
 async function controlledAcademyRejectionEmail(request: Request): Promise<Response> {
@@ -2554,7 +2563,7 @@ async function controlledAcademyRejectionEmail(request: Request): Promise<Respon
 
     const context: AccessContext = { admin, user:actor.user, accessToken:'', organisationId:job.organisation_id,
         organisationName:job.club, organisationType:'club', canSendGeneral:true, canSendFinance:false, isPlatformAdmin:false }
-    const content = outcomeContent(job)
+    const content = outcomeContent({...job,emailBranding:await registrationOutcomeEmailBranding(admin,job)})
     // The pre-reserved lease is consumed inside handleSend before any provider call.
     // Only this pinned Email can make a live Resend call while global dry-run stays enabled.
     return await handleSend(context,{
@@ -2581,6 +2590,7 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
         if (error) throw new CommunicationsError(503,'Unable to claim the next outcome.')
         if (!data) break
         const job=data as RegistrationOutcomeJob & { claimed_at: string }
+        if (channel==='email') job.emailBranding=await registrationOutcomeEmailBranding(admin,job)
         let context: AccessContext | undefined
         const template=outcomeTemplate(job.outcome)
         await dispatchRegistrationOutcome(job, channel, {

@@ -28,7 +28,7 @@ test('downloaded v94 dependencies retain their reviewed contents', () => {
     for (const [path,digest] of Object.entries(evidence.normalisedSharedSources)) {
         let source = readFileSync('supabase/functions/'+path,'utf8').replace(/\r\n/g,'\n')
         if (path === '_shared/communicationsProviders.ts') {
-            // The controlled acceptance branch is the only reviewed departure from the v94 provider source.
+            // Remove only the reviewed acceptance and branded Resend transport additions.
             const pinnedBranch = `    if (controlledRegistrationEmail) {
         if (request.channel !== 'email' || request.platform || providerForChannel('email') !== 'resend') {
             throw new Error('The controlled registration test requires club Resend email.')
@@ -38,6 +38,9 @@ test('downloaded v94 dependencies retain their reviewed contents', () => {
 `
             assert.ok(source.includes(pinnedBranch))
             source = source.replace('    controlledRegistrationEmail = false,\n', '').replace(pinnedBranch,'')
+                .replace('    idempotencyKey?: string\n    emailPresentation?: { html: string }\n','')
+                .replace("                ...(!request.platform && request.idempotencyKey && { 'Idempotency-Key': request.idempotencyKey }),\n",'')
+                .replace('                html: request.emailPresentation?.html ?? textToHtml(request.body),','                html: textToHtml(request.body),')
         }
         assert.equal(sha(source),digest,path)
     }

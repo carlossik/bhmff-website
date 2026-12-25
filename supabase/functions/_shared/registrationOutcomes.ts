@@ -1,3 +1,4 @@
+import { renderClubEmail, type ClubEmailBranding } from './clubEmail.ts'
 import { registrationConfirmation } from './registrationConfirmation.ts'
 import { registrationCorrectionMessage, registrationCorrectionTemplate } from './registrationInvitation.ts'
 
@@ -6,6 +7,7 @@ export type RegistrationOutcomeJob = {
     id: string; event_id: string; submission_id: string; organisation_id: string; actor: string; occurred_at: string
     outcome: RegistrationOutcome; applicant_reason?: string | null; destination: string; recipient_name: string
     club: string; colour?: string | null; team: string; season: string; participant: string
+    emailBranding?: ClubEmailBranding
 }
 export type OutcomeChannel = 'email' | 'whatsapp'
 
@@ -30,26 +32,22 @@ export function outcomeTemplate(outcome: RegistrationOutcome) {
     } as const
 }
 
-function brandedOutcome(job: RegistrationOutcomeJob, text: string, link?: string) {
-    const escape = (value: string) => value.replace(/[&<>"]/g, symbol => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[symbol] ?? symbol)
-    const background = /^#[a-f0-9]{6}$/i.test(job.colour ?? '') ? job.colour! : '#15291d'
-    const value = (offset:number) => {
-        const channel=parseInt(background.slice(offset,offset+2),16)/255
-        return channel<=0.04045 ? channel/12.92 : ((channel+0.055)/1.055)**2.4
-    }
-    const ink=value(1)*0.2126+value(3)*0.7152+value(5)*0.0722>0.179 ? '#000' : '#fff'
-    const body=text.split('\n\n').map(part=>part===link
-        ? '<p><a href="'+escape(link)+'">Open private registration</a></p>'
-        : '<p>'+escape(part)+'</p>').join('')
-    return '<div style="font-family:Arial,sans-serif;max-width:580px;margin:auto"><header style="background:'+background+
-        ';color:'+ink+';padding:20px">'+escape(job.club)+'<br>Player registration</header><div style="padding:20px">'+body+'</div></div>'
-}
-
 export function outcomeContent(job: RegistrationOutcomeJob, correctionUrl?: string) {
+    const branding = job.emailBranding ?? { name:job.club, primaryColour:job.colour }
+    const application = {
+        context:'PLAYER REGISTRATION · '+job.season,
+        greeting:'Hello '+job.recipient_name+',',
+        details:[{label:'Team',value:job.team},{label:'Season',value:job.season}],
+    }
     if (job.outcome === 'correction_requested') {
         if (!correctionUrl) throw new Error('A secure correction link is required.')
         const notice = registrationCorrectionMessage({ ...job, url:correctionUrl })
-        return { ...notice, html: brandedOutcome(job,notice.text,correctionUrl), parameters: { ...notice.whatsappParameters, 'body:3': job.team + ' (' + job.season + ')' } }
+        return { ...notice, html:renderClubEmail(branding,{
+            ...application, heading:'Registration update requested',
+            paragraphs:['The club has asked you to review your registration.'],
+            action:{label:'Open private registration',url:correctionUrl},
+            closing:'Follow the instructions in the secure portal to review and resubmit. Do not forward the link.',
+        }), parameters:{ ...notice.whatsappParameters, 'body:3':job.team+' ('+job.season+')' } }
     }
     if (job.outcome === 'rejected' && !job.applicant_reason) throw new Error('An applicant-facing reason is required.')
     const title = notices[job.outcome][0]
@@ -58,9 +56,15 @@ export function outcomeContent(job: RegistrationOutcomeJob, correctionUrl?: stri
         job.club + ' · ' + job.team + ' · ' + job.season, 'Club Administration', 'Powered by TournamentHQ'].join('\n\n')
     const enrolled = job.outcome === 'enrolled' ? registrationConfirmation({
         email:job.destination, guardian:job.recipient_name, participant:job.participant,
-        club:job.club, colour:job.colour, team:job.team, season:job.season, reference:job.submission_id.slice(0,8),
+        club:job.club, colour:job.colour, team:job.team, season:job.season, reference:job.submission_id.slice(0,8),emailBranding:branding,
     }) : undefined
-    const html = enrolled?.html ?? brandedOutcome(job,text)
+    const html = enrolled?.html ?? renderClubEmail(branding,{
+        ...application,heading:title,paragraphs:[notices[job.outcome][1]],
+        ...(job.outcome==='rejected' ? {
+            decision:{label:'Reason for decision',value:job.applicant_reason!},
+            closing:'If you have questions about this decision, please contact the club administration team.',
+        } : {}),
+    })
     return {
         subject: enrolled?.subject ?? title + ' — ' + job.club.replace(/[\r\n]/g,' '),
         text: enrolled?.text ?? text, html,
