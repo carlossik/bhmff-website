@@ -20,10 +20,11 @@ The owner accepted local recovery as an interim measure. The following items rem
 - Platform dependencies. Document separate recovery of role passwords, subscriptions, Auth and OAuth settings, signing and Vault secrets, Edge Functions, hosting configuration, DNS, scheduled jobs and external integrations. Verify extensions, database settings, grants and RLS before reopening services. Keep messaging, webhooks and payments disabled throughout rehearsals.
 - Release evidence. The captured Git main reference alone does not prove which frontend and functions were serving traffic. Record deployed artifacts and migration ledger together. The portable restore drill covered the 063 anchor at 5e6a5ea. The later 3afa3ce daily capture passed integrity checks. Full hosted failover, rollback and stability under representative load remain unverified.
 
-## Delivery dependencies
+## Delivery handover
 
-1. Registration production UAT and owner acceptance.
-2. Basketball production release and UAT. Hold until physical safeguards and registration acceptance are confirmed and the owner explicitly approves deployment. Reconcile the candidate with the then-current production release, ledger and recovery evidence before promotion. Keep migration 054 held.
-3. WhatsApp and communications integration.
-4. Infrastructure migration and stability testing, including the open recovery items above.
-5. Additional club onboarding after stability acceptance.
+Follow the [owner-approved delivery sequence](strategic-infrastructure-roadmap.md#owner-approved-delivery-sequence). Stop after every phase until the owner explicitly accepts it.
+
+- **Active — registration only.** Complete remediation, production promotion and the owner's personal UAT. Record acceptance in the [registration handover](academy-registration-release-closure.md).
+- **Next — Communications.** Once the owner accepts registration, complete [WhatsApp, email and Communications integration](platform-customer-communications.md), end-to-end testing and personal UAT.
+- **Held — basketball and multi-sport.** Preserve candidate `6587070b69e94c9bf0c74550fc4e65c593dc8955`. No development, testing or deployment until the owner has explicitly accepted both registration and Communications. Before controlled production release and UAT, confirm physical recovery safeguards, reconcile with the then-current production baseline and ledger, and obtain explicit deployment approval. Keep migration 060 unapplied during the hold and migration 054 separately held.
+- **Later phases.** After basketball acceptance, address the above recovery items during infrastructure assessment, migration and stability work. After infrastructure acceptance, complete nightly regression automation, operational readiness and outstanding FCFS parity acceptance. Bexley Borough FC onboarding requires separate explicit go-live approval after phase 5.
