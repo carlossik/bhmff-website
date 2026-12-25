@@ -26,7 +26,7 @@ const fixtures = {
           squad_age_classification: location.search.includes('adult') ? 'adult' : 'minor', active: true }
     }] }`,
     supabaseClient: `const contact = { display_name: 'Synthetic guardian', email: 'guardian@example.invalid',
-        phone_e164: '+447700900111', whatsapp_e164: null, squad_contact_preference: 'none', operational_email_enabled: true, operational_whatsapp_enabled: false };
+        phone_e164: '+447400123456', whatsapp_e164: null, squad_contact_preference: 'none', operational_email_enabled: true, operational_whatsapp_enabled: false };
     export const supabase = {
         rpc: async (name, args) => {
             if (name === 'team_player_identifier_scheme') return {data:{code:'fa-fan',label:'FA Number (FAN)'}}
@@ -62,7 +62,7 @@ const fixtures = {
     }`,    TeamPaymentSettings: `export const TeamPaymentSettings = () => null`,
 }
 
-async function exerciseSquadRegistration(identifierOnly = false) {
+async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnly = false) {
     const server = await createServer({
         configFile: false, logLevel: 'error', esbuild: { jsx: 'automatic' },
         server: { host: '127.0.0.1', port: 0 },
@@ -110,22 +110,24 @@ async function exerciseSquadRegistration(identifierOnly = false) {
             assert.equal(await identifier.inputValue(), '')
             return
         }
-        for (const [mode, width] of [['youth', 1440], ['youth', 768], ['youth', 390], ['adult', 1440], ['adult', 390]]) {
-            const page = await browser.newPage({ viewport: { width, height: width === 390 ? 740 : 900 } })
+        for (const [mode, width] of guardianSaveOnly ? [['youth',1440]] : [['youth', 1440], ['youth', 768], ['youth', 390], ['adult', 1440], ['adult', 390]]) {
+            const page = await browser.newPage({ locale:'en-GB', viewport: { width, height: width === 390 ? 740 : 900 } })
+            await page.route('**/.netlify/functions/telephone-region', route => route.fulfill({json:{country:'GB'}}))
             page.setDefaultTimeout(7000)
             const errors = []
             page.on('pageerror', error => errors.push(error.stack ?? error.message))
             await page.goto(`http://127.0.0.1:${port}/squad-registration-fixture?team=${mode}`)
-            await page.getByText(mode === 'youth' ? 'Guardian linked' : 'Direct contact', { exact: true }).waitFor()
+            await page.locator('td.squad-guardian').filter({ hasText:mode === 'youth' ? 'Linked' : 'Not applicable' }).waitFor()
+            await page.getByLabel('Actions for Synthetic Player').click()
             assert.equal(await page.getByRole('button', { name: 'Manage Parent / Guardian', exact: true }).count(), mode === 'youth' ? 1 : 0)
             if (mode === 'youth') {
                 await page.getByRole('button', { name: 'Manage Parent / Guardian', exact: true }).click()
                 const dialog = page.getByRole('dialog', { name: 'Manage Parent / Guardian' })
                 const email = dialog.getByRole('textbox', { name: 'Guardian email' })
                 await email.waitFor()
-                if (!await dialog.getByText('Parent · Verified · Primary', { exact: true }).count()) {
+                if (!await dialog.getByText(/Parent .* Verified .* Primary/).count()) {
                     await dialog.getByRole('button', { name: 'Make primary guardian Synthetic guardian' }).click()
-                    await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
+                    await dialog.getByText(/Parent .* Verified .* Primary/).waitFor()
                 }
                 assert.equal(await email.inputValue(), 'guardian@example.invalid')
                 assert.equal(await page.getByRole('heading', { name: 'Edit Player', exact: true }).count(), 0)
@@ -134,7 +136,7 @@ async function exerciseSquadRegistration(identifierOnly = false) {
                 const mobile = dialog.getByRole('textbox', { name: 'Mobile number', exact: false })
                 await mobile.fill('')
                 assert.equal(await save.isDisabled(), true)
-                await mobile.fill('07700 900123')
+                await mobile.fill('07400 123457')
                 await email.fill('updated@example.invalid')
                 assert.equal(await dialog.getByLabel('Agreed to receive operational email').isChecked(), false)
                 assert.equal(await save.isDisabled(), true)
@@ -148,15 +150,19 @@ async function exerciseSquadRegistration(identifierOnly = false) {
                     await dialog.screenshot({ path: process.env.GUARDIAN_FIXTURE_SCREENSHOT.replace("WIDTH", String(width)) })
                 }
                 await page.evaluate(() => { window.rejectGuardianSave = true })
+                if (guardianSaveOnly) {
+                    assert.equal(await save.isEnabled(),true, 'confirmed UK number must enable Save Guardian Details')
+                }
                 await save.click()
                 await dialog.getByRole('button', { name: 'Saving...' }).waitFor()
                 await dialog.getByRole('alert').getByText('Check the supplied mobile number.').waitFor()
-                assert.equal(await mobile.inputValue(), '07700 900123')
+                assert.equal((await mobile.inputValue()).replace(/\s/g,''), '+447400123457')
                 await save.click()
                 await dialog.getByRole('status').getByText('Changes saved', { exact: false }).waitFor()
                 assert.equal(await save.isDisabled(), true)
-                assert.equal(await mobile.inputValue(), '+447700900123')
+                assert.equal((await mobile.inputValue()).replace(/\s/g,''), '+447400123457')
                 await dialog.getByRole('button', {name:'Close',exact:true}).waitFor()
+                if (guardianSaveOnly) return
                 const disabledColours = await save.evaluate(button => ({
                     background: getComputedStyle(button).backgroundColor, foreground: getComputedStyle(button).color,
                 }))
@@ -166,17 +172,18 @@ async function exerciseSquadRegistration(identifierOnly = false) {
                 page.once('dialog', confirmation => confirmation.dismiss())
                 await dialog.getByRole('button', {name:'Close dialog'}).click()
                 assert.equal(await mobile.inputValue(), '07700 900125')
-                await mobile.fill('+447700900123')
+                await mobile.fill('+447400123457')
                 await dialog.getByRole('button', {name:'Close',exact:true}).waitFor()
+                if (guardianSaveOnly) return
                 if (process.env.GUARDIAN_FIXTURE_SCREENSHOT) {
                     await dialog.screenshot({ path: process.env.GUARDIAN_FIXTURE_SCREENSHOT.replace('WIDTH', 'saved-' + width) })
                 }
                 assert.equal(await page.evaluate(() => window.guardianUpdate.p_email), 'updated@example.invalid')
                 await dialog.getByRole('button', { name: 'Edit details for Synthetic guardian' }).click()
                 await email.waitFor()
-                if (!await dialog.getByText('Parent · Verified · Primary', { exact: true }).count()) {
+                if (!await dialog.getByText(/Parent .* Verified .* Primary/).count()) {
                     await dialog.getByRole('button', { name: 'Make primary guardian Synthetic guardian' }).click()
-                    await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
+                    await dialog.getByText(/Parent .* Verified .* Primary/).waitFor()
                 }
                 assert.equal(await email.inputValue(), 'updated@example.invalid')
                 await dialog.getByRole('button', { name: 'Add another guardian' }).click()
@@ -188,11 +195,11 @@ async function exerciseSquadRegistration(identifierOnly = false) {
                 await save.click()
                 await dialog.getByText('Changes saved', { exact: false }).waitFor()
                 await dialog.getByText('Second synthetic guardian', { exact: true }).waitFor()
-                await dialog.getByText('Parent · Verified · Primary', { exact: true }).waitFor()
+                await dialog.getByText(/Parent .* Verified .* Primary/).waitFor()
                 await page.keyboard.press('Escape')
                 await dialog.waitFor({ state: 'hidden' })
             }
-            await page.getByRole('button', { name: 'Add Player', exact: true }).click()
+            await page.getByRole('button', { name: 'Add player', exact: true }).click()
             const section = page.getByRole('region', { name: 'Player age and communications' })
             if (mode === 'youth') {
                 await section.getByRole('heading', { name: 'Parent / Guardian' }).waitFor()
@@ -206,7 +213,7 @@ async function exerciseSquadRegistration(identifierOnly = false) {
                 }
                 assert.equal(await registration.getByRole('textbox', { name: 'Alternative WhatsApp number', exact: true }).count(), 0)
                 await shared.uncheck()
-                await registration.getByRole('textbox', { name: 'Alternative WhatsApp number', exact: true }).fill('+447700900123')
+                await registration.getByRole('textbox', { name: 'Alternative WhatsApp number', exact: true }).fill('+447400123457')
                 await registration.getByRole('radio', { name: 'WhatsApp', exact: true }).check()
                 await registration.getByLabel('Relationship to player').selectOption('father')
                 await registration.getByLabel('Existing guardian').selectOption('guardian')
@@ -225,7 +232,9 @@ async function exerciseSquadRegistration(identifierOnly = false) {
             }
             assert.deepEqual(errors, [], errors.join('\n'))
             await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-            await page.getByTitle('Edit player', { exact: true }).click()
+            const edit=page.getByRole('button', { name:'Edit player', exact:true })
+            if (!await edit.isVisible()) await page.getByLabel('Actions for Synthetic Player').click()
+            await edit.click()
             await page.getByRole('heading', { name: 'Edit Player', exact: true }).waitFor()
             if (mode === 'youth') await section.getByText('Synthetic guardian · Verified guardian').waitFor()
             else await section.getByText('Agreed to receive operational email').waitFor()
@@ -235,7 +244,7 @@ async function exerciseSquadRegistration(identifierOnly = false) {
         if (process.env.GUARDIAN_FIXTURE_SCREENSHOT) return
         const failure = await browser.newPage()
         await failure.goto(`http://127.0.0.1:${port}/squad-registration-fixture?team=youth&failure`)
-        await failure.getByRole('button', { name: 'Add Player', exact: true }).click()
+        await failure.getByRole('button', { name: 'Add player', exact: true }).click()
         await failure.getByRole('alert').getByText('Existing guardians could not be loaded.').waitFor()
         await failure.getByText('Fixture shell', { exact: true }).waitFor()
         await failure.close()
@@ -253,3 +262,4 @@ async function exerciseSquadRegistration(identifierOnly = false) {
 
 test('Squad registration opens Add Player and Edit Player for youth and adult teams', () => exerciseSquadRegistration())
 test('REG-016 manual Squad registration accepts a leading-zero identifier and discards cancelled edits', () => exerciseSquadRegistration(true))
+test('existing Guardian Save retries a rejected update with a deterministic UK locale', () => exerciseSquadRegistration(false,true))

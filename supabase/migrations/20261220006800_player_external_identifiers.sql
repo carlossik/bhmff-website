@@ -10,10 +10,14 @@ create table public.player_identifier_schemes (
 insert into public.player_identifier_schemes values
     ('fa-fan','football','The Football Association','FA Number (FAN)','https://myaccount.thefa.com');
 
--- Platform-managed configuration. Assign only to teams confirmed to use the scheme.
-create table public.team_player_identifier_schemes (
+create table public.club_player_identifier_settings (
+    organisation_id uuid primary key references public.organisations(id),
+    scheme text not null references public.player_identifier_schemes(code),
+    enabled boolean not null default false
+);
+create table public.team_player_identifier_overrides (
     team_id uuid primary key references public.teams(id),
-    scheme text not null references public.player_identifier_schemes(code)
+    enabled boolean not null
 );
 create table public.registration_player_identifiers (
     submission_id uuid primary key references public.club_registration_submissions(id),
@@ -44,11 +48,12 @@ create table public.player_external_identifier_history (
 );
 
 alter table public.player_identifier_schemes enable row level security;
-alter table public.team_player_identifier_schemes enable row level security;
+alter table public.club_player_identifier_settings enable row level security;
+alter table public.team_player_identifier_overrides enable row level security;
 alter table public.registration_player_identifiers enable row level security;
 alter table public.player_external_identifiers enable row level security;
 alter table public.player_external_identifier_history enable row level security;
-revoke all on public.player_identifier_schemes, public.team_player_identifier_schemes,
+revoke all on public.player_identifier_schemes, public.club_player_identifier_settings, public.team_player_identifier_overrides,
     public.registration_player_identifiers, public.player_external_identifiers,
     public.player_external_identifier_history from public, anon, authenticated, service_role;
 
@@ -62,21 +67,90 @@ returns boolean language sql stable security definer set search_path='' as $$
     )
 $$;
 
+create function public.effective_player_identifier_scheme(p_org uuid,p_team uuid)
+returns text language sql stable security definer set search_path='' as $$
+    select s.code
+    from public.organisations o
+    join public.teams t on t.organisation_id=o.id and t.id=p_team
+    join public.club_player_identifier_settings cfg on cfg.organisation_id=o.id
+    join public.player_identifier_schemes s on s.code=cfg.scheme
+    left join public.team_player_identifier_overrides team on team.team_id=t.id
+    where o.id=p_org and coalesce(nullif(lower(btrim(o.sport)),''),s.sport)=s.sport
+      and coalesce(team.enabled,cfg.enabled)
+$$;
+
+create function public.can_configure_player_identifiers(p_org uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+    select exists (
+        select 1 from public.organisation_memberships m
+        join public.profiles p on p.id=m.user_id and p.active
+        join public.organisations o on o.id=m.organisation_id and o.organisation_type='club'
+        where m.organisation_id=p_org and m.user_id=auth.uid() and m.active and m.role='super_admin'
+    )
+$$;
+
+create function public.player_identifier_settings(p_org uuid)
+returns jsonb language sql stable security definer set search_path='' as $$
+    select jsonb_build_object(
+        'scheme',cfg.scheme,'enabled',coalesce(cfg.enabled,false),
+        'schemes',coalesce((
+            select jsonb_agg(jsonb_build_object('code',s.code,'label',s.label,'sport',s.sport) order by s.label)
+            from public.player_identifier_schemes s
+            where coalesce(nullif(lower(btrim(o.sport)),''),s.sport)=s.sport
+        ),'[]'::jsonb),
+        'teams',coalesce((
+            select jsonb_agg(jsonb_build_object('id',t.id,'name',t.name,'enabled',team.enabled) order by t.name,t.id)
+            from public.teams t left join public.team_player_identifier_overrides team on team.team_id=t.id
+            where t.organisation_id=o.id
+        ),'[]'::jsonb)
+    )
+    from public.organisations o
+    left join public.club_player_identifier_settings cfg on cfg.organisation_id=o.id
+    where o.id=p_org and public.can_configure_player_identifiers(p_org)
+$$;
+
+create function public.set_player_identifier_settings(p_org uuid,p_scheme text,p_enabled boolean,p_overrides jsonb)
+returns void language plpgsql security definer set search_path='' as $$
+begin
+    if not public.can_configure_player_identifiers(p_org) then
+        raise exception 'Only an authorised club administrator can manage identifier settings.' using errcode='42501';
+    end if;
+    perform 1 from public.organisations where id=p_org for update;
+    if p_enabled is null or jsonb_typeof(p_overrides) is distinct from 'array'
+        or not exists (
+            select 1 from public.player_identifier_schemes s
+            join public.organisations o on o.id=p_org
+            where s.code=p_scheme and coalesce(nullif(lower(btrim(o.sport)),''),s.sport)=s.sport
+        ) or exists (
+            select 1 from jsonb_to_recordset(p_overrides) as input(id uuid,enabled boolean)
+            where input.enabled is null or not exists (
+                select 1 from public.teams t where t.id=input.id and t.organisation_id=p_org
+            )
+        ) then
+        raise exception 'Select a compatible scheme and valid teams in this club.' using errcode='22023';
+    end if;
+    insert into public.club_player_identifier_settings values(p_org,p_scheme,p_enabled)
+    on conflict(organisation_id) do update set scheme=excluded.scheme,enabled=excluded.enabled;
+    delete from public.team_player_identifier_overrides x using public.teams t
+        where x.team_id=t.id and t.organisation_id=p_org;
+    insert into public.team_player_identifier_overrides(team_id,enabled)
+        select input.id,input.enabled from jsonb_to_recordset(p_overrides) as input(id uuid,enabled boolean);
+end
+$$;
+
 create function public.team_player_identifier_scheme(p_org uuid,p_team uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
     select to_jsonb(s)
     from public.player_identifier_schemes s
-    join public.team_player_identifier_schemes c on c.scheme=s.code
-    join public.teams t on t.id=c.team_id and t.organisation_id=p_org
-    where t.id=p_team and public.can_manage_player_identifiers(p_org)
+    where s.code=public.effective_player_identifier_scheme(p_org,p_team)
+      and public.can_manage_player_identifiers(p_org)
 $$;
 
 create function public.registration_player_identifier_scheme(p_secret text)
 returns jsonb language sql stable security definer set search_path='' as $$
     select to_jsonb(s)
     from public.club_registration_links l
-    join public.team_player_identifier_schemes c on c.team_id=l.team_id
-    join public.player_identifier_schemes s on s.code=c.scheme
+    join public.player_identifier_schemes s on s.code=public.effective_player_identifier_scheme(l.organisation_id,l.team_id)
     where p_secret ~ '^[a-f0-9]{64}$' and l.token_hash=extensions.digest(p_secret,'sha256')
       and l.revoked_at is null and l.expires_at>now()
       and public.club_registration_pilot_enabled(l.organisation_id)
@@ -88,14 +162,14 @@ returns void language plpgsql security definer set search_path='' as $$
 declare v_scheme text;
 begin
     if nullif(btrim(p_value),'') is null then return; end if;
-    select c.scheme into strict v_scheme
+    select public.effective_player_identifier_scheme(l.organisation_id,l.team_id) into strict v_scheme
     from public.club_registration_submissions r
     join public.club_registration_links l on l.id=r.link_id
-    join public.team_player_identifier_schemes c on c.team_id=l.team_id
     where r.id=p_submission and l.token_hash=extensions.digest(p_secret,'sha256');
     -- Replaying a previous submission must not attach a newly provided identifier.
     if not exists (select 1 from public.club_registration_submissions r
         where r.id=p_submission and r.xmin=pg_current_xact_id()::xid) then return; end if;
+    if v_scheme is null then return; end if;
     insert into public.registration_player_identifiers values(p_submission,v_scheme,btrim(p_value))
     on conflict (submission_id) do nothing;
     if not found and not exists (
@@ -168,8 +242,7 @@ create function public.read_squad_external_identifier(p_org uuid,p_member uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
     select to_jsonb(s) || jsonb_build_object('value',i.value,'checked',i.checked_at is not null)
     from public.club_squad_members m
-    join public.team_player_identifier_schemes c on c.team_id=m.team_id
-    join public.player_identifier_schemes s on s.code=c.scheme
+    join public.player_identifier_schemes s on s.code=public.effective_player_identifier_scheme(m.organisation_id,m.team_id)
     left join public.player_external_identifiers i on i.organisation_id=m.organisation_id and i.player_id=m.player_id and i.scheme=s.code
     where m.id=p_member and m.organisation_id=p_org and public.can_manage_player_identifiers(p_org)
 $$;
@@ -184,7 +257,8 @@ declare
 begin
     select * into strict m from public.club_squad_members where id=p_member and organisation_id=p_org
         and public.can_manage_player_identifiers(p_org) for update;
-    select scheme into strict v_scheme from public.team_player_identifier_schemes where team_id=m.team_id;
+    v_scheme:=public.effective_player_identifier_scheme(p_org,m.team_id);
+    if v_scheme is null then raise exception 'No identifier scheme is enabled for this team.' using errcode='22023'; end if;
     perform pg_advisory_xact_lock(hashtextextended(m.player_id::text,0));
     select value into v_previous from public.player_external_identifiers
         where organisation_id=p_org and player_id=m.player_id and scheme=v_scheme;
@@ -203,13 +277,15 @@ exception when unique_violation then
 end
 $$;
 
-revoke all on function public.can_manage_player_identifiers(uuid),public.team_player_identifier_scheme(uuid,uuid),
+revoke all on function public.effective_player_identifier_scheme(uuid,uuid),public.can_configure_player_identifiers(uuid),
+    public.player_identifier_settings(uuid),public.set_player_identifier_settings(uuid,text,boolean,jsonb),public.can_manage_player_identifiers(uuid),public.team_player_identifier_scheme(uuid,uuid),
     public.registration_player_identifier_scheme(text),public.capture_registration_external_identifier(uuid,text,text),
     public.read_registration_external_identifier(uuid,uuid),public.attach_registration_external_identifier(),
     public.attach_already_enrolled_external_identifier(),public.assign_registration_external_identifier(uuid),public.read_squad_external_identifier(uuid,uuid),
     public.save_squad_external_identifier(uuid,uuid,text,boolean) from public,anon,authenticated,service_role;
 grant execute on function public.registration_player_identifier_scheme(text) to anon,authenticated;
-grant execute on function public.team_player_identifier_scheme(uuid,uuid),
+grant execute on function public.player_identifier_settings(uuid),public.set_player_identifier_settings(uuid,text,boolean,jsonb),
+    public.team_player_identifier_scheme(uuid,uuid),
     public.read_registration_external_identifier(uuid,uuid),public.read_squad_external_identifier(uuid,uuid),
     public.save_squad_external_identifier(uuid,uuid,text,boolean) to authenticated;
 

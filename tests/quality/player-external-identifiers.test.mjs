@@ -20,10 +20,10 @@ test('REG-016 preserves optional identifiers, isolates tenants and keeps conflic
             create function auth.uid() returns uuid language sql stable as
                 'select nullif(current_setting(''test.user'',true),'''')::uuid';
             create function extensions.digest(text,text) returns bytea language sql immutable as 'select convert_to($1,''UTF8'')';
-            create table public.organisations(id uuid primary key);
+            create table public.organisations(id uuid primary key,sport text,organisation_type text);
             create table public.organisation_memberships(organisation_id uuid,user_id uuid,active boolean,role text);
             create table public.profiles(id uuid primary key,active boolean);
-            create table public.teams(id uuid primary key,organisation_id uuid);
+            create table public.teams(id uuid primary key,organisation_id uuid,name text);
             create table public.club_players(id uuid primary key);
             create table public.club_squad_members(id uuid primary key,organisation_id uuid,team_id uuid,player_id uuid);
             create table public.club_registration_links(id uuid primary key,organisation_id uuid,team_id uuid,season_id uuid,
@@ -40,10 +40,10 @@ test('REG-016 preserves optional identifiers, isolates tenants and keeps conflic
         await db.exec(`
             insert into auth.users values ('${admin}'),('${outsider}');
             insert into profiles values ('${admin}',true),('${outsider}',true);
-            insert into organisation_memberships values ('${org}','${admin}',true,'super_admin'),('${org}','${outsider}',true,'match_official');
-            insert into organisations values ('${org}'),('${otherOrg}');
-            insert into teams values ('${team}','${org}'),('${otherTeam}','${otherOrg}');
-            insert into team_player_identifier_schemes values ('${team}','fa-fan'),('${otherTeam}','fa-fan');
+            insert into organisation_memberships values ('${org}','${admin}',true,'super_admin'),('${org}','${outsider}',true,'match_official'),('${otherOrg}','${admin}',true,'super_admin');
+            insert into organisations values ('${org}','Football','club'),('${otherOrg}','basketball','club');
+            insert into teams values ('${team}','${org}','Football Team'),('${otherTeam}','${otherOrg}','Basketball Team');
+            insert into club_player_identifier_settings values ('${org}','fa-fan',true),('${otherOrg}','fa-fan',true);
             insert into club_players values ('${player}'),('${second}'),('${autoPlayer}');
             insert into club_squad_members values ('${member}','${org}','${team}','${player}'),
                 ('${otherMember}','${org}','${team}','${second}'),('${autoMember}','${org}','${team}','${autoPlayer}');
@@ -75,8 +75,21 @@ test('REG-016 preserves optional identifiers, isolates tenants and keeps conflic
         await read('save_squad_external_identifier',[org,member,'000567',false])
         assert.equal((await read('read_squad_external_identifier',[org,member])).checked,false)
         assert.equal(await read('team_player_identifier_scheme',[otherOrg,otherTeam]),null)
+        assert.deepEqual((await read('player_identifier_settings',[otherOrg])).schemes,[])
+        await assert.rejects(db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',
+            [otherOrg,'fa-fan',true,'[]']),/compatible scheme/)
+        assert.equal((await read('player_identifier_settings',[org])).enabled,true)
+        await db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',
+            [org,'fa-fan',false,JSON.stringify([{id:team,enabled:true}])])
+        assert.equal((await read('team_player_identifier_scheme',[org,team])).code,'fa-fan')
+        await db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',[org,'fa-fan',false,'[]'])
+        assert.equal(await read('team_player_identifier_scheme',[org,team]),null)
+        await assert.rejects(db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',
+            [org,'fa-fan',true,JSON.stringify([{id:otherTeam,enabled:true}])]),/valid teams/)
+        await db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',[org,'fa-fan',true,'[]'])
         await db.exec(`reset role; set "test.user"='${outsider}'; set role authenticated;`)
         assert.equal(await read('read_squad_external_identifier',[org,member]),null)
+        await assert.rejects(db.query('select public.set_player_identifier_settings($1,$2,$3,$4::jsonb)',[org,'fa-fan',true,'[]']),/Only an authorised/)
         await assert.rejects(read('save_squad_external_identifier',[org,member,'OTHER',true]))
         await assert.rejects(db.query('select * from public.player_external_identifiers'),/permission denied/)
         await db.exec('reset role; set role anon;')

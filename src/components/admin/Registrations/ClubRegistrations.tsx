@@ -1,3 +1,4 @@
+import { ExternalIdentifierSettings } from './ExternalIdentifierSettings'
 import { ApplicationPlayerIdentifier } from '../../common/PlayerIdentifier'
 import { RegistrationLinkActions } from './RegistrationLinkActions'
 import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
@@ -271,6 +272,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 <p className="text-sm text-slate-300">Reusable team links and first-time or unmatched guardians require staff review.</p>
                 <button className={action} disabled={busy}>Save approval default</button>
             </form>}
+            {section === 'Settings' && <ExternalIdentifierSettings key={organisationId} organisationId={organisationId} field={input} action={action} />}
             {section === 'Declarations' && <details open className="rounded-xl border border-white/20 p-4">
                 <summary className="font-bold">Club declaration versions</summary>
                 <ul className="mt-2 space-y-2">

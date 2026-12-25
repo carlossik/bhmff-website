@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-test('manages Academy invitations without exposing saved link secrets or using native confirmation', async () => {
+async function exerciseRegistrationDistribution(settingsOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -21,8 +21,17 @@ test('manages Academy invitations without exposing saved link secrets or using n
       const correction={...youth,id:'correction',player_last_name:'Correction',review_state:'correction_requested',
         review_reason:'Sensitive internal fixture note',verified_email:'original@example.invalid'}
       const submissions=[adult,youth,veterans,correction]
+      let identifierSettings={scheme:null,enabled:false,schemes:[{code:'fa-fan',label:'FA Number (FAN)',sport:'football'}],
+          teams:[{id:'team',name:'Test Team A',enabled:null},{id:'adult-team',name:'Test Adult Team',enabled:null}]}
       export const supabase={
         rpc:async(name,args)=>{
+          if(name==='player_identifier_settings') return {data:identifierSettings}
+          if(name==='set_player_identifier_settings') {
+            window.savedIdentifierSettings=args
+            identifierSettings={...identifierSettings,scheme:args.p_scheme,enabled:args.p_enabled,
+              teams:identifierSettings.teams.map(team=>({...team,enabled:args.p_overrides.find(row=>row.id===team.id)?.enabled??null}))}
+            return {data:null}
+          }
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
           if(name==='list_registration_outcome_deliveries') return {data:args.p_submission==='adult'
             ? [{id:'historical-delivery',outcome:'submitted',channel:'email',status:'delivered'}]
@@ -148,6 +157,32 @@ test('manages Academy invitations without exposing saved link secrets or using n
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test')
+        if (settingsOnly) {
+            await page.getByRole('button',{name:'Settings',exact:true}).click()
+            const clubDefault=page.getByLabel('Enable for teams by default')
+            const youth=page.getByLabel('Test Team A',{exact:true})
+            const adult=page.getByLabel('Test Adult Team',{exact:true})
+            const save=page.getByRole('button',{name:'Save identifier settings'})
+            await clubDefault.check()
+            await adult.selectOption('off')
+            await save.click()
+            await page.getByRole('status').getByText('Identifier settings saved.').waitFor()
+            assert.deepEqual(await page.evaluate(()=>window.savedIdentifierSettings.p_overrides),[{id:'adult-team',enabled:false}])
+            await clubDefault.uncheck()
+            await youth.selectOption('on')
+            await adult.selectOption('on')
+            await save.click()
+            await page.getByRole('status').getByText('Identifier settings saved.').waitFor()
+            const result=await page.evaluate(()=>window.savedIdentifierSettings)
+            assert.equal(result.p_scheme,'fa-fan')
+            assert.equal(result.p_enabled,false)
+            assert.deepEqual(result.p_overrides,[{id:'team',enabled:true},{id:'adult-team',enabled:true}])
+            await screenshot('identifier-settings-mobile')
+            await page.setViewportSize({width:1280,height:900})
+            await screenshot('identifier-settings-desktop')
+            return
+        }
+
         await page.getByRole('button',{name:'Registration links',exact:true}).click()
         assert.equal(await page.getByText(/Expired Team/).count(),0)
         assert.equal(await page.getByLabel('Complete registration URL').count(),0)
@@ -305,4 +340,7 @@ test('manages Academy invitations without exposing saved link secrets or using n
         assert.equal(await saved.inputValue(),'+233241234567')
         await fallback.close()
     } finally { await browser?.close();await server.close() }
-})
+}
+
+test('manages Academy invitations without exposing saved link secrets or using native confirmation', () => exerciseRegistrationDistribution())
+test('REG-016 manages club identifier defaults and Academy team overrides', () => exerciseRegistrationDistribution(true))
