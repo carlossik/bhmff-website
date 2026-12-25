@@ -19,7 +19,7 @@ async function fixture(work: (state: any) => Promise<void>) {
         THQ_META_WEBHOOK_VERIFY_TOKEN: 'verify', THQ_WHATSAPP_ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))),
         THQ_WHATSAPP_PROVIDER: 'twilio', TWILIO_ACCOUNT_SID: 'central-account', TWILIO_AUTH_TOKEN: 'central-token', TWILIO_WHATSAPP_FROM: '+441111111111' })) Deno.env.set(key, value)
     Deno.env.delete('THQ_COMMUNICATIONS_DRY_RUN')
-    const state: any = { role: 'super_admin', type: 'club', connected: false, optedOut: false, inserts: [], metaSends: [], queries: [] }
+    const state: any = { active: true, role: 'super_admin', type: 'club', connected: false, optedOut: false, inserts: [], metaSends: [], queries: [] }
     const encrypted = await encryptToken('club-owned-token', organisationId)
     globalThis.fetch = async (input, init) => {
         const url = new URL(String(input))
@@ -43,6 +43,9 @@ async function fixture(work: (state: any) => Promise<void>) {
             return Response.json(headers.get('accept')?.includes('vnd.pgrst.object') ? data : [data])
         }
         const rows: any[] = table === 'organisations' ? [{ id: organisationId, name: 'Test Club', status: 'active', organisation_type: state.type }]
+            : table === 'profiles' && state.active ? [{ id: userId, active:true }]
+            : table === 'club_email_reply_settings' ? [{ verified_email: 'reply@example.invalid' }]
+            : table === 'organisation_whatsapp_replies' && !url.searchParams.has('provider_message_id') && state.connected ? [{ provider_message_id:'synthetic-inbound', body:'Synthetic reply' }]
             : table === 'organisation_memberships' ? [{ role: state.role, active: true }]
             : table === 'club_finance_access' && state.role === 'treasurer' ? [{ role: 'treasurer', active: true }]
             : table === 'organisation_whatsapp_connections' && state.connected ? [{ organisation_id: organisationId, waba_id: '100', phone_number_id: '200',
@@ -115,4 +118,27 @@ Deno.test('automatic routing does not send a club template without explicit revi
     state.connected = true
     const result = await request('send', { ...sendInput, channels: undefined, routingMode: 'auto' })
     assert(result.status === 200 && result.body.skipped === 1 && state.metaSends.length === 0)
+}))
+
+Deno.test('inbox reads the connected sender and blocks unrelated media and ineligible replies', () => fixture(async state => {
+    state.connected = true
+    const inbox = await request('whatsapp_club_inbox')
+    assert(inbox.status === 200 && inbox.body.inbound[0].provider_message_id === 'synthetic-inbound')
+    const lookup = state.queries.find((query: any) => query.path.endsWith('/organisation_whatsapp_replies'))
+    const filters = new URLSearchParams(lookup.params)
+    assert(filters.get('organisation_id') === 'eq.'+organisationId && filters.get('phone_number_id') === 'eq.200')
+    assert((await request('whatsapp_club_media',{messageId:'unrelated-message'})).status === 404)
+    assert((await request('whatsapp_club_reply',{phone:'+447700900001',message:'Synthetic'})).status >= 400)
+    assert(state.metaSends.length === 0)
+    state.active = false
+    assert((await request('whatsapp_club_inbox')).status === 403)
+}))
+
+Deno.test('reply addresses are scoped to club administrators and billing is not confirmed by finance users', () => fixture(async state => {
+    const settings = await request('club_email_settings')
+    assert(settings.status === 200 && settings.body.verifiedEmail === 'reply@example.invalid')
+    state.role = 'treasurer'
+    assert((await request('club_email_settings')).status === 403)
+    assert((await request('whatsapp_confirm_customer_billing')).status === 403)
+    assert(state.inserts.length === 0 && state.metaSends.length === 0)
 }))

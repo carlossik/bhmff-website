@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium, devices, webkit } from 'playwright'
 import { createServer } from 'vite'
@@ -59,6 +59,9 @@ test('public registration adapts all six stages for youth, adult and veterans', 
         }],
     })
     let browser
+    let activePage
+    const evidence = process.env.THQ_BROWSER_EVIDENCE
+    const signals = { consoleErrors: 0, failedRequests: 0, httpErrors: 0 }
     try {
         await server.listen()
         const useWebKit = process.env.REGISTRATION_WEBKIT === '1'
@@ -66,8 +69,16 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             : await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
         for (const journey of ['youth', 'adult', 'veterans']) {
             const youth = journey === 'youth'
-            const page = await browser.newPage(useWebKit ? { ...devices['iPhone 13'], colorScheme:'light' }
-                : {colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}})
+            const viewport = useWebKit ? { ...devices['iPhone 13'], colorScheme:'light' }
+                : {colorScheme:'dark',viewport: youth ? {width: 1280,height: 950} : {width: 390,height: 844}}
+            const page = await browser.newPage({...viewport,...(evidence ? {recordVideo:{dir:evidence}} : {})})
+            activePage = page
+            if (evidence) {
+                await page.context().tracing.start({screenshots:true,snapshots:true,sources:false})
+                page.on('console',message=>{ if (message.type()==='error') signals.consoleErrors++ })
+                page.on('requestfailed',()=>signals.failedRequests++)
+                page.on('response',response=>{ if (response.status()>=400) signals.httpErrors++ })
+            }
             const capture = async stage => {
                 if (!screenshots || (journey === 'veterans' && stage !== 'eligibility-warning')) return
                 await page.evaluate(() => window.scrollTo(0,0))
@@ -101,6 +112,9 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.goto('http://127.0.0.1:' + server.httpServer.address().port + '/age-fixture?' + journey)
             await page.getByText(youth ? 'Complete this form to register a player with our club.' : 'Complete this form to register with our club.', {exact:true}).waitFor()
             await page.getByText(youth ? 'Parent or guardian contact details' : 'Your contact details', {exact:true}).waitFor()
+            if (evidence && process.env.THQ_SYNTHETIC_FAILURE_PROBE === '1') {
+                assert.fail('Deliberate synthetic assertion failure for the evidence drill')
+            }
             const crest = page.locator('img[src="https://brand.example.invalid/crest.png"]')
             await crest.evaluate(image => image.decode())
             const crestLayout = await crest.evaluate(image => ({
@@ -265,8 +279,25 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             }
             assert.equal(submitted.p_relationship,youth ? 'parent' : 'self')
             assert.equal(submitted.p_guardian,youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
-            await page.close()
+            if (evidence) {
+                await page.context().tracing.stop()
+                const video = page.video()
+                await page.context().close()
+                await video?.delete()
+            } else await page.close()
+            activePage = undefined
         }
+    } catch (error) {
+        if (evidence && activePage && !activePage.isClosed()) {
+            await Promise.allSettled([
+                activePage.screenshot({path:resolve(evidence,'failed-step.png')}),
+                writeFile(resolve(evidence,'browser-summary.json'),JSON.stringify({ ...signals, viewport:activePage.viewportSize() })),
+            ])
+            await activePage.screenshot({path:resolve(evidence,'full-page.png'),fullPage:true}).catch(()=>{})
+            await activePage.context().tracing.stop({path:resolve(evidence,'trace.zip')}).catch(()=>{})
+            await activePage.context().close()
+        }
+        throw error
     } finally {
         await browser?.close()
         await server.close()

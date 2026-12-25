@@ -1,0 +1,37 @@
+{
+  "function": "communications",
+  "liveVersion": 94,
+  "deploymentId": "f954c86a-a1a0-4865-8fc0-2f55f1d71c84",
+  "sourceBaseline": "09e40f213947cf6ed1ed0c96c45acb45f873b78f",
+  "registrationCandidate": "ea8724fe77861ee5a6a7d7f2ea7be535d1b2d3ac",
+  "files": {
+    "_shared/clubWhatsApp.ts": "c3bda70adcebbc284d3a890490c625b83406ae3a667e7b811751c1005e54ebc6",
+    "_shared/communicationsProviders.ts": "b4ceb166ad1379c360c1a16c741f6a5346e8de06facd1114d1d1be93f84dad33",
+    "_shared/internationalTelephone.ts": "5a93e5aee8693511260d0b4a9fafdb6c0666eb452f5862fd5d0cd88fee8838de",
+    "_shared/tournamentCommunications.ts": "d413599790e3eafb135dad9270a2ff2f986adc5f13510e78d9290a3b914643d5",
+    "_shared/whatsapp/billingConfirmation.ts": "8bb4c867494e522151d9744fbc726f8d698f0bd5e31985c87f1086c6fde19134",
+    "_shared/whatsapp/metaTemplates.ts": "36c34d2380a181748c8cc4b48fd52127c04b7235c5811d0215e04a6f9af9e8de",
+    "_shared/whatsapp/replyAttachment.ts": "3f95bb16e8d2555f9bef097b5d165161606c843c484212ea72d7a623f5ee20e4",
+    "_shared/whatsapp/templates.ts": "3eb0164557679674f474032602fc7d93592c742f0185608afab6dab34e688d98",
+    "_shared/workspaceWhatsAppTemplates.ts": "177434f53d04c565713443fa362737d65540ee60832c3e7aa135c229b6b0fa62",
+    "communications/index.ts": "6223573eac728529d1d5c763fc6fe03bbe6d6432707403bc02e8c13b7b0ff606"
+  },
+  "unchangedLiveHandlers": {
+    "handleClubWhatsAppInbox": "1af9567727b639773f41efc82898b8df39c005ceb2008fe39582c852c6235e0d",
+    "downloadClubWhatsAppMedia": "f56df4853ec74ab1539fb4e052ca294c4aa946be5743fb11f1cb50d3a60fe848",
+    "verifyClubReply": "60f388dec2ea09b1a2ebb39328415b32befca62a81b5ac90d3074d74c91ab386",
+    "handleClubWhatsAppReply": "3b2f0115447a42d979c612360f486f622c2d7ed217935394d46cb378e548762b",
+    "handleClubEmailSettings": "2dce2e7f399d61b03eb6536653e08d992a9343513e22de513791ebd3e995e99e"
+  },
+  "normalisedSharedSources": {
+    "_shared/clubWhatsApp.ts": "e9e383bf6aed682e5f346280cc0bf065a1e207b69d4741148d234c673ba1c9f6",
+    "_shared/communicationsProviders.ts": "ab020331c0329978db2ea916755d88d241b39247c20b3911344f509a880b422f",
+    "_shared/internationalTelephone.ts": "62d03028a618185f48c29a80264f1c83348820db06e1ae3305c89246a2187565",
+    "_shared/tournamentCommunications.ts": "a5a2a77e2b864bb0186de503d2c19209683209e5f649cac2cd82d319c3eb6bce",
+    "_shared/whatsapp/billingConfirmation.ts": "4f6a6d9e0e48460dfaaba4bbd809aedcb590ddde8c81a86248014b8d6e8b1377",
+    "_shared/whatsapp/metaTemplates.ts": "8f2a0acd8fe516bcd3c7cb22ca1ab54164ee5ed8dedb22ba145e5613ec135aa6",
+    "_shared/whatsapp/replyAttachment.ts": "b220e79c6d46e87ea82018788628e02a037b29dd62c201821c96f1ee144f9e16",
+    "_shared/whatsapp/templates.ts": "131f12cfd33e3173d79c0e0aa3266dad9756270f33aefb79724be57fbf5cce2c",
+    "_shared/workspaceWhatsAppTemplates.ts": "b1ef6240d390700e0bf28434190f9776ba824012f1cca6b646d2926d3013c792"
+  }
+}

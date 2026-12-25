@@ -236,7 +236,7 @@ Deno.test('successful connection saves only encrypted credentials and Meta-verif
             granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['100'] }],
             expires_at: 2000000000, data_access_expires_at: 1900000000,
         } })
-        if (path.includes('/phone_numbers')) return Response.json({ data: [{ id: '200', platform_type: 'CLOUD_API', display_phone_number: '+441234567890', verified_name: 'Meta Verified Club' }] })
+        if (path.includes('/phone_numbers')) return Response.json({ data: [{ id: '200', platform_type: 'CLOUD_API', is_on_biz_app: true, display_phone_number: '+441234567890', verified_name: 'Meta Verified Club' }] })
         if (path.includes('/subscribed_apps')) { subscriptions += 1; return Response.json({ success: true }) }
         throw new Error('Unexpected endpoint')
     }

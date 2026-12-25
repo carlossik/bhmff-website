@@ -31,15 +31,12 @@ export type ProviderSendRequest = {
     replyToEmail: string | null
     providerTemplateRef: string | null
     variables: Record<string, string>
-    idempotencyKey?: string
-    emailPresentation?: { html: string; attachments: { filename: string; content: string }[] }
     platform?: {
         messageId: string
         cc?: string[]
         bcc?: string[]
         attachments?: { filename: string; content: string }[]
         statusCallback?: string
-        threadHeaders?: { 'In-Reply-To': string; References: string }
     }
 }
 
@@ -229,21 +226,19 @@ async function sendResend(
                 Authorization: `Bearer ${apiKey}`,
                 'Content-Type': 'application/json',
                 ...(request.platform && { 'Idempotency-Key': 'platform-customer/' + request.platform.messageId }),
-                ...(!request.platform && request.idempotencyKey && { 'Idempotency-Key': request.idempotencyKey }),
             },
             body: JSON.stringify({
                 from: `${senderName} <${fromEmail}>`,
                 to: [request.email],
                 cc: request.platform?.cc,
                 bcc: request.platform?.bcc,
-                attachments: request.platform?.attachments ?? request.emailPresentation?.attachments,
+                attachments: request.platform?.attachments,
                 tags: request.platform && [{ name: 'platform_customer_message', value: request.platform.messageId }],
                 subject:
                     request.subject ??
                     `${senderName} update`,
                 text: request.body,
-                html: request.emailPresentation?.html ?? textToHtml(request.body),
-                headers: request.platform?.threadHeaders,
+                html: textToHtml(request.body),
                 reply_to:
                     request.replyToEmail ??
                     undefined,

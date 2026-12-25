@@ -3,7 +3,8 @@ import { workerSecretMatches } from '../_shared/calendarReminders.ts'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
 import { parsePhoneNumberFromString } from 'npm:libphonenumber-js@1.13.19/max'
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
-import { clubAnnouncementDeliveryKey } from '../_shared/clubAnnouncementDelivery.ts'
+import { parseReplyAttachment, uploadReplyAttachment } from '../_shared/whatsapp/replyAttachment.ts'
+import { assessCustomerBilling } from '../_shared/whatsapp/billingConfirmation.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
 // @ts-ignore
@@ -23,7 +24,7 @@ import {
 
 // @ts-ignore -- Deno requires explicit .ts paths.
 import { eligibleControlledTemplate, listSendableWorkspaceTemplates, manageWorkspaceTemplates, verifyWorkspaceTemplateAccess, WorkspaceTemplateError, workspaceTemplateActions, type WorkspaceTemplateAction } from '../_shared/workspaceWhatsAppTemplates.ts'
-import { loadWhatsAppConnection, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
+import { loadWhatsAppConnection, decryptToken, metaRequest, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, sendMetaWhatsApp, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -42,6 +43,9 @@ type CommunicationAction =
     | 'tournament_external_save'
     | 'tournament_external_delete'
     | 'provider_status'
+    | 'club_email_settings'
+    | 'club_email_request_reply'
+    | 'club_email_confirm_reply'
     | 'list_templates'
     | 'recipient_directory'
     | 'history'
@@ -53,6 +57,10 @@ type CommunicationAction =
     | 'whatsapp_disconnect'
     | 'whatsapp_templates'
     | 'whatsapp_customer_readiness'
+    | 'whatsapp_club_inbox'
+    | 'whatsapp_club_media'
+    | 'whatsapp_club_reply'
+    | 'whatsapp_confirm_customer_billing'
     | WorkspaceTemplateAction
     | 'whatsapp_controlled_test_status'
     | 'whatsapp_controlled_test_send'
@@ -280,11 +288,12 @@ function actionValue(value: string): CommunicationAction {
     if (
         ['tournament_directory', 'tournament_fixtures', 'tournament_contact', 'tournament_external_save', 'tournament_external_delete'].includes(value) ||
         value === 'provider_status' ||
+        value === 'club_email_settings' || value === 'club_email_request_reply' || value === 'club_email_confirm_reply' ||
         value === 'list_templates' ||
         value === 'recipient_directory' ||
         value === 'history' ||
         value === 'send' ||
-        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness'].includes(value)
+        [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing', 'whatsapp_club_inbox', 'whatsapp_club_media', 'whatsapp_club_reply'].includes(value)
     ) {
         return value as CommunicationAction
     }
@@ -853,10 +862,14 @@ async function handleProviderStatus(
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
+        connected: Boolean(connection),
         activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
+    const replyVerified = context.organisationType === 'club' && !context.competitionId
+        ? Boolean(await clubReplyEmail(context)) : undefined
     return jsonResponse({
         providers: statuses.map((item) => ({
+            ...(item.channel === 'email' ? { replyVerified } : {}),
             ...item,
             registrationInvitationsEnabled: Deno.env.get('THQ_REGISTRATION_COMMUNICATIONS_ENABLED') === 'true',
             configured:
@@ -881,9 +894,168 @@ async function requireWhatsAppWorkspaceOwner(context: AccessContext) {
     }
 }
 
+async function requireClubWhatsAppInboxAccess(context: AccessContext) {
+    if (context.organisationType !== 'club' || context.competitionId || !context.canSendGeneral) {
+        throw new CommunicationsError(403, 'Club inbox access denied.')
+    }
+    const [membership, profile] = await Promise.all([
+        context.admin.from('organisation_memberships').select('role').eq('organisation_id', context.organisationId)
+            .eq('user_id', context.user.id).eq('active', true).maybeSingle(),
+        context.admin.from('profiles').select('id').eq('id', context.user.id).eq('active', true).maybeSingle(),
+    ])
+    if (membership.error || profile.error) throw new CommunicationsError(503, 'Unable to verify inbox access.')
+    if (!profile.data || !['super_admin', 'competition_manager'].includes(membership.data?.role ?? '')) {
+        throw new CommunicationsError(403, 'Club inbox access denied.')
+    }
+}
+
+async function handleClubWhatsAppInbox(context: AccessContext, connection: WhatsAppConnection | null) {
+    await requireClubWhatsAppInboxAccess(context)
+    if (!connection || connection.organisation_id !== context.organisationId) {
+        return jsonResponse({ connected: false, inbound: [], outbound: [] })
+    }
+    const [inbound, outbound] = await Promise.all([
+        context.admin.from('organisation_whatsapp_replies').select('provider_message_id,sender_phone,body,created_at,media_type,provider_received_at')
+            .eq('organisation_id', context.organisationId).eq('phone_number_id', connection.phone_number_id)
+            .order('created_at', { ascending: false }).limit(100),
+        context.admin.from('communication_deliveries')
+            .select('id,status,queued_at,communication_recipients!inner(organisation_id,recipient_name,phone_e164,whatsapp_e164),communication_messages!inner(organisation_id,body_template)')
+            .eq('organisation_id', context.organisationId).eq('channel', 'whatsapp').eq('provider', 'meta')
+            .eq('whatsapp_phone_number_id', connection.phone_number_id)
+            .eq('communication_recipients.organisation_id', context.organisationId)
+            .eq('communication_messages.organisation_id', context.organisationId)
+            .order('queued_at', { ascending: false }).limit(100),
+    ])
+    if (inbound.error || outbound.error) throw new CommunicationsError(503, 'Unable to load club WhatsApp conversations.')
+    return jsonResponse({ connected: true, inbound: inbound.data ?? [], outbound: outbound.data ?? [] })
+}
+
+async function downloadClubWhatsAppMedia(context: AccessContext, connection: WhatsAppConnection | null, body: JsonRecord) {
+    await requireClubWhatsAppInboxAccess(context)
+    if (!connectionReady(connection) || connection!.organisation_id !== context.organisationId) {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const sender = connection!
+    if (sender.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() || sender.waba_id === '1069738962552805' ||
+        sender.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim() || sender.phone_number_id === '1338033572733418') {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const messageId = requiredString(body, 'messageId')
+    if (messageId.length > 256) throw new CommunicationsError(400, 'Invalid message reference.')
+    const row = await context.admin.from('organisation_whatsapp_replies').select('provider_media_id')
+        .eq('organisation_id', context.organisationId).eq('phone_number_id', sender.phone_number_id)
+        .eq('provider_message_id', messageId).maybeSingle()
+    if (row.error) throw new CommunicationsError(503, 'Unable to check attachment access.')
+    const mediaId = row.data?.provider_media_id
+    if (typeof mediaId !== 'string' || !/^[0-9]{1,32}$/.test(mediaId)) {
+        throw new CommunicationsError(404, 'This attachment is unavailable.')
+    }
+    const limit = 12 * 1024 * 1024
+    try {
+        const token = await decryptToken(sender)
+        const metadata = await metaRequest(`${mediaId}?phone_number_id=${encodeURIComponent(sender.phone_number_id)}`, token)
+        const size = Number(metadata.file_size)
+        if (!Number.isSafeInteger(size) || size <= 0 || size > limit) {
+            throw new CommunicationsError(413, 'This attachment exceeds the download limit or has an unknown size.')
+        }
+        const url = new URL(metadata.url)
+        if (url.origin !== 'https://lookaside.fbsbx.com' || url.username || url.password || !url.pathname.startsWith('/whatsapp_business/')) {
+            throw new CommunicationsError(502, 'The attachment provider returned an unexpected download address.')
+        }
+        const file = await fetch(url, { headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(20000), redirect: 'error', cache: 'no-store' })
+        if (!file.ok || !file.body) throw new CommunicationsError(502, 'The attachment is unavailable from WhatsApp.')
+        const bytes = new Uint8Array(size)
+        const reader = file.body.getReader()
+        let offset = 0
+        try {
+            while (true) {
+                const { done, value } = await reader.read()
+                if (done) break
+                if (offset + value.byteLength > size) throw new CommunicationsError(502, 'The attachment size did not match.')
+                bytes.set(value, offset)
+                offset += value.byteLength
+            }
+        } finally {
+            await reader.cancel().catch(() => {})
+            reader.releaseLock()
+        }
+        if (offset !== size) throw new CommunicationsError(502, 'The attachment download was incomplete.')
+        const extensions = new Map([
+            ['image/jpeg', 'jpg'], ['image/png', 'png'], ['application/pdf', 'pdf'],
+            ['video/mp4', 'mp4'], ['video/3gpp', '3gp'], ['audio/ogg', 'ogg'], ['audio/mpeg', 'mp3'],
+            ['audio/mp4', 'm4a'], ['audio/aac', 'aac'], ['audio/amr', 'amr'],
+        ])
+        const mime = typeof metadata.mime_type === 'string' ? metadata.mime_type.split(';')[0].trim().toLowerCase() : ''
+        const extension = extensions.get(mime) ?? 'bin'
+        return new Response(bytes, { headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream',
+            'Access-Control-Expose-Headers': 'Content-Disposition',
+            'Content-Disposition': `attachment; filename="whatsapp-attachment.${extension}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } })
+    } catch (error) {
+        if (error instanceof CommunicationsError) throw error
+        throw new CommunicationsError(502, 'Unable to download this attachment from WhatsApp.')
+    }
+}
+
+type ClubReply = { phone: string; messageId: string; contactId: string; text: string; attachment: ReturnType<typeof parseReplyAttachment> }
+
+async function verifyClubReply(context: AccessContext, sender: WhatsAppConnection, reply: ClubReply) {
+    const result = await context.admin.rpc('club_whatsapp_reply_eligible', {
+        p_org: context.organisationId, p_phone_id: sender.phone_number_id, p_recipient: reply.phone,
+        p_message_id: reply.messageId, p_contact_id: reply.contactId,
+    })
+    if (result.error) throw new CommunicationsError(503, 'Unable to verify the WhatsApp reply window.')
+    if (result.data !== true) throw new CommunicationsError(409, 'Free-form reply unavailable. Check the contact permissions and the 24-hour window.')
+}
+
+async function handleClubWhatsAppReply(context: AccessContext, sender: WhatsAppConnection | null, body: JsonRecord) {
+    await requireClubWhatsAppInboxAccess(context)
+    if (!sender || !connectionReady(sender) || sender.organisation_id !== context.organisationId ||
+        sender.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() || sender.waba_id === '1069738962552805' ||
+        sender.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim() || sender.phone_number_id === '1338033572733418') {
+        throw new CommunicationsError(409, 'Connect an eligible club WhatsApp account before replying.')
+    }
+    if (context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim() ||
+        (sender.requires_customer_activation && !sender.customer_activated_at) || channelDryRunEnabled('whatsapp')) {
+        throw new CommunicationsError(409, 'This connection is restricted or awaiting activation.')
+    }
+    const text = stringValue(body, 'text')?.trim() ?? ''
+    const attachment = parseReplyAttachment(body.attachment)
+    if (body.attachment !== undefined && !attachment) throw new CommunicationsError(400, 'Attach a JPEG, PNG or PDF of at most 1 MB.')
+    const messageId = requiredString(body, 'messageId')
+    if ((!text && !attachment) || text.length > (attachment ? 1024 : 4096) || messageId.length > 256) throw new CommunicationsError(400, 'Enter a reply or add an attachment. Attachment captions can contain up to 1,024 characters.')
+    const row = await context.admin.from('organisation_whatsapp_replies').select('sender_phone')
+        .eq('organisation_id', context.organisationId).eq('phone_number_id', sender.phone_number_id)
+        .eq('provider_message_id', messageId).maybeSingle()
+    if (row.error) throw new CommunicationsError(503, 'Unable to verify the conversation.')
+    const phone = row.data?.sender_phone
+    if (typeof phone !== 'string' || !hasInternationalTelephoneShape(phone)) throw new CommunicationsError(404, 'Conversation unavailable.')
+    const contacts = await context.admin.from('communication_contacts').select('id,display_name')
+        .eq('organisation_id', context.organisationId).eq('active', true).eq('operational_whatsapp_enabled', true)
+        .in('subject_type', ['team_secretary','club_contact','official','administrator'])
+        .or(`whatsapp_e164.eq.${phone},phone_e164.eq.${phone}`).limit(2)
+    if (contacts.error) throw new CommunicationsError(503, 'Unable to verify the club contact.')
+    const contact = contacts.data?.length === 1 ? contacts.data[0] : null
+    if (!contact) throw new CommunicationsError(409, 'Free-form replies require one eligible adult contact with recorded WhatsApp permission.')
+    const reply = { phone, messageId, contactId: contact.id, text, attachment }
+    await verifyClubReply(context, sender, reply)
+    const proof = await checkClubWhatsAppReadiness(sender)
+    if (proof.assignment !== 'found' || !proof.tasks.includes('MESSAGING') ||
+        proof.accountHealth !== 'AVAILABLE' || proof.senderHealth !== 'AVAILABLE') {
+        throw new CommunicationsError(409, 'Resolve Meta messaging restrictions before replying.')
+    }
+    return handleSend(context, { body: attachment ? [attachment.kind === 'image' ? '[Image]' : '[PDF]', text].join(' ').trim() : text,
+        channels: ['whatsapp'], routingMode: 'explicit',
+        sourceType: 'club_whatsapp_reply', whatsappConsentConfirmed: true,
+        recipients: [{ recipientName: contact.display_name, contactId: contact.id, phone, whatsappPhone: phone }] }, false, reply)
+}
+
 async function handleWhatsAppAction(context: AccessContext, action: CommunicationAction, body: JsonRecord): Promise<Response> {
     // The sender belongs to the organisation; onboarding does not require a competition.
     const connection = await loadWhatsAppConnection(context.admin, context.organisationId)
+    if (action === 'whatsapp_club_inbox') return handleClubWhatsAppInbox(context, connection)
+    if (action === 'whatsapp_club_media') return downloadClubWhatsAppMedia(context, connection, body)
+    if (action === 'whatsapp_club_reply') return handleClubWhatsAppReply(context, connection, body)
     if (workspaceTemplateActions.includes(action as WorkspaceTemplateAction)) {
         try {
             return jsonResponse(await manageWorkspaceTemplates(context.admin, context.organisationId, context.user.id,
@@ -913,9 +1085,63 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         return jsonResponse({ templates: await listSendableWorkspaceTemplates(context.admin, connection!) })
     }
     if (!context.canSendGeneral) throw new CommunicationsError(403, 'Organisation administrator access is required to manage the WhatsApp connection.')
-    if (action === 'whatsapp_customer_readiness') {
+    if (action === 'whatsapp_customer_readiness' || action === 'whatsapp_confirm_customer_billing') {
         if (!connection) throw new CommunicationsError(409, 'Connect a customer-owned WhatsApp account first.')
-        return jsonResponse(await checkClubWhatsAppReadiness(connection))
+        await requireWhatsAppWorkspaceOwner(context)
+        const readiness = await checkClubWhatsAppReadiness(connection, true)
+        if (context.organisationType !== 'club' || context.competitionId || !connection.updated_at) {
+            if (action === 'whatsapp_confirm_customer_billing') throw new CommunicationsError(403, 'Only a club owner can confirm club billing.')
+            return jsonResponse(readiness)
+        }
+        const billing = assessCustomerBilling(readiness)
+        const audit = () => context.admin.from('platform_operations_events')
+        const eventType = 'club_whatsapp_billing_customer_confirmed'
+        const binding = { waba_id: connection.waba_id, phone_number_id: connection.phone_number_id,
+            connection_updated_at: connection.updated_at }
+        const { data: existing, error: lookupError } = await audit().select('occurred_at')
+            .eq('organisation_id', context.organisationId).eq('event_type', eventType)
+            .contains('details', binding).order('occurred_at', { ascending: false }).limit(1).maybeSingle()
+        if (lookupError) throw new CommunicationsError(503, 'Unable to verify the billing confirmation record.')
+        let confirmedAt = existing?.occurred_at ?? null
+        if (action === 'whatsapp_confirm_customer_billing') {
+            if (body.confirmed !== true) throw new CommunicationsError(400, 'Confirm that your club added its payment method in Meta.')
+            if (!billing.canConfirm) throw new CommunicationsError(409, billing.paymentRestriction
+                ? 'Meta still reports a payment restriction. Resolve it in Meta before confirming billing.'
+                : 'Meta has not verified enough account evidence to record a billing confirmation. Recheck the account.')
+            if (!confirmedAt) {
+                const { data: record, error: auditError } = await audit().insert({
+                    source: 'edge_function', category: 'billing', event_type: eventType,
+                    organisation_id: context.organisationId, user_id: context.user.id,
+                    message: 'Club administrator confirmed payment setup directly in Meta.',
+                    details: { ...binding, verification: 'customer_confirmed', funding_lookup: 'unverified' },
+                }).select('occurred_at').single()
+                if (auditError || !record) throw new CommunicationsError(503, 'Unable to record the billing confirmation.')
+                confirmedAt = record.occurred_at
+            }
+        }
+        const permissionEvent = 'club_whatsapp_permissions_verified'
+        const { data: prior, error: priorError } = await audit().select('occurred_at')
+            .eq('organisation_id', context.organisationId).eq('event_type', permissionEvent)
+            .contains('details', binding).order('occurred_at', { ascending: false }).limit(1).maybeSingle()
+        if (priorError) throw new CommunicationsError(503, 'Unable to load the saved setup milestones.')
+        let lastSuccessfulCheck = prior?.occurred_at ?? confirmedAt
+        const permission = readiness.credential
+        const verifiedNow = readiness.assignment === 'found' && readiness.tasks.includes('MESSAGING') &&
+            permission.valid === true && permission.appMatches === true &&
+            ['whatsapp_business_management', 'whatsapp_business_messaging'].every(scope => permission.grantedScopes.includes(scope)) &&
+            permission.granularManagement !== 'not_matched' && permission.granularMessaging !== 'not_matched'
+        if (verifiedNow && (!prior?.occurred_at || Date.now() - Date.parse(prior.occurred_at) > 15 * 60 * 1000)) {
+            const { data: saved, error: saveError } = await audit().insert({
+                source: 'edge_function', category: 'security', event_type: permissionEvent,
+                organisation_id: context.organisationId, user_id: context.user.id,
+                message: 'Customer WhatsApp token and effective messaging permissions verified.',
+                details: binding,
+            }).select('occurred_at').single()
+            if (!saveError && saved) lastSuccessfulCheck = saved.occurred_at
+        }
+        return jsonResponse({ ...readiness, onboarding: { lastSuccessfulCheck, activatedAt: connection.customer_activated_at ?? null }, billingConfirmation: {
+            confirmedAt, paymentRestriction: billing.paymentRestriction, canConfirm: billing.canConfirm && !confirmedAt,
+        } })
     }
     if (action === 'whatsapp_refresh_token') {
         // Only verified platform admins may inject a developer/system-user token.
@@ -943,15 +1169,18 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         await requireWhatsAppWorkspaceOwner(context)
         const mode = requiredString(body, 'onboardingMode')
         if (mode !== 'business_app' && mode !== 'platform') throw new CommunicationsError(400, 'Select a valid WhatsApp account type.')
+        const configId = mode === 'business_app' ? Deno.env.get('THQ_META_COEXISTENCE_CONFIG_ID')?.trim() : metaEnvironment('THQ_META_SIGNUP_CONFIG_ID')
+        if (!configId) throw new CommunicationsError(409, 'WhatsApp Business App Coexistence is not configured.')
         const { error: cleanupError } = await context.admin.from('whatsapp_onboarding_sessions').delete()
             .eq('organisation_id', context.organisationId).eq('user_id', context.user.id).lt('expires_at', new Date().toISOString())
         if (cleanupError) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
         const { data, error } = await context.admin.from('whatsapp_onboarding_sessions').insert({
             organisation_id: context.organisationId, user_id: context.user.id, onboarding_mode: mode,
-        }).select('id').single()
+            ...(mode === 'business_app' ? { expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString() } : {}),
+        }).select('id,expires_at').single()
         if (error || !data) throw new CommunicationsError(500, 'Unable to start the WhatsApp connection.')
-        return jsonResponse({ sessionId: data.id, appId: metaEnvironment('THQ_META_APP_ID'),
-            configId: mode === 'business_app' ? Deno.env.get('THQ_META_COEXISTENCE_CONFIG_ID')?.trim() || metaEnvironment('THQ_META_SIGNUP_CONFIG_ID') : metaEnvironment('THQ_META_SIGNUP_CONFIG_ID'),
+        return jsonResponse({ sessionId: data.id, expiresAt: data.expires_at, appId: metaEnvironment('THQ_META_APP_ID'),
+            configId,
             graphVersion: metaVersion() })
     }
     await requireWhatsAppWorkspaceOwner(context)
@@ -999,16 +1228,6 @@ type DirectoryPlayerRow = {
 type DirectoryTeamRow = {
     id: string
     name: string
-}
-
-type AcademyAnnouncementRecipient = { contactId: string | null; recipientName: string; email: string }
-
-async function academyAnnouncementRecipients(context: AccessContext): Promise<AcademyAnnouncementRecipient[] | null> {
-    const { data, error } = await context.admin.rpc('list_academy_announcement_email_recipients', {
-        p_org: context.organisationId,
-    })
-    if (error) throw new CommunicationsError(500, 'Unable to check the Academy announcement audience.')
-    return data
 }
 
 async function handleRecipientDirectory(
@@ -1189,13 +1408,6 @@ async function handleRecipientDirectory(
         squadByPlayer.set(row.player_id, current)
     }
 
-    const announcements = await academyAnnouncementRecipients(context)
-    const announcementRows = (announcements ?? []).map((recipient, index) => ({
-        ...recipient, key: `announcement:${index}`, kind: 'announcement',
-        phone: null, whatsappPhone: null, playerId: null, teamId: null,
-        teamNames: [], relationshipLabel: 'Club announcement',
-    }))
-
     const players = (playerData ?? []) as DirectoryPlayerRow[]
     const playerRecipients = players
         .map((player) => {
@@ -1234,10 +1446,6 @@ async function handleRecipientDirectory(
         recipients: [
             ...playerRecipients,
             ...contactRecipients,
-            ...announcementRows,
-            ...(announcements ? [{ key: 'announcement-scope', kind: 'announcement_scope', recipientName: '',
-                email: null, phone: null, whatsappPhone: null, playerId: null, teamId: null,
-                contactId: null, teamNames: [], relationshipLabel: '' }] : []),
         ],
     })
 }
@@ -1640,10 +1848,74 @@ async function handleControlledWhatsAppTest(context: AccessContext, connection: 
     }
 }
 
+async function clubReplyEmail(context: AccessContext) {
+    const result = await context.admin.from('club_email_reply_settings').select('verified_email')
+        .eq('organisation_id', context.organisationId).maybeSingle()
+    if (result.error) throw new CommunicationsError(503, 'Unable to check the club reply address.')
+    return (result.data?.verified_email as string | null) ?? null
+}
+
+async function replyCodeHash(code: string) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function handleClubEmailSettings(context: AccessContext, action: CommunicationAction, body: JsonRecord) {
+    if (context.organisationType !== 'club' || context.competitionId) throw new CommunicationsError(403, 'Club email settings are unavailable here.')
+    const [membership, profile] = await Promise.all([
+        context.admin.from('organisation_memberships').select('role').eq('organisation_id', context.organisationId)
+            .eq('user_id', context.user.id).eq('active', true).maybeSingle(),
+        context.admin.from('profiles').select('id').eq('id', context.user.id).eq('active', true).maybeSingle(),
+    ])
+    if (membership.error || profile.error) throw new CommunicationsError(503, 'Unable to check club administrator access.')
+    if (!profile.data || membership.data?.role !== 'super_admin') throw new CommunicationsError(403, 'Only a club administrator can change the reply address.')
+    if (action === 'club_email_settings') {
+        const result = await context.admin.from('club_email_reply_settings').select('verified_email,pending_email,requested_at')
+            .eq('organisation_id', context.organisationId).maybeSingle()
+        if (result.error) throw new CommunicationsError(503, 'Unable to load club email settings.')
+        return jsonResponse({ verifiedEmail: result.data?.verified_email ?? null,
+            pendingEmail: result.data?.requested_at && Date.now() - Date.parse(result.data.requested_at) < 1800000
+                ? result.data.pending_email : null })
+    }
+    if (action === 'club_email_confirm_reply') {
+        const code = requiredString(body, 'code').trim().toLowerCase()
+        if (!/^[a-f0-9]{32}$/.test(code)) throw new CommunicationsError(400, 'Enter the full verification code from the mailbox.')
+        const result = await context.admin.rpc('confirm_club_email_reply_verification', {
+            p_org: context.organisationId, p_hash: await replyCodeHash(code), p_actor: context.user.id,
+        })
+        if (result.error) throw new CommunicationsError(503, 'Unable to verify the reply address.')
+        if (!result.data) throw new CommunicationsError(400, 'That code was incorrect or expired.')
+        return jsonResponse({ verifiedEmail: await clubReplyEmail(context) })
+    }
+    const address = requiredString(body, 'email').trim().toLowerCase()
+    if (address.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(address) ||
+        address.endsWith('@tournamenthq.co.uk') || address.endsWith('.tournamenthq.co.uk')) {
+        throw new CommunicationsError(400, 'Enter a working club mailbox separate from TournamentHQ platform email.')
+    }
+    if (channelDryRunEnabled('email')) throw new CommunicationsError(503, 'Verification email delivery is paused.')
+    const code = crypto.randomUUID().replaceAll('-', '')
+    const result = await context.admin.rpc('request_club_email_reply_verification', {
+        p_org: context.organisationId, p_email: address, p_hash: await replyCodeHash(code),
+    })
+    if (result.error) throw new CommunicationsError(503, 'Unable to start mailbox verification.')
+    if (!result.data) throw new CommunicationsError(429, 'Please wait five minutes between verification requests.')
+    try {
+        const sent = await sendWithProvider({ channel: 'email', recipientName: 'Club administrator', email: address,
+            phone: null, subject: 'Verify your club reply address', senderName: context.organisationName,
+            replyToEmail: null, providerTemplateRef: null, variables: {},
+            body: `In Club Email Settings for ${context.organisationName}, enter this code: ${code}. It expires in 30 minutes.` })
+        if (sent.provider !== 'resend') throw new Error('Verification mail unavailable')
+    } catch {
+        throw new CommunicationsError(502, 'Verification email could not be sent. Check the address and try again in five minutes.')
+    }
+    return jsonResponse({ pendingEmail: address })
+}
+
 async function handleSend(
     context: AccessContext,
     body: JsonRecord,
     controlledWhatsAppTest = false,
+    clubReply?: ClubReply,
     automaticOutcome?: { deliveryId: string; claimedAt: string; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
 ): Promise<Response> {
     const templateCode = stringValue(
@@ -1673,17 +1945,9 @@ async function handleSend(
     const explicitChannels = routingMode === 'explicit'
         ? channelsValue(body.channels)
         : []
-    let academyAnnouncement: AcademyAnnouncementRecipient[] | null = null
-    if (sourceType === 'club_announcement' && !sourceId && context.organisationType === 'club' && !context.competitionId) {
-        if (!context.canSendGeneral) throw new CommunicationsError(403, 'Club administrator access is required.')
-        academyAnnouncement = await academyAnnouncementRecipients(context)
-        if (academyAnnouncement && (explicitChannels.length !== 1 || explicitChannels[0] !== 'email')) {
-            throw new CommunicationsError(400, 'Choose email for this club announcement.')
-        }
-    }
     const recipients = context.competitionId
         ? resolveTournamentRecipients(body.recipients, await tournamentDirectory({ ...context, competitionId: context.competitionId }), explicitChannels.includes('whatsapp')).map(r => ({ ...r, variables: {} }))
-        : recipientsValue(academyAnnouncement ?? body.recipients)
+        : recipientsValue(body.recipients)
     const customSubject = stringValue(body, 'subject')
     const customBody = stringValue(body, 'body')
     if (context.competitionId && !explicitChannels.includes('whatsapp') && !customBody) {
@@ -1766,6 +2030,8 @@ async function handleSend(
     const redact = (value: string | null) => value?.replace(/#token=[0-9a-f]{64}/gi, '[registration token withheld]') ?? null
 
     const settings = await loadSettings(context)
+    const replyAddress = context.organisationType === 'club' && !context.competitionId && (routingMode === 'auto' || explicitChannels.includes('email'))
+        ? await clubReplyEmail(context) : settings.reply_to_email
     const templates = await effectiveTemplates(context)
     const template = templateCode
         ? templates.find((item) => item.code === templateCode) ?? null
@@ -1804,63 +2070,68 @@ async function handleSend(
     const wantsClubWhatsApp = (context.organisationType === 'club' || Boolean(context.competitionId)) && explicitChannels.includes('whatsapp')
     // Club-owned API messages require an explicit review. Auto-routing never sends a different template silently.
     if (wantsClubWhatsApp) {
+        if (!controlledWhatsAppTest && context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()) {
+            throw new CommunicationsError(403, 'This synthetic workspace can only send the controlled WhatsApp acceptance test.')
+        }
         if (explicitChannels.length !== 1) throw new CommunicationsError(400, 'Send the reviewed WhatsApp template separately from other delivery channels.')
         if (!connectionReady(whatsappConnection)) throw new CommunicationsError(400, 'Connect or reconnect the organisation WhatsApp account before sending.')
         if (whatsappConnection?.requires_customer_activation && !whatsappConnection.customer_activated_at && !controlledWhatsAppTest) {
             throw new CommunicationsError(409, 'Complete controlled acceptance and approve WhatsApp activation before sending.')
         }
         if (body.whatsappConsentConfirmed !== true) throw new CommunicationsError(400, 'Confirm that recipients have agreed to receive these WhatsApp service messages.')
-        if (!isRecord(body.whatsappTemplate) || !isRecord(body.whatsappTemplate.parameters)) throw new CommunicationsError(400, 'Select an approved WhatsApp service template.')
-        whatsappSelection = {
-            name: requiredString(body.whatsappTemplate, 'name'), language: requiredString(body.whatsappTemplate, 'language'),
-            parameters: body.whatsappTemplate.parameters as Record<string, string>,
+        if (!clubReply) {
+            if (!isRecord(body.whatsappTemplate) || !isRecord(body.whatsappTemplate.parameters)) throw new CommunicationsError(400, 'Select an approved WhatsApp service template.')
+            whatsappSelection = {
+                name: requiredString(body.whatsappTemplate, 'name'), language: requiredString(body.whatsappTemplate, 'language'),
+                parameters: body.whatsappTemplate.parameters as Record<string, string>,
+            }
+            const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
+            whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
+            if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
+            if (automaticOutcome?.template) {
+                const expected = automaticOutcome.template
+                if (whatsappTemplate.name!==expected.name || whatsappTemplate.language!==expected.language ||
+                    whatsappTemplate.category!==expected.category || whatsappTemplate.components.length!==1 ||
+                    whatsappTemplate.components[0].type.toUpperCase()!=='BODY' ||
+                    whatsappTemplate.components[0].text!==expected.components[0].text ||
+                    whatsappConnection?.waba_id===Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+                    whatsappConnection?.phone_number_id===Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+                    throw new CommunicationsError(409,'The approved club WhatsApp outcome template is unavailable.')
+                }
+            }
+            if (registration) {
+                if (whatsappTemplate.name !== expectedRegistrationTemplate.name ||
+                    whatsappTemplate.language !== expectedRegistrationTemplate.language || whatsappTemplate.category !== 'UTILITY' ||
+                    whatsappTemplate.components.filter(part => part.text).length !== 1 ||
+                    whatsappTemplate.components.find(part => part.type.toUpperCase() === 'BODY')?.text !== expectedRegistrationTemplate.components[0].text ||
+                    whatsappConnection?.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+                    whatsappConnection?.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
+                    throw new CommunicationsError(400, 'Configure the approved club-owned WhatsApp registration invitation.')
+                }
+                whatsappSelection.parameters = {
+                    'body:1': 'Parent or player', 'body:2': context.organisationName,
+                    'body:3': registration.team + ' (' + registration.season + ')', 'body:4': registration.url,
+                }
+            }
+            if (context.competitionId) {
+                const fixtureId = stringValue(body, 'fixtureId')
+                const fixtures = await tournamentFixtures({ ...context, competitionId: context.competitionId })
+                const fixture = fixtures.find(f => f.id === fixtureId)
+                if (!fixture) throw new CommunicationsError(400, 'Select a fixture from this competition.')
+                const expectedBody = 'Your scheduled fixture has been updated.\n\nMatch: {{1}}\nDate: {{2}}\nKick-off: {{3}}\nVenue: {{4}}\n\nPlease check these updated details before travelling.'
+                if (whatsappTemplate.name !== 'fixture_update' || whatsappTemplate.language !== 'en' ||
+                    whatsappTemplate.components.filter(c => c.text).length !== 1 ||
+                    !whatsappTemplate.components.some(c => c.type.toUpperCase() === 'BODY' && c.text?.replace(/\r\n/g, '\n').trim() === expectedBody)) {
+                    throw new CommunicationsError(400, 'The organiser needs the supported approved fixture_update (en) template.')
+                }
+                const parameters = { 'body:1': fixture.match, 'body:2': fixture.date, 'body:3': fixture.kickoff, 'body:4': fixture.venue }
+                if (Object.entries(parameters).some(([key, value]) => value !== whatsappSelection!.parameters[key])) {
+                    throw new CommunicationsError(409, 'Fixture details have changed. Close the review and select the fixture again.')
+                }
+                whatsappSelection.parameters = parameters
+            }
+            buildWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters)
         }
-        const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
-        whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
-        if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
-        if (automaticOutcome?.template) {
-            const expected = automaticOutcome.template
-            if (whatsappTemplate.name!==expected.name || whatsappTemplate.language!==expected.language ||
-                whatsappTemplate.category!==expected.category || whatsappTemplate.components.length!==1 ||
-                whatsappTemplate.components[0].type.toUpperCase()!=='BODY' ||
-                whatsappTemplate.components[0].text!==expected.components[0].text ||
-                whatsappConnection?.waba_id===Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
-                whatsappConnection?.phone_number_id===Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
-                throw new CommunicationsError(409,'The approved club WhatsApp outcome template is unavailable.')
-            }
-        }
-        if (registration) {
-            if (whatsappTemplate.name !== expectedRegistrationTemplate.name ||
-                whatsappTemplate.language !== expectedRegistrationTemplate.language || whatsappTemplate.category !== 'UTILITY' ||
-                whatsappTemplate.components.filter(part => part.text).length !== 1 ||
-                whatsappTemplate.components.find(part => part.type.toUpperCase() === 'BODY')?.text !== expectedRegistrationTemplate.components[0].text ||
-                whatsappConnection?.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
-                whatsappConnection?.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) {
-                throw new CommunicationsError(400, 'Configure the approved club-owned WhatsApp registration invitation.')
-            }
-            whatsappSelection.parameters = {
-                'body:1': 'Parent or player', 'body:2': context.organisationName,
-                'body:3': registration.team + ' (' + registration.season + ')', 'body:4': registration.url,
-            }
-        }
-        if (context.competitionId) {
-            const fixtureId = stringValue(body, 'fixtureId')
-            const fixtures = await tournamentFixtures({ ...context, competitionId: context.competitionId })
-            const fixture = fixtures.find(f => f.id === fixtureId)
-            if (!fixture) throw new CommunicationsError(400, 'Select a fixture from this competition.')
-            const expectedBody = 'Your scheduled fixture has been updated.\n\nMatch: {{1}}\nDate: {{2}}\nKick-off: {{3}}\nVenue: {{4}}\n\nPlease check these updated details before travelling.'
-            if (whatsappTemplate.name !== 'fixture_update' || whatsappTemplate.language !== 'en' ||
-                whatsappTemplate.components.filter(c => c.text).length !== 1 ||
-                !whatsappTemplate.components.some(c => c.type.toUpperCase() === 'BODY' && c.text?.replace(/\r\n/g, '\n').trim() === expectedBody)) {
-                throw new CommunicationsError(400, 'The organiser needs the supported approved fixture_update (en) template.')
-            }
-            const parameters = { 'body:1': fixture.match, 'body:2': fixture.date, 'body:3': fixture.kickoff, 'body:4': fixture.venue }
-            if (Object.entries(parameters).some(([key, value]) => value !== whatsappSelection!.parameters[key])) {
-                throw new CommunicationsError(409, 'Fixture details have changed. Close the review and select the fixture again.')
-            }
-            whatsappSelection.parameters = parameters
-        }
-        buildWhatsAppTemplate(whatsappTemplate, whatsappSelection.parameters)
     }
     const now = new Date().toISOString()
 
@@ -1907,8 +2178,6 @@ async function handleSend(
     let accepted = 0
     let skipped = 0
     let failed = 0
-
-    const attemptedAnnouncements = new Set<string>()
 
     for (const recipient of recipients) {
         const phone = normalisePhone(
@@ -2074,19 +2343,6 @@ async function handleSend(
                 continue
             }
 
-            const announcementKey = clubAnnouncementDeliveryKey({
-                club: context.organisationType === 'club' && !context.competitionId,
-                sourceType, sourceId, channel, target, subject: renderedSubject, body: renderedBody,
-            })
-            if (announcementKey && attemptedAnnouncements.has(announcementKey)) {
-                await insertDelivery(context, {
-                    messageId, recipientId, channel, provider, status: 'skipped',
-                    errorMessage: 'Identical club announcement already attempted for this address.',
-                })
-                skipped += 1
-                continue
-            }
-
             const deliveryId = await insertDelivery(
                 context,
                 {
@@ -2098,11 +2354,9 @@ async function handleSend(
                 },
             )
 
-            if (announcementKey) attemptedAnnouncements.add(announcementKey)
-
             try {
                 if (provider === 'meta') {
-                    if (!whatsappConnection || !whatsappTemplate || !whatsappSelection) throw new Error('Review the organisation WhatsApp template before sending.')
+                    if (!whatsappConnection || (!clubReply && (!whatsappTemplate || !whatsappSelection))) throw new Error('Review the organisation WhatsApp template before sending.')
                     // Respect stored service opt-outs even when a caller confirms consent.
                     const { data: optedOut, error: consentError } = await context.admin.from('communication_contacts').select('id')
                         .eq('organisation_id', context.organisationId).eq('operational_whatsapp_enabled', false)
@@ -2111,14 +2365,33 @@ async function handleSend(
                     if (optedOut?.length) throw new Error('This contact has opted out of WhatsApp service messages.')
                     const { error: snapshotError } = await context.admin.from('communication_deliveries').update({
                         whatsapp_phone_number_id: whatsappConnection.phone_number_id,
-                        whatsapp_template_name: whatsappTemplate.name, whatsapp_template_language: whatsappTemplate.language,
+                        whatsapp_template_name: whatsappTemplate?.name ?? null, whatsapp_template_language: whatsappTemplate?.language ?? null,
                         whatsapp_consent_confirmed_by: automaticOutcome ? null : context.user.id,
                         whatsapp_consent_confirmed_at: automaticOutcome?.occurredAt ?? now,
                     }).eq('id', deliveryId).eq('organisation_id', context.organisationId)
                     if (snapshotError) throw new Error('Unable to record the WhatsApp sender and consent confirmation.')
                 }
+                const submitReply = async (reply: ClubReply) => {
+                    const sender = whatsappConnection!
+                    const token = await decryptToken(sender)
+                    await verifyClubReply(context, sender, reply)
+                    const attachment = reply.attachment
+                    const id = attachment ? await uploadReplyAttachment(sender.phone_number_id, token, attachment) : null
+                    if (attachment) await verifyClubReply(context, sender, reply)
+                    const content = attachment ? {
+                        type: attachment.kind,
+                        [attachment.kind]: { id, ...(reply.text ? { caption: reply.text } : {}),
+                            ...(attachment.kind === 'document' ? { filename: attachment.filename } : {}) },
+                    } : { type: 'text', text: { body: reply.text, preview_url: false } }
+                    return sendMetaWhatsApp(sender.phone_number_id, token, {
+                        messaging_product: 'whatsapp', to: reply.phone.slice(1), context: { message_id: reply.messageId },
+                        ...content, biz_opaque_callback_data: deliveryId,
+                    })
+                }
                 const providerResult = provider === 'meta'
-                    ? await sendClubWhatsApp(whatsappConnection!, whatsappPhone!, whatsappTemplate!, whatsappSelection!.parameters, deliveryId)
+                    ? clubReply
+                        ? await submitReply(clubReply)
+                        : await sendClubWhatsApp(whatsappConnection!, whatsappPhone!, whatsappTemplate!, whatsappSelection!.parameters, deliveryId)
                     : await sendWithProvider({
                         channel,
                         recipientName:
@@ -2143,7 +2416,7 @@ async function handleSend(
                             settings.sender_name?.trim() ||
                             context.organisationName,
                         replyToEmail:
-                        settings.reply_to_email,
+                        replyAddress,
                         providerTemplateRef:
                             providerTemplateRef(
                                 template,
@@ -2321,7 +2594,7 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
                     ...(channel==='whatsapp' ? {whatsappConsentConfirmed:true,whatsappTemplate:{
                         name:template.name,language:template.language,parameters:content.parameters,
                     }} : {}),
-                },false,{deliveryId:job.id,claimedAt:job.claimed_at,html:content.html,occurredAt:job.occurred_at,template:channel==='whatsapp'?template:undefined})
+                },false,undefined,{deliveryId:job.id,claimedAt:job.claimed_at,html:content.html,occurredAt:job.occurred_at,template:channel==='whatsapp'?template:undefined})
             },
             finish: async (id,status,detail) => {
                 const result=await admin.rpc('finish_leased_registration_outcome',{p_delivery:id,p_claimed_at:job.claimed_at,p_status:status,p_detail:detail})
@@ -2437,6 +2710,9 @@ Deno.serve(async (request: Request) => {
             return await handleWhatsAppAction(context, action, body)
         }
 
+        if (action === 'club_email_settings' || action === 'club_email_request_reply' || action === 'club_email_confirm_reply') {
+            return await handleClubEmailSettings(context, action, body)
+        }
         if (action === 'provider_status') {
             return await handleProviderStatus(context)
         }

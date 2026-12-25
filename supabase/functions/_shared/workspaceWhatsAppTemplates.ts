@@ -51,7 +51,7 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
         throw new WorkspaceTemplateError(403, 'A workspace administrator with Communications access is required.')
     }
     if (!connection || !connectionReady(connection) || connection.organisation_id !== organisationId) {
-        throw new WorkspaceTemplateError(409, 'Connect or reconnect the customer’s WhatsApp account.')
+        throw new WorkspaceTemplateError(409, 'Connect or reconnect the customerâ€™s WhatsApp account.')
     }
     const platformWaba = Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim()
     const platformNumber = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
@@ -107,6 +107,25 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
         if (row.local_state !== 'submitted' || row.provider_state !== snapshot.status ||
             row.provider_category !== snapshot.category || row.quality !== snapshot.quality) {
             await history(row, snapshot.status, reason)
+        }
+        if (confirmed && ['APPROVED', 'REJECTED'].includes(snapshot.status)) {
+            const { data: owners, error: ownerError } = await admin.from('organisation_memberships').select('user_id')
+                .eq('organisation_id', organisationId).eq('active', true).eq('role', 'super_admin')
+            if (ownerError) {
+                await update({ needs_sync: true }).eq('id', row.id).eq('revision', row.revision).eq('synced_at', started)
+                throw new WorkspaceTemplateError(503, 'Template status saved. Notification check could not finish.')
+            }
+            if (owners?.length) {
+                const { error: noticeError } = await admin.from('admin_notifications').upsert(owners.map(owner => ({
+                    recipient_id: owner.user_id, organisation_id: organisationId, scope: 'club',
+                    kind: snapshot.status === 'APPROVED' ? 'communications.club.template.approved' : 'communications.club.template.rejected',
+                    target_id: row.id, source_key: row.id + ':' + row.revision + ':' + snapshot.status,
+                })), { onConflict: 'recipient_id,scope,kind,source_key', ignoreDuplicates: true })
+                if (noticeError) {
+                    await update({ needs_sync: true }).eq('id', row.id).eq('revision', row.revision).eq('synced_at', started)
+                    throw new WorkspaceTemplateError(503, 'Template status saved. Notification delivery could not finish.')
+                }
+            }
         }
         return result.data as Row
     }
@@ -200,9 +219,32 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
             revision: definite ? claimed.revision + 1 : claimed.revision, reason,
         }).eq('id', id).eq('revision', claimed.revision).eq('local_state', 'submitting')
         if (!failedUpdate.error) await history(claimed, definite ? 'REQUEST_REJECTED' : 'UNCONFIRMED', reason)
-        throw new WorkspaceTemplateError(definite ? 409 : 503, definite
-            ? 'Meta rejected the request. Review the account access and template, then confirm a new attempt.'
-            : 'The result is uncertain. Synchronise with Meta before trying again.')
+        const rejection = cause instanceof MetaRequestError ? cause.diagnostics : null
+        if (rejection) {
+            // Log only validated metadata. Provider text can contain request data.
+            console.warn('whatsapp_template_submission_rejected', {
+                template_id: id, revision: claimed.revision,
+                http_status: rejection.http_status, code: rejection.code,
+                subcode: rejection.subcode, trace_id: rejection.trace_id,
+            })
+        }
+        if (!definite || !rejection) {
+            throw new WorkspaceTemplateError(503, 'The submission outcome is uncertain. Check the template in Meta before trying again.')
+        }
+        const guidance = rejection.code === 10 || rejection.code === 200
+            ? 'Check that the connected WhatsApp account permits template management.'
+            : rejection.code === 190
+                ? 'Ask an account administrator to check the authorised WhatsApp connection.'
+                : rejection.code === 100
+                    ? 'Review the template language, examples and buttons against Meta’s requirements.'
+                    : 'Check the template and account in WhatsApp Manager before submitting again.'
+        const reference = [
+            `HTTP ${rejection.http_status}`,
+            rejection.code && `code ${rejection.code}`,
+            rejection.subcode && `subcode ${rejection.subcode}`,
+            rejection.trace_id && `trace ${rejection.trace_id}`,
+        ].filter(Boolean).join(', ')
+        throw new WorkspaceTemplateError(409, `Meta declined this template submission (${reference}). ${guidance}`)
     }
     return { template: present(await recordSnapshot(claimed, snapshot, new Date().toISOString(), false)) }
 }

@@ -8,6 +8,7 @@ export type WhatsAppConnection = {
     display_phone_number: string
     verified_name: string
     token_ciphertext: string
+    updated_at?: string
     token_expires_at: string | null
     requires_customer_activation?: boolean
     customer_activated_at?: string | null
@@ -211,10 +212,14 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (scopedAccounts.length && !scopedAccounts.includes(input.wabaId)) {
         throw new Error('This WhatsApp account was not authorised in the connection flow.')
     }
-    const numbers = await metaRequest(`${input.wabaId}/phone_numbers?fields=id,display_phone_number,verified_name,platform_type&limit=100`, token)
+    const phoneFields = 'id,display_phone_number,verified_name,platform_type' + (input.onboardingMode === 'business_app' ? ',is_on_biz_app' : '')
+    const numbers = await metaRequest(`${input.wabaId}/phone_numbers?fields=${phoneFields}&limit=100`, token)
     const number = numbers.data?.find((item: any) => String(item.id) === input.phoneNumberId)
     if (!number || number.platform_type !== 'CLOUD_API') {
         throw new Error('Select a registered WhatsApp Cloud API number. Provider-hosted numbers may require migration by their account owner.')
+    }
+    if (input.onboardingMode === 'business_app' && number.is_on_biz_app !== true) {
+        throw new Error('Meta did not confirm Business App Coexistence for this number. No TournamentHQ connection was saved.')
     }
     const { data: existing, error: existingError } = await admin.from('organisation_whatsapp_connections')
         .select('organisation_id').eq('phone_number_id', input.phoneNumberId).maybeSingle()
@@ -234,24 +239,58 @@ export async function provisionWhatsAppConnection(admin: SupabaseClient, organis
     if (error) throw new Error('Unable to save this WhatsApp connection. A sender can belong to only one organisation.')
 }
 
-export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection) {
+export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection, inspectCredential = false) {
     if (connection.onboarding_mode !== 'business_app' || !connectionReady(connection)) {
         throw new Error('Connect the customer-owned WhatsApp Business account first.')
     }
     const token = await decryptToken(connection)
-    const read = (path: string) => metaRequest(path, token).catch(() => null)
-    const [subject, health, funding, phone] = await Promise.all([
-        read('me?fields=id'),
-        read(`${connection.waba_id}?fields=health_status`),
-        read(`${connection.waba_id}?fields=primary_funding_id`),
-        read(`${connection.phone_number_id}?fields=status,health_status`),
+    const diagnostics: Array<{ operation: string; method: 'GET'; fields: string; failure: MetaFailure; message: string }> = []
+    const read = async (operation: string, path: string, fields: string, credential = token) => {
+        try {
+            return await metaRequest(path, credential)
+        } catch (error) {
+            if (error instanceof MetaRequestError || error instanceof MetaSubmissionUnconfirmed) {
+                diagnostics.push({ operation, method: 'GET', fields, failure: error.diagnostics, message: error.message })
+            }
+            return null
+        }
+    }
+    const appId = metaEnvironment('THQ_META_APP_ID')
+    const appSecret = metaEnvironment('THQ_META_APP_SECRET')
+    const [subject, health, funding, senderHealth, phone, debug] = await Promise.all([
+        read('token_subject', 'me?fields=id', 'id'),
+        read('account_health', `${connection.waba_id}?fields=health_status`, 'health_status'),
+        read('account_funding', `${connection.waba_id}?fields=primary_funding_id`, 'primary_funding_id'),
+        read('sender_health', `${connection.phone_number_id}?fields=health_status`, 'health_status'),
+        read('sender_identity', `${connection.phone_number_id}?fields=status,is_on_biz_app,platform_type`, 'status,is_on_biz_app,platform_type'),
+        inspectCredential ? read('token_permissions', `debug_token?input_token=${encodeURIComponent(token)}`, 'token metadata', `${appId}|${appSecret}`) : Promise.resolve(null),
     ])
+    const requiredScopes = ['whatsapp_business_management', 'whatsapp_business_messaging']
+    const grantedScopes = requiredScopes.filter(scope => debug?.data?.scopes?.includes(scope))
+    const granularScope = (scope: string) => {
+        const targets = (debug?.data?.granular_scopes ?? []).filter((item: { scope?: string }) => item.scope === scope)
+            .flatMap((item: { target_ids?: string[] }) => item.target_ids ?? [])
+        return !targets.length ? 'not_returned' : targets.includes(connection.waba_id) ? 'matched' : 'not_matched'
+    }
+    const healthText = (value: unknown) => typeof value === 'string' ? value
+        .replace(/https?:\/\/\S+/gi, '[link removed]')
+        .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, '[email removed]')
+        .replace(/\b(?:bearer|access[_ -]?token|app[_ -]?secret)\s*[:=]?\s+\S+/gi, '[credential removed]')
+        .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[identifier removed]')
+        .replace(/\+?\d[\d ()-]{6,}\d/g, '[number removed]')
+        .replace(/\s+/g, ' ').trim().slice(0, 400) || undefined : undefined
+    const healthErrors = (record: any) => (Array.isArray(record?.health_status?.entities) ? record.health_status.entities : [])
+        .flatMap((entity: any) => (Array.isArray(entity?.errors) ? entity.errors : [])
+            .filter((error: any) => Number.isSafeInteger(error?.error_code) && error.error_code > 0)
+            .map((error: any) => ({ entity: typeof entity.entity_type === 'string' && /^[A-Z_]{1,30}$/.test(entity.entity_type)
+                ? entity.entity_type : 'UNKNOWN', code: error.error_code,
+                description: healthText(error.error_description), possibleSolution: healthText(error.possible_solution) }))).slice(0, 20)
     let tasks: string[] = []
     let assignment: 'found' | 'missing' | 'unverified' = 'unverified'
     if (/^\d+$/.test(String(subject?.id ?? ''))) {
         let cursor = ''
         for (let page = 0; page < 20; page++) {
-            const result = await read(`${subject.id}/assigned_whatsapp_business_accounts?fields=id,tasks&limit=100${cursor}`)
+            const result = await read('effective_tasks', `${subject.id}/assigned_whatsapp_business_accounts?fields=id,tasks&limit=100${cursor}`, 'id,tasks')
             if (!Array.isArray(result?.data)) break
             const own = result.data.find((row: { id?: string }) => row.id === connection.waba_id)
             if (own) {
@@ -269,7 +308,13 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection)
     return {
         assignment, tasks,
         accountHealth: availability(health?.health_status?.can_send_message),
-        senderHealth: availability(phone?.health_status?.can_send_message),
+        senderHealth: availability(senderHealth?.health_status?.can_send_message),
+        accountSipCalling: availability(health?.health_status?.can_receive_call_sip),
+        senderSipCalling: availability(senderHealth?.health_status?.can_receive_call_sip),
+        diagnostics, accountHealthErrors: healthErrors(health), senderHealthErrors: healthErrors(senderHealth),
+        coexistence: { isOnBusinessApp: typeof phone?.is_on_biz_app === 'boolean' ? phone.is_on_biz_app : null, platformType: availability(phone?.platform_type) },
+        credential: { source: 'customer_connection', valid: debug?.data?.is_valid ?? null, appMatches: debug?.data?.app_id == null ? null : String(debug.data.app_id) === appId,
+            grantedScopes, granularManagement: granularScope('whatsapp_business_management'), granularMessaging: granularScope('whatsapp_business_messaging') },
         senderStatus: availability(phone?.status),
         funding: funding?.id === connection.waba_id
             ? (/^[1-9]\d*$/.test(String(funding.primary_funding_id ?? '')) ? 'linked' : 'not_returned')
@@ -341,11 +386,10 @@ export function renderWhatsAppTemplate(template: WhatsAppTemplate, parameters: R
 }
 
 export async function sendClubWhatsApp(connection: WhatsAppConnection, phone: string, template: WhatsAppTemplate,
-    parameters: Record<string, string>, deliveryId: string, replyButtons: {type:string;sub_type:string;index:string;parameters:{type:string;payload:string}[]}[] = []) {
+    parameters: Record<string, string>, deliveryId: string) {
     if (!connectionReady(connection)) throw new Error('Reconnect the organisation WhatsApp account before sending.')
-    const built=buildWhatsAppTemplate(template,parameters)
     const payload = { messaging_product: 'whatsapp', to: phone.replace(/^\+/, ''), type: 'template',
-        template: { ...built, components:[...built.components,...replyButtons] }, biz_opaque_callback_data: deliveryId }
+        template: buildWhatsAppTemplate(template, parameters), biz_opaque_callback_data: deliveryId }
     if (channelDryRunEnabled('whatsapp')) {
         return { provider: 'meta' as const, status: 'accepted' as const, providerMessageId: `dry-run-${crypto.randomUUID()}`, providerRequestId: null }
     }

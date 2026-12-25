@@ -4,7 +4,8 @@
     "build": "node ./node_modules/vite/bin/vite.js build",
     "preview": "vite preview",
     "test:post-demo": "node --test tests/post-demo/*.test.*",
-    "test:whatsapp": "deno test --allow-env tests/whatsapp/*.test.ts"
+    "test:whatsapp": "deno test --allow-env tests/whatsapp/*.test.ts",
+    "test:acceptance": "cucumber-js"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
@@ -22,6 +23,7 @@
     "vite": "latest"
   },
   "devDependencies": {
+    "@cucumber/cucumber": "11.3.0",
     "@electric-sql/pglite": "^0.5.8",
     "@types/node": "^26.6.3",
     "@types/react": "^19.2.17",
