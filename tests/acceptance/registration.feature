@@ -2,7 +2,7 @@
 Feature: Academy player registration
   Business objective: Applicants can register safely and authorised staff can enrol eligible players once.
 
-  @REG-013 @REG-014 @REG-015 @chromium @webkit
+  @REG-013 @REG-014 @REG-015 @chromium @webkit @firefox
   Scenario: Applicants review and revise their registration
     Given the synthetic acceptance environment is ready
     When youth, adult and veterans applicants complete their journeys using the selected browser

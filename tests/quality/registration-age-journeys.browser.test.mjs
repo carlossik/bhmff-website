@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { chromium, devices, webkit } from 'playwright'
+import { chromium, devices, firefox, webkit } from 'playwright'
 import { createServer } from 'vite'
 
 test('public registration adapts all six stages for youth, adult and veterans', async () => {
@@ -65,8 +65,10 @@ test('public registration adapts all six stages for youth, adult and veterans', 
     try {
         await server.listen()
         const useWebKit = process.env.REGISTRATION_WEBKIT === '1'
-        browser = useWebKit ? await webkit.launch()
+        const useFirefox = process.env.REGISTRATION_FIREFOX === '1'
+        browser = useWebKit ? await webkit.launch() : useFirefox ? await firefox.launch()
             : await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {})
+        console.log('Playwright browser '+(useWebKit?'WebKit':useFirefox?'Firefox':'Chromium')+' '+browser.version())
         for (const journey of ['youth', 'adult', 'veterans']) {
             const youth = journey === 'youth'
             const viewport = useWebKit ? { ...devices['iPhone 13'], colorScheme:'light' }

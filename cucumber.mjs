@@ -6,8 +6,8 @@ const requested = process.env.THQ_ACCEPTANCE_TAGS || ''
 mkdirSync(artifacts, { recursive: true })
 
 export default {
-    paths: ['tests/acceptance/registration.feature'],
-    import: ['tests/acceptance/registration.steps.ts'],
-    tags: [browser === 'webkit' ? 'not @chromium or @webkit' : '', requested].filter(Boolean).map(tag => '(' + tag + ')').join(' and '),
+    paths: ['tests/acceptance/*.feature'],
+    import: ['tests/acceptance/*.steps.ts'],
+    tags: [browser === 'webkit' ? 'not @chromium or @webkit' : browser === 'firefox' ? 'not @chromium or @firefox' : '', process.env.THQ_LOCAL_FULL_STACK === '1' ? '' : 'not @local-api', requested].filter(Boolean).map(tag => '(' + tag + ')').join(' and '),
     format: ['progress','html:'+artifacts+'/cucumber.html','json:'+artifacts+'/cucumber.json'],
 }

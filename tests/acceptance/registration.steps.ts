@@ -13,9 +13,9 @@ const checks = new Map<string, { check: { id: string; scope: string; module: str
 setDefaultTimeout(150_000)
 
 BeforeAll(() => {
-    assert.ok(['chromium','webkit'].includes(profile),'Use chromium or webkit')
+    assert.ok(['chromium','firefox','webkit'].includes(profile),'Use chromium, firefox or webkit')
     mkdirSync(evidence,{recursive:true})
-    const feature = readFileSync('tests/acceptance/registration.feature','utf8')
+    const feature = ['registration','registration-full-stack'].map(name=>readFileSync('tests/acceptance/'+name+'.feature','utf8')).join('\n')
     for (const match of feature.matchAll(/^ *(?<tags>@[^\n]+)\n *Scenario: (?<scenario>[^\n]+)/gm)) {
         const id = match.groups!.scenario.trim()
         const module = match.groups!.tags.includes('@communications-parity') ? 'Communications' : 'Registration'
@@ -35,10 +35,11 @@ Given('the synthetic acceptance environment is ready', function () {
 function run(world: World, executable: string, args: string[], input?: string) {
     const result = spawnSync(executable,args,{
         encoding:'utf8',input,timeout:125_000,
-        env:{...process.env,REGISTRATION_WEBKIT:profile==='webkit'?'1':'0',THQ_BROWSER_EVIDENCE:world.evidence},
+        env:{...process.env,REGISTRATION_WEBKIT:profile==='webkit'?'1':'0',REGISTRATION_FIREFOX:profile==='firefox'?'1':'0',THQ_BROWSER_EVIDENCE:world.evidence},
     })
     // Test logs may contain a failed request or capability. Only attach structured process metadata.
-    world.attach(JSON.stringify({profile,commit,selection:selectedTags,exit:result.status,signal:result.signal,attempts:1}), 'application/json')
+    const browser = result.stdout?.match(/Playwright browser (Chromium|Firefox|WebKit) ([0-9.]+)/)
+    world.attach(JSON.stringify({profile,browserVersion:browser?.[2],commit,selection:selectedTags,exit:result.status,signal:result.signal,attempts:1}), 'application/json')
     assert.equal(result.status,0,result.error?.code || 'The focused assertion suite failed. See local diagnostics.')
     world.assertionsPassed = true
 }
@@ -65,7 +66,11 @@ When('submissions, review decisions and deliveries are exercised in a rollback-o
         'tests/security/registration_communications_scope_smoke.sql','tests/security/registration_age_review_smoke.sql',
         'tests/security/registration_outcome_dispatch_smoke.sql',
     ])
-    const sql = 'begin;\n'+files.map(file=>readFileSync(file,'utf8').replace(/^\s*(begin|commit);\s*$/gmi,'')).join('\n')+'\nrollback;'
+    const installed = spawnSync('docker',['exec','-i','supabase_db_thq-academy-registration-uat',
+        'psql','-U','postgres','-XqAt','-c',"select to_regprocedure('public.reconcile_registration_outcome_claims(text)') is not null"],{encoding:'utf8'})
+    assert.equal(installed.status,0,'Cannot inspect the disposable database')
+    const fixtureFiles = installed.stdout.trim()==='t' ? files.slice(migrations.length) : files
+    const sql = 'begin;\n'+fixtureFiles.map(file=>readFileSync(file,'utf8').replace(/^\s*(begin|commit);\s*$/gmi,'')).join('\n')+'\nrollback;'
     // Fixed disposable local container only. No linked CLI, production URL or network database credentials.
     run(this,'docker',['exec','-i','supabase_db_thq-academy-registration-uat','psql','-U','postgres','-Xq','-v','ON_ERROR_STOP=1'],sql)
 })
