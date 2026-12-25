@@ -28,3 +28,13 @@ Follow the [owner-approved delivery sequence](strategic-infrastructure-roadmap.m
 - **Next — Communications.** Once the owner accepts registration, complete [WhatsApp, email and Communications integration](platform-customer-communications.md), end-to-end testing and personal UAT.
 - **Held — basketball and multi-sport.** Preserve candidate `6587070b69e94c9bf0c74550fc4e65c593dc8955`. No development, testing or deployment until the owner has explicitly accepted both registration and Communications. Before controlled production release and UAT, confirm physical recovery safeguards, reconcile with the then-current production baseline and ledger, and obtain explicit deployment approval. Keep migration 060 unapplied during the hold and migration 054 separately held.
 - **Later phases.** After basketball acceptance, address the above recovery items during infrastructure assessment, migration and stability work. After infrastructure acceptance, complete nightly regression automation, operational readiness and outstanding FCFS parity acceptance. Bexley Borough FC onboarding requires separate explicit go-live approval after phase 5.
+
+## Nightly CI and operational email
+
+Deferred until the authorised nightly workstream. Follow the [mandatory multi-sport quality standard](multi-sport-quality-standard.md).
+
+- Connect existing Node, Playwright, Deno and SQL suites to one scenario catalogue with stable requirement and defect IDs. Include team and individual participant journeys and report shared, dedicated and cross-sport coverage.
+- Evaluate Cucumber, Gherkin, Playwright and TypeScript for critical business journeys and reuse existing tests. Plan reusable steps, isolated contexts, module and sport tags, sanitised failure evidence, and traceable coverage for REG-001 through REG-015.
+- Prepare independent GitHub Actions execution for midnight Europe/London with GMT/BST verification, manual dispatch, timeouts and overlap protection. Separate read-only production smoke checks from disposable synthetic environments. Mock providers and generate a partial report after failures, timeouts or setup errors.
+- Integrate machine-readable results with the multi-sport adapter. Report the commit, environment, duration, browsers, coverage by module and sport, defects, readiness and historical trends. Preserve failed, skipped, blocked, unexecuted and unsupported states. Measure run duration and artifact costs during controlled acceptance.
+- Prepare a branded operational email using existing Resend infrastructure, dedicated reporting settings and authorised recipients. Provide access-controlled links to CI and sanitised evidence. Obtain separate approval before enabling recurring execution or sending live reporting email.
