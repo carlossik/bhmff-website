@@ -115,6 +115,14 @@ jobs:
           done
       - name: Apply migrations to local database only
         run: npx --no-install supabase db reset --local --no-seed --yes
+      - name: Prepare production-compatible synthetic ACL and organisation fixture
+        run: |
+          docker exec -i supabase_db_thq-basketball-regression-uat \
+            psql -XqAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          grant select on public.organisation_memberships to authenticated;
+          update public.organisations set name='Synthetic BHMFF'
+          where slug='bhmff' and name='Black History Month Football Festival';
+          SQL
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
         id: browser
