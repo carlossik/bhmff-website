@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 
-const roles = ['Coach','Team manager','Club official','Secretary','Welfare officer','Treasurer']
+const roles = ['Coach','Team manager','Club official','Referee','Assistant referee','Secretary','Welfare officer','Treasurer']
 const field = 'mt-1 block w-full min-w-0 rounded-lg border border-white/20 bg-[#0c180f] p-2'
 const button = 'rounded-lg border border-white/20 px-3 py-2 font-bold text-lime-200 disabled:opacity-50'
 const columns = 'id,first_name,last_name,team_id,role,active,updated_at'

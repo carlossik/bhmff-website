@@ -206,7 +206,7 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     await insert('teams',{id:teamB,organisation_id:club,name:'Other staff team'})
     const duty={organisation_id:club,user_id:limited.id,team_id:team,duty:'manager'}
     assert.ok((await admin.from('coaches').insert({...directory,team_id:otherTeam})).error)
-    for(const role of ['Coach','Team manager']){
+    for(const role of ['Referee','Assistant referee','Coach','Team manager']){
         ok(await admin.from('coaches').update({team_id:team,role}).eq('id',profile.id).select('id').single())
     }
     for(const active of [false,true]){
@@ -224,6 +224,19 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
         assert.equal(await can(teamB),false)
         assert.equal(await can(otherTeam),false)
     }
+    const toggle=(client:typeof admin,active:boolean)=>client.from('organisation_memberships')
+      .update({active}).eq('organisation_id',club).eq('user_id',limited.id)
+      .eq('role','match_official').eq('active',!active).select('id').single()
+    assert.ok((await toggle(visitor.client,false)).error)
+    ok(await toggle(admin,false))
+    assert.equal(await can(team),false)
+    assert.ok((await toggle(limited.client,true)).error)
+    assert.ok((await admin.from('club_calendar_coaches').upsert(duty,{onConflict:'team_id,user_id'})).error)
+    ok(await toggle(admin,true))
+    assert.equal(await can(team),true)
+    ok(await root.from('profiles').update({active:false}).eq('id',limited.id))
+    assert.equal(await can(team),false)
+    ok(await root.from('profiles').update({active:true}).eq('id',limited.id))
     assert.deepEqual(ok(await view(limited.client)),[])
     ok(await admin.from('club_calendar_coaches').delete().eq('organisation_id',club).eq('team_id',team).eq('user_id',limited.id).select('team_id').single())
     assert.equal(await can(team),false)

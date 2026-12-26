@@ -292,6 +292,19 @@ export const userService = {
         }
     },
 
+    async toggleClubMembership(user: AdminUser, organisationId: string) {
+        if (user.organisation_id !== organisationId || user.role === 'super_admin') {
+            throw new Error('Check the selected club and staff account.')
+        }
+        // Never rewrite a profile shared with other organisations when suspending club access.
+        const { error } = await supabase.from('organisation_memberships')
+            .update({ active: !user.active, updated_at: new Date().toISOString() })
+            .eq('id', user.membership_id).eq('organisation_id', organisationId)
+            .eq('user_id', user.user_id).eq('role', user.role).eq('active', user.active)
+            .select('id').single()
+        throwSupabaseError(error, 'Unable to change club access. Refresh User Access and retry.')
+    },
+
     async updateUser(
         membershipId: string,
         userId: string,

@@ -7,7 +7,10 @@ import tailwindcss from '@tailwindcss/vite'
 const mocks={
     OrganisationContext:"export const useOrganisation=()=>({currentOrganisation:{id:'club'},profile:{id:'admin'},currentRole:'super_admin'})",
     CalendarContacts:'export const CalendarContacts=()=>null',
-    userService:"export const userService={getUsers:async()=>[{user_id:'coach',organisation_id:'club',profile_active:true,role:'match_official',full_name:'Test coach',active:true}]}",
+    RegistrationAccessSettings:'export const RegistrationAccessSettings=()=>null',
+    DelegatedAssignmentsManager:'export const DelegatedAssignmentsManager=()=>null',
+    DelegatedRoleTitleSettings:'export const DelegatedRoleTitleSettings=()=>null',
+    userService:"export const userService={inviteUser:async values=>window.calls.push(['invite',values]),toggleClubMembership:async(user,org)=>{window.suspended=user.active;window.calls.push(['toggle',org])},getUsers:async()=>[{user_id:'coach',organisation_id:'club',profile_active:true,role:'match_official',full_name:'Test coach',membership_id:'mem',email:'test@example.invalid',active:!window.suspended}]}",
     supabaseClient:`
     const rows={
         coaches:[],teams:[{id:'team',name:'U14'}],
@@ -49,10 +52,13 @@ const mocks={
     entry:`import { createRoot } from 'react-dom/client'
         import { createElement as h } from 'react'
         import { CalendarResponsePage } from '/src/pages/public/CalendarResponsePage'
+        import { UserManagement } from '/src/components/admin/Users/UserManagement'
         import { ClubCalendarManager } from '/src/components/admin/Calendar/ClubCalendarManager'
         import '/src/styles.css'
         window.calls=[]
-        createRoot(document.querySelector('main')).render(h(location.hash?CalendarResponsePage:ClubCalendarManager))`
+        createRoot(document.querySelector('main')).render(location.search==='?users'
+            ?h(UserManagement,{currentProfile:{id:'admin',currentOrganisation:{id:'club',name:'Synthetic',organisation_type:'club'},currentMembership:{role:'super_admin'}}})
+            :h(location.hash?CalendarResponsePage:ClubCalendarManager))`
 }
 
 test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
@@ -81,14 +87,31 @@ test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP his
             page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
             await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort())
             await page.clock.install()
+            await page.goto(base+'/recovery?users')
+            const accessButton=name=>page.getByRole('button',{name,exact:true})
+            await accessButton('Invite team staff or referee').click()
+            assert.equal(await page.getByLabel('Role *').inputValue(),'match_official')
+            await page.getByLabel('Full Name *').fill('Test Referee')
+            await page.getByLabel('Email *').fill('referee@example.invalid')
+            await accessButton('Send Invitation').click()
+            await page.waitForFunction(()=>window.calls.some(c=>c[0]==='invite'))
+            const invitation=await page.evaluate(()=>window.calls[0][1])
+            assert.equal(invitation.organisationId,'club')
+            assert.equal(invitation.role,'match_official')
+            await accessButton('Deactivate').click()
+            page.once('dialog',dialog=>dialog.accept())
+            await accessButton('Activate').click()
+            await accessButton('Deactivate').waitFor()
+            assert.deepEqual(await page.evaluate(()=>window.calls.slice(1)),[['toggle','club'],['toggle','club']])
             await page.goto(base+'/recovery?calendar')
             const button=name=>page.getByRole('button',{name})
             await page.getByText('Coaches, managers and club officials',{exact:true}).click()
             await button('Add staff member').click()
             await page.getByLabel('First name').fill('Demo')
             await page.getByLabel('Last name').fill('Official')
+            await page.getByLabel('Staff role').selectOption('Referee')
             await button('Save staff member').click()
-            await page.getByText(/Demo Official.*Club official.*Club-wide/).waitFor()
+            await page.getByText(/Demo Official.*Referee.*Club-wide/).waitFor()
             await button('Edit staff member').click()
             await page.getByLabel('Staff role').selectOption('Team manager')
             await page.getByLabel('Staff team').selectOption('team')
