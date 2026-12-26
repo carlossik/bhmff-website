@@ -421,19 +421,25 @@ function DeliveryComposer({
         : 0
 
     const registrationProvider = registrationDraft ? providerFor(registrationDraft.channel) : undefined
-    const registrationProblem = registrationDraft && (!registrationProvider?.configured || registrationProvider.dryRun ||
-        registrationProvider.activationRequired || (registrationDraft.channel === 'whatsapp' && registrationProvider.provider !== 'meta') ||
-        (registrationDraft.channel === 'email' && registrationProvider.provider !== 'resend'))
-        ? (registrationDraft.channel === 'whatsapp' ? 'Connect and activate this club’s WhatsApp sender to send registration invitations.' : 'Configure a live club email sender before sending invitations.')
-        : registrationDraft && registrationProvider?.registrationInvitationsEnabled !== true
-            ? 'Manual registration invitations are not enabled for this club and channel.'
-            : registrationDraft?.channel === 'whatsapp' && !selectedWhatsAppTemplate && !whatsAppLoading
-                ? 'The approved registration invitation template is unavailable for this club.' : null
+    const registrationProblem = !registrationDraft ? null
+        : loading ? 'Checking invitation delivery availability.'
+        : !registrationProvider?.configured || registrationProvider.dryRun || registrationProvider.activationRequired ||
+            (registrationDraft.channel === 'whatsapp' && registrationProvider.provider !== 'meta') ||
+            (registrationDraft.channel === 'email' && registrationProvider.provider !== 'resend')
+            ? 'Live ' + (registrationDraft.channel === 'email' ? 'Email' : 'WhatsApp') + ' delivery is unavailable for this club.'
+        : registrationProvider.registrationInvitationsEnabled !== true
+            ? 'Registration invitation sending is disabled for this release. You can still copy the link.'
+        : registrationDraft.channel === 'email' && !registrationEmail ? 'Enter a valid recipient email.'
+        : registrationDraft.channel === 'whatsapp' && !registrationPhone ? 'Enter a valid recipient mobile number.'
+        : !registrationConsent ? 'Confirm that the recipient agreed to receive this invitation.'
+        : registrationDraft.channel === 'email' && !emailSubject.trim() ? 'Enter an email subject.'
+        : registrationDraft.channel === 'email' && !messageBody.includes(registrationDraft.url) ? 'Keep the secure registration link in the message.'
+        : registrationDraft.channel === 'whatsapp' && (whatsAppLoading || !selectedWhatsAppTemplate)
+            ? 'The approved registration invitation template is unavailable for this club.' : null
 
     async function send(): Promise<void> {
-        if (registrationDraft && (registrationProblem || !registrationConsent ||
-            (registrationDraft.channel === 'email' && !messageBody.includes(registrationDraft.url)))) {
-            setError(registrationProblem ?? 'Confirm recipient consent and keep the secure registration link in the message.')
+        if (registrationProblem) {
+            setError(registrationProblem)
             return
         }
         if (recipients.length === 0) {
@@ -658,7 +664,7 @@ function DeliveryComposer({
                                     disabled={sending} onChange={event => setRegistrationConsent(event.target.checked)} />
                                     The recipient agreed to receive this invitation.
                                 </label>
-                                {!loading && registrationProblem && <p role="status">{registrationProblem}</p>}
+                                {registrationProblem && <p id="registration-send-status" role="status">{registrationProblem}</p>}
                             </section>}
                             {fixedChannel === 'email' && <label className="block text-sm font-bold text-slate-300">
                                 Subject
@@ -800,12 +806,11 @@ function DeliveryComposer({
                     <button
                         type="button"
                         onClick={() => void send()}
+                        aria-describedby={registrationProblem ? "registration-send-status" : undefined}
                         disabled={
                             loading ||
                             sending ||
-                            (registrationDraft && (Boolean(registrationProblem) || !registrationConsent ||
-                                (registrationDraft.channel === 'whatsapp' && (whatsAppLoading || !selectedWhatsAppTemplate)) ||
-                                (registrationDraft.channel === 'email' && !messageBody.includes(registrationDraft.url)))) ||
+                            Boolean(registrationProblem) ||
                             (!registrationDraft && usesClubWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
                             !selectedChannel ||
                             selectedCoverage === 0 ||

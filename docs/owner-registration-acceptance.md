@@ -24,3 +24,12 @@
 | CR-007 | Smart Import is live. A local synthetic journey proved import through signed approval into the original membership. | Release membership-bound reconciliation, then verify new-season and additional-guardian paths. |
 
 Training invitations, RSVP reminders, staff invitations, guardian notifications, Finance requests and Trial Centre messages still need a shared workspace handoff and controlled provider acceptance. Releases C–E used mocked or read-only delivery evidence. Keep historical replay, uncontrolled WhatsApp, live payments and Bexley activation excluded.
+
+
+### Manual Registration UAT follow-up
+
+- Invitation Email stays held by the existing Communications gate. Production secret metadata confirmed the registration invitation enable key is absent. The composer reports the gate, recipient, consent, subject or link validation instead of leaving an unexplained disabled action.
+- Public registration accepts typed or private image-based signature evidence without the extra mailbox prompt. Existing authenticated accounts and authorised staff review retain their separate identity checks. Historical signature and verification records are preserved.
+- Successful submit reuses the existing transactional outcome event and branded receipt template. Migration 117 supplies the staff Realtime notification for public submissions. No delivery is activated. The existing worker still excludes an unverified public mailbox, even if it is provided as a contact address.
+- The default links list excludes revoked links and updates immediately after approved revocation. The correction editor is keyed by application and separated from review panels, with validation reasons and recorded confirmation. Receipt reference and close instructions display before the applicant requests window closure.
+- Focused Chromium registration, mobile styling and admin distribution checks passed after correcting the isolated dependency tree and source encoding. SQL verified signed public submission replay, one staff notice, one held acknowledgement, authenticated staff approval and tenant denial in a rollback-only fixture. The mocked Resend transport rerun encountered a package registry access failure. Live Realtime and physical browser acceptance remain pending.

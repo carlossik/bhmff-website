@@ -1,3 +1,4 @@
+import { RegistrationReceipt } from './RegistrationReceipt'
 import { RegistrationSignature, type SignatureImage, type SignatureMethod } from './RegistrationSignature'
 import { PlayerIdentifierField, usePlayerIdentifierScheme } from '../../components/common/PlayerIdentifier'
 import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
@@ -356,11 +357,10 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 </div>}
             </form>}
             {!context && busy && !signIn && <p role="status">Checking registration link…</p>}
-            {receipt && <section className="space-y-2" aria-label="Submission receipt">
-                <h2 className="text-xl font-bold">{registered ? 'Registration complete' : 'Application submitted'}</h2>
-                <p>{registered ? 'The player has been registered with this club.' : 'Your club will review your application and let you know the outcome. Registration is complete once the club approves it.'} Reference {receipt}.</p>
-                <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
-            </section>}
+            {receipt && <RegistrationReceipt registered={registered} reference={receipt}>
+                {registered ? 'The player has been registered with this club.' : 'Your club will review your application and let you know the outcome.'}
+                {' Official league registration is handled separately.'}
+            </RegistrationReceipt>}
             {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-[var(--registration-pending)] p-4" aria-label="Registration account">
                 <p>Signed in as <strong className="break-all">{signedInEmail}</strong></p>
                 <div className="flex flex-wrap gap-3">

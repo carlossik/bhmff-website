@@ -2,7 +2,7 @@ import { ExternalIdentifierSettings } from './ExternalIdentifierSettings'
 import { ApplicationPlayerIdentifier } from '../../common/PlayerIdentifier'
 import { RegistrationLinkActions } from './RegistrationLinkActions'
 import { registrationAgeCheck } from '../../../pages/public/registrationAgeCheck'
-import { registrationReviewChanged } from './usePendingRegistrations'
+import { registrationReviewChanged, registrationSubmissionReceived } from './usePendingRegistrations'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { RegistrationCommunication } from './registrationCommunication'
 import type { ManagedRegistrationLink } from './registrationLinkTypes'
@@ -75,8 +75,9 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
     const [linkFilter,setLinkFilter] = useState('Active')
     const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
-    const [editingApplication, setEditingApplication] = useState(false)
+    const [editingSubmission, setEditingSubmission] = useState('')
     const [selected, setSelected] = useState('')
+    const editingApplication = Boolean(selected && editingSubmission === selected)
     const [archived, setArchived] = useState<string[] | null>(null)
     const [showArchived, setShowArchived] = useState(false)
     const [archiveConfirmation, setArchiveConfirmation] = useState('')
@@ -117,9 +118,22 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         else setArchived(null)
     }
     useEffect(() => {
-        setIssued(null);setManaged([]);setLinkConfirmation(null)
+        setIssued(null);setManaged([]);setLinkConfirmation(null);setLinkFilter('Active');setEditingSubmission('');setSelected('')
         setArchived(null);setShowArchived(false);setArchiveConfirmation('')
         void load()
+    }, [organisationId])
+
+    useEffect(() => {
+        let active = true
+        let generation = 0
+        const refresh = async (event: Event) => {
+            if ((event as CustomEvent<string>).detail !== organisationId) return
+            const revision = ++generation
+            const result = await supabase.rpc('list_club_registration_workspace', { p_org: organisationId })
+            if (active && revision === generation && !result.error) setWorkspace(result.data)
+        }
+        window.addEventListener(registrationSubmissionReceived, refresh)
+        return () => { active = false; window.removeEventListener(registrationSubmissionReceived, refresh) }
     }, [organisationId])
 
     async function mutate(work: () => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>, done?: (data: unknown) => void) {
@@ -406,6 +420,8 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     setLinkConfirmation(null)
                     if (decision==='revoke') void mutate(()=>supabase.rpc('revoke_club_registration_link',{p_org:organisationId,p_link:link.id}),()=>{
                         setIssued(existing=>existing?.id===link.id?null:existing)
+                        setManaged(current => current.map(item => item.id === link.id
+                            ? { ...item, revoked_at: new Date().toISOString(), distributable: false } : item))
                     })
                     else void mutate(()=>supabase.rpc('replace_registration_distribution_link',{p_org:organisationId,p_link:link.id}),data=>{
                         const row=(data as {link_id:string;secret:string}[])?.[0]
@@ -431,13 +447,13 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 </div>}
                 {!application && !filtered.length && <p className="p-3 text-slate-300">No applications match these filters.</p>}
                 {!application && filtered.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
-                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingApplication(false); setGuardian(''); setConfirmed(false); setDecisionReason(''); setApplicantReason(''); setCorrectionLink(null) }}>
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingSubmission(''); setGuardian(''); setConfirmed(false); setDecisionReason(''); setApplicantReason(''); setCorrectionLink(null) }}>
                     <strong className="block">{row.player_first_name} {row.player_last_name}</strong>
                     <span className="mr-2 text-sm text-slate-300">{row.team}</span>
                     <StatusBadge status={row.approved_at ? 'approved' : row.review_state === 'rejected' ? 'rejected' : 'pending'} label={statusOf(row)} />
                 </button>)}
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
-                    <button type="button" className="text-sm text-lime-300 underline" onClick={() => setSelected('')}>Back to applications</button>
+                    <button type="button" className="text-sm text-lime-300 underline" onClick={() => { setSelected(''); setEditingSubmission('') }}>Back to applications</button>
                     {archived && <button type="button" className={action} disabled={busy} onClick={() => setArchiveConfirmation(application.id)}>
                         {showArchived ? 'Restore application' : 'Archive application'}
                     </button>}
@@ -454,7 +470,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             }), () => setSelected(''))
                         }} />}
                     <h4 className="text-xl font-bold">Application review</h4>
-                    <RegistrationSignatureEvidence key={application.id} organisationId={organisationId} submissionId={application.id} />
+                    <RegistrationSignatureEvidence key={'signature:' + application.id} organisationId={organisationId} submissionId={application.id} />
                     {eligibility?.discrepant && <div role="status" className="rounded-xl border border-amber-700 p-4">
                         <p className="font-semibold">Age eligibility requires review</p>
                         <p>{eligibility.description}</p>
@@ -532,20 +548,20 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         </section>}
                     </div>}
                     {manualReview && !application.approved_at && application.review_state !== 'rejected' && (editingApplication
-                        ? <StaffRegistrationCorrection key={application.id} organisationId={organisationId} submissionId={application.id}
+                        ? <StaffRegistrationCorrection key={'correction:' + application.id} organisationId={organisationId} submissionId={application.id}
                             initial={{ first: application.player_first_name, last: application.player_last_name, dob: application.date_of_birth ?? '',
                                 guardian: application.guardian_name, relationship: application.relationship_type, email: application.applicant_email ?? '',
                                 mobile: application.guardian_mobile ?? '', whatsapp: application.alternative_whatsapp ?? '' }}
-                            onCancel={() => setEditingApplication(false)} onSaved={() => {
-                                setEditingApplication(false); setConfirmed(false); setGuardian(''); setResolution(''); setResolutionReason('')
+                            onCancel={() => setEditingSubmission('')} onSaved={() => {
+                                setEditingSubmission(''); setConfirmed(false); setGuardian(''); setResolution(''); setResolutionReason('')
                                 setCandidates(null)
                                 void load()
                                 void supabase.rpc('staff_registration_guardian_options',{p_org:organisationId,p_submission:application.id})
                                     .then(({data,error: failure})=>{setCandidateError(Boolean(failure));setCandidates(failure ? null : data ?? [])})
                             }} />
-                        : <button type="button" className={action} onClick={() => setEditingApplication(true)}>Edit application</button>)}
-                    {application.public_unverified && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} />}
-                    {application.public_unverified && <PublicRegistrationReview key={application.id} organisationId={organisationId} submissionId={application.id} />}
+                        : <button type="button" className={action} onClick={() => setEditingSubmission(application.id)}>Edit application</button>)}
+                    {application.public_unverified && !editingApplication && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} />}
+                    {application.public_unverified && !editingApplication && <PublicRegistrationReview key={'review:' + application.id} organisationId={organisationId} submissionId={application.id} />}
 
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
                     {!application.approved_at && !application.review_state && <>

@@ -12,6 +12,8 @@ import { supabase } from '../../lib/supabaseClient'
 import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
 import { parseTelephone } from '../../lib/telephone'
 import { RegistrationAddressFields, emptyRegistrationAddress, registrationCountryName, validRegistrationAddress } from './RegistrationAddressFields'
+import { RegistrationSignature, type SignatureImage, type SignatureMethod } from './RegistrationSignature'
+import { RegistrationReceipt } from './RegistrationReceipt'
 import { RegistrationPhoto } from './RegistrationPhoto'
 import './registrationWizard.css'
 
@@ -68,13 +70,6 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const identifierScheme = usePlayerIdentifierScheme(secret)
     const [identifier, setIdentifier] = useState('')
     const [receipt, setReceipt] = useState('')
-    const [verification, setVerification] = useState<'unverified' | 'pending' | 'verified' | 'failed' | 'invalid'>('unverified')
-    const [verificationCode, setVerificationCode] = useState('')
-    const [verificationBusy, setVerificationBusy] = useState(false)
-    const [verifiedAddress, setVerifiedAddress] = useState('')
-    const [recovering, setRecovering] = useState(false)
-    const [recoveryReference, setRecoveryReference] = useState('')
-    const [recoveryEmail, setRecoveryEmail] = useState('')
     const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [sameAddress, setSameAddress] = useState(true)
@@ -94,6 +89,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const [media, setMedia] = useState<Partial<Record<keyof typeof mediaLabels, boolean>>>({})
     const [authority, setAuthority] = useState(false)
     const [signature, setSignature] = useState('')
+    const [signatureMethod, setSignatureMethod] = useState<SignatureMethod>('type')
+    const [signatureImage, setSignatureImage] = useState<SignatureImage | null>(null)
+    const [signatureRevision, resetSignatureEditor] = useState(0)
     const [photo, setPhoto] = useState<File | null>(null)
     const [photoPreview, setPhotoPreview] = useState('')
     const [uploaded, setUploaded] = useState(false)
@@ -149,6 +147,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             // A committed review edit always requires a fresh declaration.
             setAuthority(false)
             setSignature('')
+            setSignatureImage(null)
+            resetSignatureEditor(value => value + 1)
         }
         setEditSession(null)
         navigate(5)
@@ -220,7 +220,11 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         }
         if (editSession) { returnToReview(true); return }
         if (step < 5) { navigate(step + 1); return }
-        if (!authority || !signature.trim()) { setError('Confirm the declaration and enter your signature.'); return }
+        if (!authority) { setError('Confirm the registration declaration.'); return }
+        if (!signature.trim() || (signatureMethod !== 'type' && !signatureImage)) {
+            setError(signatureMethod === 'type' ? 'Type your full name to sign.' : 'Enter your name and complete the selected signature method.')
+            return
+        }
 
         inFlight.current = true
         setBusy(true)
@@ -235,7 +239,8 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 if (photoError) { setError('The private photograph could not be uploaded. Try again or remove it.'); return }
                 setUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc(identifierScheme ? 'submit_public_registration_with_external_identifier' : 'submit_public_registration_with_participant_sex', {
+            const { data, error: failure } = await supabase.rpc(signatureImage ? 'submit_public_registration_with_signature_image' : identifierScheme ? 'submit_public_registration_with_external_identifier' : 'submit_public_registration_with_participant_sex', {
+                ...(signatureImage && { p_signature_image: signatureImage }),
                 ...(identifierScheme && { p_identifier: identifier.trim() || null }),
                 p_sex: sex,
                 p_secret: secret, p_request: request.current, p_declaration: context.declarationId,
@@ -252,16 +257,6 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             })
             if (failure || !data) { setError(failure?.message || 'The application could not be submitted. Please retry.'); return }
             setReceipt(data)
-            resetVerification()
-            if (contact.email.trim()) {
-                const result = await supabase.rpc('registration_receipt_mailbox_verified', {
-                    p_secret: secret, p_request: request.current, p_submission: data, p_email: contact.email,
-                })
-                if (result.data === true) {
-                    setVerifiedAddress(contact.email.trim().toLowerCase())
-                    setVerification('verified')
-                }
-            }
         } catch {
             setError('The application service is temporarily unavailable. Please retry.')
         } finally {
@@ -269,71 +264,6 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             setBusy(false)
         }
     }
-
-    const verificationEmail = (recovering ? recoveryEmail : contact.email).trim().toLowerCase()
-    const mailboxVerified = verificationEmail !== '' && verificationEmail === verifiedAddress
-
-    function resetVerification() {
-        setVerification('unverified')
-        setVerificationCode('')
-        setVerifiedAddress('')
-    }
-
-    async function verifyMailbox(action: 'send' | 'confirm') {
-        if (!emailValid(verificationEmail) || verificationBusy || mailboxVerified) return
-        const submissionId = (recovering ? recoveryReference.trim().toLowerCase() : receipt) || null
-        if (recovering && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(submissionId ?? '')) return
-        const requestId = recovering ? null : request.current
-        setVerificationBusy(true)
-        try {
-            if (action === 'send') {
-                const { data, error: sendError } = await supabase.functions.invoke('public-registration-verification', {
-                    body: { secret, requestId, submissionId, email: verificationEmail },
-                })
-                if (sendError || data?.sent !== true) {
-                    setVerification('failed')
-                    return
-                }
-                setVerificationCode('')
-                setVerification('pending')
-            } else {
-                const { data, error: confirmError } = await supabase.rpc('confirm_registration_mailbox_code', {
-                    p_secret: secret, p_request: requestId, p_submission: submissionId,
-                    p_email: verificationEmail, p_code: verificationCode.trim(),
-                })
-                if (data === true && !confirmError) {
-                    setVerificationCode('')
-                    setVerifiedAddress(verificationEmail)
-                }
-                setVerification(confirmError ? 'failed' : data === true ? 'verified' : 'invalid')
-            }
-        } catch {
-            setVerification('failed')
-        } finally {
-            setVerificationBusy(false)
-        }
-    }
-
-    const verificationControls = <section className={panel + ' space-y-3'} aria-label="Email verification">
-        <p role="status">{mailboxVerified ? 'Your email address is verified.' : ({
-            unverified: 'Email is unverified. Verify it to receive permitted registration updates.',
-            pending: 'If verification is available for this address, a code will arrive by email. It expires after 30 minutes.',
-            verified: 'Email is unverified.',
-            failed: 'Email verification is temporarily unavailable. You can retry or contact the club.',
-            invalid: 'This code is incorrect or has expired. Check the code or request a new one.',
-        })[verification]}</p>
-        {!mailboxVerified && <button type="button" className={primary}
-            disabled={verificationBusy || !emailValid(verificationEmail) ||
-                (recovering && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(recoveryReference.trim()))}
-            onClick={() => void verifyMailbox('send')}>{verification === 'unverified' ? 'Verify Email address' : 'Request a new code'}</button>}
-        {!mailboxVerified && verification !== 'unverified' && <>
-            <label className="block">Verification code<input className={field} value={verificationCode}
-                autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={48}
-                onChange={event => setVerificationCode(event.target.value)} /></label>
-            <button type="button" className={primary} disabled={verificationBusy || !/^[a-f0-9]{48}$/i.test(verificationCode.trim())}
-                onClick={() => void verifyMailbox('confirm')}>Confirm code</button>
-        </>}
-    </section>
 
     const ageWarning = context ? registrationAgeCheck(player.dob, context) : null
     return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
@@ -355,13 +285,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                 {ageWarning.description} You can submit the application for club review.
             </p>}
             {error && <p role="alert" className="registration-validation rounded-xl border p-3">{error}</p>}
-            {receipt ? <section className="space-y-3" aria-label="Submission receipt">
-                <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>
-                <p>Thank you for applying to {context.club}. The club will review your application. Registration is complete once the club approves it.</p>
-                {contact.email.trim() && verificationControls}
-                <p className="break-all text-sm text-[var(--registration-progress-muted)]">Application reference {receipt}</p>
-                <p className="text-sm">Keep your reference and original registration link to recover verification later.</p>
-            </section> : step < 0 ? <section className="space-y-4">
+            {receipt ? <RegistrationReceipt reference={receipt}>
+                Thank you for applying to {context.club}. The club will review your application before approving registration.
+            </RegistrationReceipt> : step < 0 ? <section className="space-y-4">
                 <h2 className="text-xl! font-semibold! normal-case! text-[var(--registration-text)]!">Welcome to {context.club}</h2>
                 <p>{adult ? 'Complete this form to register with our club.' : 'Complete this form to register a player with our club.'}</p>
                 <div className={panel}><h3 className="font-semibold! normal-case! text-[var(--registration-text)]!">To complete this form, you will need:</h3>
@@ -374,19 +300,7 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     </ul>
                 </div>
                 <p className="text-sm text-[var(--registration-progress-muted)]">The club will review your application before approving registration.</p>
-                {!recovering && <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>}
-                <button type="button" className="underline" disabled={verificationBusy} onClick={() => {
-                    resetVerification()
-                    setRecovering(current => !current)
-                }}>{recovering ? 'Back to registration' : 'Verify a submitted application'}</button>
-                {recovering && <section className="space-y-3" aria-label="Recover application verification">
-                    <label className="block">Application reference<input className={field} maxLength={36} value={recoveryReference}
-                        disabled={verificationBusy} onChange={event => {resetVerification();setRecoveryReference(event.target.value)}} /></label>
-                    <label className="block">Email used for the application<input className={field} type="email" maxLength={254}
-                        disabled={verificationBusy} value={recoveryEmail}
-                        onChange={event => {resetVerification();setRecoveryEmail(event.target.value)}} /></label>
-                    {verificationControls}
-                </section>}
+                <button type="button" className={primary + ' w-full'} onClick={() => navigate(0)}>Start registration</button>
                 <p className="text-center text-sm text-[var(--registration-progress-muted)]">You do not need an account to register.</p>
             </section> : <form className="space-y-4" onSubmit={advance}>
                 <div className="space-y-3" aria-label="Registration progress">
@@ -433,20 +347,13 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                             <label key={value} className="flex min-h-10 items-center gap-2"><input type="radio" name="contact-method" checked={preference === value} onChange={() => setPreference(value)} />{label}</label>)}
                     </fieldset>
                     <label className="block">Email address<input className={field} type="email" required={preference === 'email'}
-                        disabled={verificationBusy} maxLength={254} value={contact.email} onChange={e => {
-                            if (e.target.value.trim().toLowerCase() !== verificationEmail) resetVerification()
-                            setContact({ ...contact, email: e.target.value })
-                        }} /></label>
-                    {contact.email.trim() && verificationControls}
+                        maxLength={254} value={contact.email} onChange={e => setContact({ ...contact, email: e.target.value })} /></label>
                     <InternationalTelephoneInput label="Mobile or telephone" value={contact.phone} onChange={phone => setContact({ ...contact, phone })} fieldClassName={field} organisationCountry={context.country} required={preference === 'telephone' || preference === 'whatsapp' && shareMobile} />
                     <label className="flex gap-2"><input type="checkbox" checked={shareMobile} onChange={e => setShareMobile(e.target.checked)} />Use this mobile number for WhatsApp</label>
                     {!shareMobile && <InternationalTelephoneInput label="Alternative WhatsApp number" value={alternative} onChange={setAlternative} fieldClassName={field} organisationCountry={context.country} required />}
                     <fieldset className="space-y-2"><legend className="font-semibold">Optional registration and club updates</legend>
-                    <p className="text-sm">Only selected channels can send updates, after the club verifies your contact details. These choices are separate from media and marketing permissions.</p>
+                    <p className="text-sm">Choose which channels the club may use for registration updates. These choices are separate from media and marketing permissions.</p>
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
-                    {emailConsent && <p className="text-sm text-[var(--registration-progress-muted)]">
-                        The club can email registration updates once your email address has been verified. You can still submit your application for review.
-                    </p>}
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
                     </fieldset>
                     {!adult && <div className={panel}><fieldset className="min-w-0 space-y-2">
@@ -553,7 +460,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     </section>
                     <label className="flex gap-2"><input type="checkbox" required checked={authority} onChange={e => setAuthority(e.target.checked)} />
                         {adult ? 'I am at least 18, am registering myself and confirm that these details are accurate.' : 'I confirm I am authorised to register this player and the details provided are accurate.'}</label>
-                    <label className="block">Electronic signature<input className={field} required maxLength={160} value={signature} onChange={e => setSignature(e.target.value)} /></label>
+                    <RegistrationSignature key={signatureRevision} label={signatureMethod === 'type' ? 'Electronic signature' : 'Signatory full name'}
+                        field={field} name={signature} onName={setSignature} image={signatureImage} onImage={setSignatureImage}
+                        method={signatureMethod} onMethod={setSignatureMethod} />
                 </>}
                 </fieldset>
                 {step === 5 && <p className={panel}>The club will review your application. Registration is complete once the club approves it.</p>}

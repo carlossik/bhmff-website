@@ -12,7 +12,7 @@ export type RegistrationOutcomeJob = {
 export type OutcomeChannel = 'email' | 'whatsapp'
 
 const notices = {
-    submitted: ['Registration application received', 'The club has received your registration application and will review it.'],
+    submitted: ['Registration application received', 'The club has received your registration application and will review it. Keep your application reference and wait for the club’s decision before assuming registration is complete.'],
     resubmitted: ['Updated registration received', 'The club has received your updated application and will review it.'],
     enrolled: ['Registration successful', 'The registration has been approved and the player has been added to the Squad.'],
     rejected: ['Registration outcome', 'The club was unable to approve this registration.'],

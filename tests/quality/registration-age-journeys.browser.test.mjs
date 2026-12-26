@@ -29,6 +29,8 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                         if (name === 'registration_player_identifier_scheme') return {data:{
                             code:'fa-fan', label:'FA Number (FAN)', guidance_url:'https://myaccount.thefa.com',
                         }}
+                        if (!name.startsWith('submit_public_registration_')) throw Error('Unexpected registration RPC: '+name)
+                        window.submissionRpc = name
                         window.submittedApplication = data
                         return { data: 'SYNTHETIC-REF' }
                     } }
@@ -297,12 +299,31 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                 await page.getByText(/You can submit the application for club review/).waitFor()
             }
             await page.getByLabel(youth ? /I confirm I am authorised/ : /I am at least 18/).check()
-            await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
+            if (youth && !useWebKit) {
+                await page.getByRole('button', {name:'Draw', exact:true}).click()
+                await page.getByLabel('Signatory full name').fill('Synthetic Guardian')
+                const canvas = page.getByRole('img', {name:/Draw your signature/})
+                await canvas.scrollIntoViewIfNeeded()
+                const box = await canvas.boundingBox()
+                await page.mouse.move(box.x + 20, box.y + 20)
+                await page.mouse.down()
+                await page.mouse.move(box.x + 65, box.y + 45, {steps:5})
+                await page.mouse.up()
+                await page.getByAltText('Signature preview').waitFor()
+            } else await page.getByLabel('Electronic signature').fill(youth ? 'Synthetic Guardian' : 'Synthetic ' + journey)
             await page.getByRole('button',{name:'Submit application'}).click()
             await page.getByRole('heading',{name:'Application submitted'}).waitFor()
             await page.getByText(/Thank you for applying to Synthetic Academy FC/).waitFor()
             await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
+            await page.getByText('Application reference SYNTHETIC-REF').waitFor()
+            await page.getByRole('button',{name:'Close registration window'}).waitFor()
+            assert.equal(await page.getByRole('region',{name:'Email verification'}).count(),0)
             const submitted = await page.evaluate(() => window.submittedApplication)
+            if (youth && !useWebKit) {
+                assert.equal(await page.evaluate(() => window.submissionRpc),'submit_public_registration_with_signature_image')
+                assert.equal(submitted.p_signature_image.method,'draw')
+                assert.ok(submitted.p_signature_image.png.length > 60)
+            }
             assert.equal(submitted.p_details.playerAddress.country,'GB')
             assert.equal(submitted.p_identifier, youth ? '001234' : journey === 'veterans' ? '000765' : null)
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')

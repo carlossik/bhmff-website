@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 
 export const registrationReviewChanged = 'registration-review-changed'
+export const registrationSubmissionReceived = 'registration-submission-received'
 
 export function usePendingRegistrations(organisationId?: string, teamId?: string, seasonId?: string) {
     const [result, setResult] = useState<{ scope: string; count: number | null }>()
@@ -22,11 +23,16 @@ export function usePendingRegistrations(organisationId?: string, teamId?: string
         const timer = window.setInterval(refresh, 60_000)
         window.addEventListener('focus', refresh)
         window.addEventListener(registrationReviewChanged, refresh)
+        const onSubmission = (event: Event) => {
+            if ((event as CustomEvent<string>).detail === organisationId) void refresh()
+        }
+        window.addEventListener(registrationSubmissionReceived, onSubmission)
         return () => {
             current = false
             window.clearInterval(timer)
             window.removeEventListener('focus', refresh)
             window.removeEventListener(registrationReviewChanged, refresh)
+            window.removeEventListener(registrationSubmissionReceived, onSubmission)
         }
     }, [organisationId, teamId, seasonId, scope])
 

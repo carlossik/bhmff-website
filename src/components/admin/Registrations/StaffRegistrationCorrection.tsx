@@ -42,7 +42,18 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
     ] as const
     const patch = Object.fromEntries(Object.entries(draft).filter(([key, value]) =>
         value !== undefined && JSON.stringify(value) !== JSON.stringify(original[key as keyof Correction])))
-    const canSave = Object.keys(patch).length > 0 && Boolean(reason.trim() && confirmation) && !busy && !loading
+    const saveProblem = busy ? 'Saving the correction.'
+        : loading ? 'Loading the application.'
+        : !draft.first.trim() ? 'Enter the player’s first name.'
+        : !draft.last.trim() ? 'Enter the player’s last name.'
+        : !draft.guardian.trim() ? 'Enter the applicant’s full name.'
+        : draft.relationship !== 'self' && !draft.dob ? 'Enter the player’s date of birth.'
+        : draft.relationship !== 'self' && !draft.relationship ? 'Select the guardian relationship.'
+        : draft.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.email.trim()) ? 'Enter a valid email address.'
+        : Object.keys(patch).length === 0 ? 'Change at least one application field.'
+        : !confirmation ? 'Select how the applicant or guardian confirmed the correction.'
+        : !reason.trim() ? 'Enter the reason for the correction.' : null
+    const canSave = !saveProblem
 
     async function save(event: FormEvent) {
         event.preventDefault()
@@ -68,9 +79,9 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
             {fields.map(([key, label]) => key === 'mobile' || key === 'whatsapp'
                 ? <InternationalTelephoneInput key={key} label={label} fieldClassName={field} value={draft[key]}
                     preserveLegacy onChange={value => setDraft({ ...draft, [key]: value })} />
-                : <label key={key}>{label}
+                : <label key={key}>{label}{(['first','last','guardian'].includes(key) || key === 'dob' && draft.relationship !== 'self') && ' (required)'}
                 <input className={field} type={key === 'dob' ? 'date' : key === 'email' ? 'email' : 'text'}
-                    required={key === 'first' || key === 'last' || key === 'guardian'} value={draft[key]}
+                    required={key === 'first' || key === 'last' || key === 'guardian' || key === 'dob' && draft.relationship !== 'self'} value={draft[key]}
                     onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
             </label>)}
             {draft.relationship !== 'self' && <RelationshipSelect fieldClassName={field} value={draft.relationship} onChange={relationship => setDraft({ ...draft, relationship })} />}
@@ -103,18 +114,19 @@ export function StaffRegistrationCorrection({ organisationId, submissionId, init
                 </div>
             </details> : null
         })}
-        <label className="block">How the guardian confirmed the change
+        <label className="block">How the applicant or guardian confirmed the change (required)
             <select className={field} required value={confirmation} onChange={event => setConfirmation(event.target.value)}>
                 <option value="">Select confirmation method</option><option value="telephone">Telephone</option>
                 <option value="in_person">In person</option><option value="written">Written confirmation</option>
             </select>
         </label>
-        <label className="block">Reason for correction<textarea className={field} required maxLength={500}
+        <label className="block">Reason for correction (required)<textarea className={field} required maxLength={500}
             value={reason} onChange={event => setReason(event.target.value)} /></label>
         {error && <p role="alert" className="text-[#fca5a5]">{error}</p>}
+        {saveProblem && <p id="registration-correction-status" role="status">{saveProblem}</p>}
         <div className="flex flex-wrap justify-end gap-2">
             <button className="rounded-lg border border-[#304335] px-4 py-2" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
-            <button className="rounded-lg bg-[#a3e635] px-4 py-2 font-semibold text-[#142018] disabled:opacity-50" disabled={!canSave}>
+            <button className="rounded-lg bg-[#a3e635] px-4 py-2 font-semibold text-[#142018] disabled:opacity-50" disabled={!canSave} aria-describedby={saveProblem ? "registration-correction-status" : undefined}>
                 {busy ? 'Saving…' : 'Save correction'}
             </button>
         </div>

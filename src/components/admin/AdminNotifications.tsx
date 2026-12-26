@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Bell, CheckCheck, Settings2 } from 'lucide-react'
 import './AdminNotifications.css'
+import { registrationSubmissionReceived } from './Registrations/usePendingRegistrations'
 import { supabase } from '../../lib/supabaseClient'
 
 export type AdminNotification = {
@@ -102,6 +103,9 @@ export function useAdminNotifications(userId: string, enabled: boolean, clubId: 
                     const row = event.new as AdminNotification
                     const relevant = row.scope === 'personal' || (row.scope === 'platform' && platform) ||
                         (row.scope === 'club' && clubId === row.organisation_id)
+                    if (relevant && row.kind === 'registrations.submitted' && clubId && row.organisation_id === clubId) {
+                        window.dispatchEvent(new CustomEvent(registrationSubmissionReceived, { detail: clubId }))
+                    }
                     if (relevant && !row.read_at && !seen.has(row.id)) {
                         if (seen.size >= 256) {
                             const oldest = seen.values().next().value

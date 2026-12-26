@@ -64,7 +64,11 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
           if(name==='staff_registration_guardian_options'||name==='list_registration_confirmations'||name==='list_club_registration_outcomes'||name==='search_registration_publication_content') return {data:[]}
           if(name==='read_registration_external_identifier') return {data:args.p_submission==='youth'
             ? {label:'FA Number (FAN)',value:'001234',conflict:true} : null}
-          if(name==='get_public_registration_review') return {data:null}
+          if(name==='get_public_registration_review'||name==='get_public_registration_address_review') return {data:null}
+          if(name==='correct_staff_reviewed_registration'){
+            window.savedCorrection=args
+            return {data:null}
+          }
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}
           if(name==='issue_club_registration_correction') return {data:[{link_id:'correction-link',secret:'c'.repeat(64)}]}
@@ -132,7 +136,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                         },
                         getRecipientDirectory:async()=>[],getTemplates:async()=>[],
                         getProviderStatus:async()=>[{channel:'email',provider:'resend',configured:true,dryRun:false,
-                            replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
+                            replyVerified:true,registrationInvitationsEnabled:!window.mockInvitationDisabled},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
                             configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
                         whatsAppAction:async(_org,action)=>action==='whatsapp_club_inbox'
                             ? {connected:true,inbound:[{provider_message_id:'first-synthetic',sender_phone:'+447700900001',
@@ -352,6 +356,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await newLink.getByRole('button',{name:'Send via Email'}).waitFor()
         await newLink.getByRole('button',{name:'Send via WhatsApp'}).waitFor()
         await newLink.getByRole('button',{name:'Copy link',exact:true}).click()
+        await page.evaluate(()=>{window.mockInvitationDisabled=true})
         await newLink.getByRole('button',{name:'Send via Email'}).click()
         await page.getByRole('heading',{name:'Communications Centre'}).waitFor()
         const composer=page.getByRole('region',{name:'Registration invitation'})
@@ -362,6 +367,10 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         assert.match(await message.inputValue(),/Test Team A \(2026\/27\)/)
         assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),generatedLink)
         await composer.getByLabel('Recipient email').fill('new-parent@example.invalid')
+        await composer.getByLabel('The recipient agreed to receive this invitation.').check()
+        await composer.getByText(/Registration invitation sending is disabled/).waitFor()
+        assert.equal(await composer.getByRole('button',{name:'Send email'}).isDisabled(),true)
+        await page.evaluate(()=>{window.mockInvitationDisabled=false})
         await screenshot('registration-email-mobile')
         await page.setViewportSize({width:1280,height:950})
         await screenshot('registration-email-desktop')
@@ -370,7 +379,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.getByRole('button',{name:'Discard and return'}).click()
         await newLink.getByRole('button',{name:'Send via WhatsApp'}).click()
         await composer.getByLabel('Recipient mobile number').fill('+234 802 123 4567')
-        await composer.getByText(/Connect and activate/).waitFor()
+        await composer.getByText(/Live WhatsApp delivery is unavailable/).waitFor()
         assert.equal(await composer.getByRole('button',{name:'Send message'}).isDisabled(),true)
         await screenshot('registration-whatsapp-unavailable-desktop')
         await page.setViewportSize({width:390,height:880})
@@ -427,6 +436,24 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
             await page.getByRole('button',{name:'Back to applications'}).click()
         }
         await page.getByRole('button',{name:/Synthetic Adult/}).click()
+        await page.getByRole('button',{name:'Edit application',exact:true}).click()
+        const correctionEditor=page.locator('form').filter({has:page.getByRole('heading',{name:'Edit application',exact:true})})
+        assert.equal(await correctionEditor.count(),1)
+        await correctionEditor.getByText('Change at least one application field.').waitFor()
+        await correctionEditor.getByLabel('First name (required)').fill('Synthetic edited')
+        await correctionEditor.getByText('Select how the applicant or guardian confirmed the correction.').waitFor()
+        await page.evaluate(()=>window.dispatchEvent(new CustomEvent('registration-submission-received',{detail:'synthetic'})))
+        assert.equal(await correctionEditor.getByLabel('First name (required)').inputValue(),'Synthetic edited')
+        await correctionEditor.getByRole('button',{name:'Cancel',exact:true}).click()
+        await correctionEditor.waitFor({state:'detached'})
+        await page.getByRole('button',{name:'Edit application',exact:true}).click()
+        await correctionEditor.getByLabel('First name (required)').fill('Synthetic corrected')
+        await correctionEditor.getByLabel(/How the applicant or guardian confirmed/).selectOption('telephone')
+        await correctionEditor.getByText('Enter the reason for the correction.').waitFor()
+        await correctionEditor.getByLabel(/Reason for correction/).fill('Confirmed by synthetic applicant')
+        await correctionEditor.getByRole('button',{name:'Save correction'}).click()
+        await correctionEditor.waitFor({state:'detached'})
+        assert.equal(await page.evaluate(()=>window.savedCorrection?.p_confirmed_via),'telephone')
         const historicalStatus=page.getByRole('region',{name:'Registration communications'})
         await historicalStatus.getByText('Automatic sending disabled',{exact:true}).waitFor()
         await historicalStatus.getByText('Delivered',{exact:true}).waitFor()
