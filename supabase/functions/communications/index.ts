@@ -1606,7 +1606,7 @@ async function handleSentEmailDetail(context: AccessContext, body: JsonRecord): 
     const id = stringValue(body, 'deliveryId')
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new CommunicationsError(400, 'Choose an email delivery.')
     const scoped = await context.admin.from('communication_deliveries')
-        .select('id,provider,provider_message_id,communication_messages!inner(organisation_id,competition_id,source_type,subject_template,body_template),communication_recipients!inner(organisation_id,email)')
+        .select('id,provider,provider_message_id,communication_messages!inner(organisation_id,competition_id,source_type,subject_template,body_template),communication_recipients!inner(organisation_id,email,recipient_name,variables)')
         .eq('id', id).eq('organisation_id', context.organisationId).eq('channel', 'email')
         .eq('communication_messages.organisation_id', context.organisationId)
         .is('communication_messages.competition_id', null)
@@ -1615,10 +1615,19 @@ async function handleSentEmailDetail(context: AccessContext, body: JsonRecord): 
     if (!scoped.data) throw new CommunicationsError(404, 'Email not found.')
     const row = scoped.data as unknown as { provider:string; provider_message_id:string | null;
         communication_messages:{ source_type:string; subject_template:string | null; body_template:string | null };
-        communication_recipients:{ email:string | null } }
+        communication_recipients:{ email:string | null; recipient_name:string; variables:unknown } }
     const message = row.communication_messages
     const recipient = row.communication_recipients.email
-    const subject = message.subject_template
+    const auditedRecipient = row.communication_recipients
+    const variables = {
+        organisation_name: context.organisationName,
+        recipient_name: auditedRecipient.recipient_name,
+        recipient_first_name: firstName(auditedRecipient.recipient_name),
+        ...variablesValue(auditedRecipient.variables),
+    }
+    const manual = message.source_type === 'manual_message'
+    const subject = manual ? renderTemplate(message.subject_template, variables) : message.subject_template
+    const savedText = manual ? renderTemplate(message.body_template, variables) : message.body_template
     const apiKey = Deno.env.get('RESEND_API_KEY')
     // Only the two outcome types that never contain secure action links are eligible
     // for original provider rendering. Other messages retain their audited local text.
@@ -1627,7 +1636,7 @@ async function handleSentEmailDetail(context: AccessContext, body: JsonRecord): 
     const original = mayRetrieveOriginal && row.provider === 'resend' && row.provider_message_id && apiKey && recipient && subject
         ? await retrieveArchivedSentEmail(apiKey, row.provider_message_id, recipient, subject) : null
     const response = jsonResponse({ recipient, subject: original?.subject ?? subject, sender: original?.sender ?? null,
-        text: original?.text ?? message.body_template, html: original?.html ?? null, original: Boolean(original) })
+        text: original?.text ?? savedText, html: original?.html ?? null, original: Boolean(original) })
     response.headers.set('Cache-Control', 'private, no-store')
     return response
 }
