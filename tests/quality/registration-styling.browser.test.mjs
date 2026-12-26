@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
-test('public address headings sit within their themed panels on desktop and mobile', async () => {
+test('public address headings and mailbox verification work on desktop and mobile', async () => {
     process.env.VITE_SUPABASE_URL = 'http://127.0.0.1:54321'
     process.env.VITE_SUPABASE_ANON_KEY = 'synthetic-visual-fixture'
     const server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error', plugins: [{
@@ -40,7 +40,30 @@ test('public address headings sit within their themed panels on desktop and mobi
                 const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme: 'dark' })
                 page.setDefaultTimeout(8000)
                 page.on('pageerror', error => console.error(error.message))
-                await page.route('http://127.0.0.1:54321/**', route => route.abort())
+                const invocations = []
+                const reference = '7744753d-c152-4fc5-ac5b-2930ad9a3848'
+                const email = 'guardian@example.invalid'
+                const code = 'a'.repeat(48)
+                await page.route('http://127.0.0.1:54321/**', route => {
+                    const request = route.request()
+                    const path = new URL(request.url()).pathname
+                    const headers = {
+                        'access-control-allow-origin': '*',
+                        'access-control-allow-headers': 'apikey, authorization, x-client-info, content-type',
+                        'access-control-allow-methods': 'POST, OPTIONS',
+                    }
+                    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+                    if (path.endsWith('/public-registration-verification')) {
+                        invocations.push(request.postDataJSON())
+                        return route.fulfill({ status: 202, headers, json: { sent: true } })
+                    }
+                    if (path.endsWith('/confirm_registration_mailbox_code')) {
+                        const requestBody = request.postDataJSON()
+                        invocations.push(requestBody)
+                        return route.fulfill({ headers, json: requestBody.p_code === code && requestBody.p_email === email })
+                    }
+                    return route.abort()
+                })
                 await page.goto('http://127.0.0.1:' + address.port + '/__registration-style?mode=' + mode)
                 await page.getByRole('button', { name: 'Start registration' }).click()
                 const heading = page.getByText(mode === 'youth' ? 'Player residential address' : 'Your residential address', { exact: true })
@@ -60,6 +83,30 @@ test('public address headings sit within their themed panels on desktop and mobi
                     await page.getByLabel('Town or city', { exact: true }).fill('Example Town')
                     await action.click()
                     await assertInset(page.getByText('Parent or guardian address', { exact: true }))
+                    const contact = page.getByLabel('Email address', { exact: true })
+                    await contact.fill(email)
+                    await page.getByRole('button', { name: 'Verify Email address' }).click()
+                    await page.getByLabel('Verification code').fill('b'.repeat(48))
+                    await page.getByRole('button', { name: 'Confirm code' }).click()
+                    await page.getByText(/incorrect or has expired/).waitFor()
+                    await page.getByLabel('Verification code').fill(code)
+                    await page.getByRole('button', { name: 'Confirm code' }).click()
+                    await page.getByText('Your email address is verified.').waitFor()
+                    assert.equal(invocations[0].requestId, invocations[2].p_request)
+                    assert.equal(invocations[0].submissionId, null)
+                    await contact.fill('changed@example.invalid')
+                    await page.getByText(/Email is unverified/).waitFor()
+                    await page.reload()
+                    await page.getByRole('button', { name: 'Verify a submitted application' }).click()
+                    await page.getByLabel('Application reference').fill(reference)
+                    await page.getByLabel('Email used for the application').fill(email)
+                    await page.getByRole('button', { name: 'Verify Email address' }).click()
+                    await page.getByLabel('Verification code').fill(code)
+                    await page.getByRole('button', { name: 'Confirm code' }).click()
+                    await page.getByText('Your email address is verified.').waitFor()
+                    assert.equal(invocations[3].requestId, null)
+                    assert.equal(invocations[3].submissionId, reference)
+                    assert.equal(invocations[4].p_submission, reference)
                 }
                 assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
                 if (process.env.THQ_STYLE_EVIDENCE) {

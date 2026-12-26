@@ -472,3 +472,6 @@ verify_jwt = false
 
 [functions.club-resend-inbound]
 verify_jwt = false
+
+[functions.public-registration-verification]
+verify_jwt = false
