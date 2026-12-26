@@ -1,3 +1,4 @@
+import { ManualClaims } from './ManualClaims'
 import { PaymentRequestDraft } from './PaymentRequestDraft'
 import { formatCurrency as money } from '../../../../supabase/functions/_shared/currency'
 import { StatusBadge } from '../../ui/StatusBadge'
@@ -2058,7 +2059,11 @@ export function ClubFinanceDashboard() {
                     organisationName={currentOrganisation.name} currency={currency}
                     charged={summary.totalCharged} paid={summary.totalCollected}
                     outstanding={summary.outstandingTotal} overdue={summary.overdueTotal}
-                    recipients={paymentPlayers.map(player => ({ id: player.squadMemberId, name: [
+                    recipients={paymentPlayers.map(player => ({ id: player.squadMemberId,
+                        group: player.teamId + ':' + player.seasonId,
+                        groupLabel: [referenceData.teams.find(t => t.id === player.teamId)?.name,
+                            referenceData.seasons.find(s => s.id === player.seasonId)?.label].filter(Boolean).join(' / '),
+                        name: [
                         player.fullName, referenceData.teams.find(t => t.id === player.teamId)?.name,
                         referenceData.seasons.find(s => s.id === player.seasonId)?.label,
                     ].filter(Boolean).join(' · ') }))}
@@ -2370,6 +2375,12 @@ export function ClubFinanceDashboard() {
                         </div>
                     </div>
 
+                    {organisationId && canCollectPayments && dashboard?.operatingCurrency && (
+                        <ManualClaims org={organisationId} key={[organisationId,selectedTeamId,selectedSeasonId].join(':')}
+                            team={selectedTeamId} season={selectedSeasonId} charges={charges}
+                            currency={dashboard.operatingCurrency} full={fullFinanceAccess}
+                            refresh={async () => { await loadCore(true); await loadTabData() }} />
+                    )}
                     <div className="mt-5 overflow-x-auto">
                         <table className="min-w-full text-left text-sm">
                             <thead className="text-xs uppercase tracking-wide text-slate-500">
