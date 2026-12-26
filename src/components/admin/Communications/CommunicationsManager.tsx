@@ -1,4 +1,5 @@
 import { SentEmailContent } from './SentEmailContent'
+import { MailboxActions, useMailboxFolders } from './MailboxActions'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
@@ -203,8 +204,8 @@ const emailFolders = [
     { name: 'Outbox', icon: MailPlus },
     { name: 'Drafts', icon: FileText, unavailable: 'Saving email drafts is not available yet.' },
     { name: 'Failed', icon: CircleAlert },
-    { name: 'Archive', icon: Archive, unavailable: 'Archiving club email is not available yet.' },
-    { name: 'Trash', icon: Trash2, unavailable: 'Moving club email to Trash is not available yet.' },
+    { name: 'Archive', icon: Archive },
+    { name: 'Trash', icon: Trash2 },
 ] as const
 type EmailFolder = (typeof emailFolders)[number]['name']
 const outboxStatuses = new Set(['queued', 'delivery_delayed'])
@@ -243,6 +244,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
         setRegistrationComposerOpen(true)
     }, [registrationDraft])
     const [emailDeliveryId, setEmailDeliveryId] = useState<string>()
+    const [checkedEmail, setCheckedEmail] = useState<string[]>([])
     function selectTab(next: CentreTab) {
         setTab(next)
         localStorage.setItem('thq-communications-tab:' + organisationId, next)
@@ -502,13 +504,24 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const FolderIcon = selectedFolder.icon
     const unavailableFolder = 'unavailable' in selectedFolder ? selectedFolder.unavailable : undefined
     const search = emailSearch.trim().toLowerCase()
-    const emailRows = history.filter(item => item.channel === 'email' && emailFolderFor(item) === emailFolder &&
-        [item.recipientName, statusLabel(item)].some(value => value.toLowerCase().includes(search)))
+    const deliveryKey = (id: string) => 'delivery:' + id
+    const emailHistory = history.filter(item => item.channel === 'email').slice(0,200)
+    const mailbox = useMailboxFolders(isClub ? organisationId : null,'email',emailHistory.map(item=>deliveryKey(item.deliveryId)))
+    const managementFolder = emailFolder === 'Archive' ? 'archive' : emailFolder === 'Trash' ? 'trash' : 'active'
+    const emailRows = emailHistory.filter(item => {
+        const storedFolder=mailbox.folders[deliveryKey(item.deliveryId)] ?? 'active'
+        return (!isClub || mailbox.ready) && storedFolder===managementFolder
+            && (managementFolder!=='active' || emailFolderFor(item)===emailFolder)
+            && [item.recipientName,statusLabel(item)].some(value=>value.toLowerCase().includes(search))
+    })
+    const visibleKeys=emailRows.map(item=>deliveryKey(item.deliveryId))
+    const checkedVisible=visibleKeys.filter(key=>checkedEmail.includes(key))
     const emailDetail = emailRows.find(item => item.deliveryId === emailDeliveryId)
     function openEmailFolder(folder: EmailFolder) {
         setEmailFolder(folder)
         setEmailSearch('')
         setEmailDeliveryId(undefined)
+        setCheckedEmail([])
     }
 
 
@@ -831,10 +844,11 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                         </button>)}
                     </nav>
                     <div className="min-w-0 space-y-3">
-                        {isClub && organisationId && (emailFolder === 'Inbox' || emailFolder === 'Archive')
-                            ? <ClubReceivedEmail key={organisationId + emailFolder} organisationId={organisationId} archived={emailFolder === 'Archive'} />
-                            : <>
-                        <input type="search" value={emailSearch} onChange={event => setEmailSearch(event.target.value)}
+                        {isClub && organisationId && (emailFolder === 'Inbox' || emailFolder === 'Archive' || emailFolder === 'Trash') &&
+                            <ClubReceivedEmail key={organisationId + emailFolder} organisationId={organisationId}
+                                folder={emailFolder === 'Archive' ? 'archive' : emailFolder === 'Trash' ? 'trash' : 'active'} />}
+                        {(!isClub || emailFolder !== 'Inbox') && <>
+                        <input type="search" value={emailSearch} onChange={event => {setEmailSearch(event.target.value);setCheckedEmail([])}}
                             aria-label="Search emails" placeholder="Search emails…" disabled={Boolean(unavailableFolder)}
                             className="w-full rounded-lg border border-white/15 bg-[#142019] p-3 text-sm disabled:opacity-55" />
                         <div className="flex items-center justify-between gap-2">
@@ -844,6 +858,23 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                 <RefreshCw className="h-4 w-4" />
                             </button>}
                         </div>
+                        {isClub && !unavailableFolder && <>
+                            {mailbox.status && <p role="status">{mailbox.status}</p>}
+                            {mailbox.ready && <div className="flex flex-wrap items-center gap-3">
+                                <label className="flex items-center gap-2 text-sm">
+                                    <input type="checkbox" className="accent-[var(--thq-admin-accent)]" disabled={!visibleKeys.length || mailbox.busy}
+                                        checked={visibleKeys.length>0 && checkedVisible.length===visibleKeys.length}
+                                        onChange={event=>setCheckedEmail(event.target.checked ? visibleKeys : [])} />
+                                    Select all visible emails
+                                </label>
+                                <MailboxActions folder={managementFolder} items={checkedVisible} busy={mailbox.busy}
+                                    allowEmptyTrash move={async (...args)=>{
+                                        const changed=await mailbox.move(...args)
+                                        if(changed){setCheckedEmail([]);setEmailDeliveryId(undefined)}
+                                        return changed
+                                    }} />
+                            </div>}
+                        </>}
                         {unavailableFolder ? <div className="space-y-2 rounded-xl border border-white/15 p-6 text-center">
                             <FolderIcon className="mx-auto h-7 w-7 text-slate-300" />
                             <p className="font-semibold text-white">{emailFolder === 'Inbox' ? 'Incoming email' : emailFolder}</p>
@@ -852,7 +883,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                             <div className="min-w-0">
                                 {loading ? <p role="status" className="p-4 text-sm text-slate-300">Loading emails…</p> : emailRows.length
                                     ? <ul className="max-h-[26rem] divide-y divide-white/10 overflow-y-auto">
-                                        {emailRows.map(item => <li key={item.deliveryId}>
+                                        {emailRows.map(item => <li key={item.deliveryId} className="flex items-center">
+                                            {isClub && <input type="checkbox" className="ml-3 accent-[var(--thq-admin-accent)]"
+                                                aria-label={'Select email to '+item.recipientName}
+                                                checked={checkedEmail.includes(deliveryKey(item.deliveryId))}
+                                                disabled={mailbox.busy}
+                                                onChange={event=>setCheckedEmail(current=>event.target.checked
+                                                    ? [...current,deliveryKey(item.deliveryId)]
+                                                    : current.filter(key=>key!==deliveryKey(item.deliveryId)))} />}
                                             <button type="button" aria-pressed={emailDetail?.deliveryId === item.deliveryId}
                                                 onClick={() => setEmailDeliveryId(item.deliveryId)}
                                                 className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[var(--thq-admin-surface-elevated)]">
@@ -871,6 +909,12 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                     <h5 className="break-all text-lg font-bold text-white">{emailDetail.recipientName}</h5>
                                     <p className="mt-1 text-xs text-slate-300">{shortDateTime(statusTime(emailDetail))}</p>
                                     <p className="mt-4"><span className={`rounded-full border px-2 py-1 text-xs capitalize ${statusClasses(emailDetail)}`}>{statusLabel(emailDetail)}</span></p>
+                                    {isClub && <MailboxActions folder={managementFolder} items={[deliveryKey(emailDetail.deliveryId)]} busy={mailbox.busy}
+                                        move={async (...args)=>{
+                                            const changed=await mailbox.move(...args)
+                                            if(changed){setCheckedEmail([]);setEmailDeliveryId(undefined)}
+                                            return changed
+                                        }} />}
                                     {organisationId && <SentEmailContent key={organisationId + ':' + emailDetail.deliveryId}
                                         organisationId={organisationId} deliveryId={emailDetail.deliveryId} />}
                                 </> : <p className="text-sm text-slate-300">Select an email to see its delivery details.</p>}

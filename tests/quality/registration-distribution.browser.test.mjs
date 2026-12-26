@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '') {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '', mailboxOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -26,6 +26,18 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
           teams:[{id:'team',name:'Test Team A',enabled:null},{id:'adult-team',name:'Test Adult Team',enabled:null}]}
       export const supabase={
         rpc:async(name,args)=>{
+          if(name==='list_club_mailbox_folders'||name==='change_club_mailbox_folder'){
+            if(args.p_org!=='synthetic'||!['email','whatsapp'].includes(args.p_channel)) throw new Error('Incorrect mailbox scope')
+            const key='synthetic-mailbox-fixture:'+args.p_channel
+            const state=JSON.parse(sessionStorage.getItem(key)||'{}')
+            if(name==='list_club_mailbox_folders') return {data:args.p_items.filter(key=>state[key]).map(item_key=>({item_key,folder:state[item_key]}))}
+            if(args.p_action==='empty_trash'&&!args.p_confirmed) throw new Error('Confirmation required')
+            const keys=args.p_action==='empty_trash'?Object.keys(state).filter(key=>state[key]==='trash'):args.p_items
+            const next={archive:'archive',trash:'trash',restore:'active',empty_trash:'removed'}[args.p_action]
+            keys.forEach(key=>state[key]=next)
+            sessionStorage.setItem(key,JSON.stringify(state))
+            return {data:keys.length}
+          }
           if(name==='get_club_email_address') return {data:null}
           if(name==='team_player_identifier_scheme') return {data:{label:'FA Number (FAN)'}}
           if(name==='player_identifier_settings') return {data:identifierSettings}
@@ -99,7 +111,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                 if(source.endsWith('/lib/supabaseClient')) return '\0distribution-backend'
                 if(source.endsWith('/context/OrganisationContext')) return '\0organisation'
                 if((source.endsWith('/services/communicationsService') || source==='./communicationsService')) return '\0communications'
-                if(source==='./ClubWhatsAppInbox') return '\0inbox'
+                if(source==='./ClubWhatsAppInbox' && mailboxOnly!=='whatsapp') return '\0inbox'
                 if(source==='/distribution-fixture.tsx') return '\0distribution-fixture'
             },
             load(id){
@@ -109,7 +121,9 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                 if(id==='\0communications') return `
                     export const communicationsService={
                         getHistory:async()=>[{deliveryId:'fixture-email',recipientName:'Synthetic email recipient',channel:'email',
-                            status:'delivered',sourceType:'registration_outcome',queuedAt:'2026-01-02T12:00:00Z'}],
+                            status:'delivered',sourceType:'registration_outcome',queuedAt:'2026-01-02T12:00:00Z'},
+                            {deliveryId:'fixture-email-second',recipientName:'Second email recipient',channel:'email',
+                            status:'delivered',sourceType:'manual_message',queuedAt:'2026-01-02T11:00:00Z'}],
                         sentEmailDetail:async(org,id)=>{
                             if(org!=='synthetic'||id!=='fixture-email') throw new Error('Incorrect email scope')
                             return {recipient:'recipient@example.invalid',sender:'Synthetic Academy FC <club@example.invalid>',
@@ -120,7 +134,12 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                         getProviderStatus:async()=>[{channel:'email',provider:'resend',configured:true,dryRun:false,
                             replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
                             configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
-                        whatsAppAction:async()=>({templates:[${JSON.stringify(registrationInvitationTemplate)},${JSON.stringify(registrationCorrectionTemplate)}]}),
+                        whatsAppAction:async(_org,action)=>action==='whatsapp_club_inbox'
+                            ? {connected:true,inbound:[{provider_message_id:'first-synthetic',sender_phone:'+447700900001',
+                                body:'First synthetic WhatsApp message',created_at:'2026-01-02T12:00:00Z'},
+                                {provider_message_id:'second-synthetic',sender_phone:'+447700900001',
+                                body:'Second synthetic WhatsApp message',created_at:'2026-01-02T12:01:00Z'}],outbound:[]}
+                            : {templates:[${JSON.stringify(registrationInvitationTemplate)},${JSON.stringify(registrationCorrectionTemplate)}]},
                         send:async input=>{
                             window.testDelivery=input
                             return window.rejectEmailDelivery ? {accepted:0,failed:1,skipped:0} : {accepted:1,failed:0,skipped:0}
@@ -182,6 +201,69 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test',{waitUntil:'domcontentloaded',timeout:30000})
+        if (mailboxOnly==='whatsapp') {
+            await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
+            await page.getByRole('button',{name:'WhatsApp',exact:true}).first().click()
+            const folder=name=>page.getByRole('navigation',{name:'WhatsApp folders'}).getByRole('button',{name,exact:true})
+            const conversation=page.getByRole('button',{name:/First synthetic WhatsApp message|Second synthetic WhatsApp message/})
+            const first=page.locator('ol').getByRole('listitem').filter({hasText:'First synthetic WhatsApp message'})
+            const second=page.locator('ol').getByRole('listitem').filter({hasText:'Second synthetic WhatsApp message'})
+            await conversation.click()
+            await first.getByRole('button',{name:'Delete',exact:true}).click()
+            await first.waitFor({state:'hidden'})
+            await second.waitFor()
+            await folder('Trash').click()
+            await conversation.click()
+            await first.getByRole('button',{name:'Restore',exact:true}).click()
+            await first.waitFor({state:'hidden'})
+            await folder('Inbox').click()
+            await page.getByLabel('Select all visible messages').check()
+            await page.getByRole('button',{name:'Archive',exact:true}).last().click()
+            await folder('Archive').click()
+            await conversation.click()
+            await first.waitFor()
+            await second.waitFor()
+            return
+        }
+        if (mailboxOnly) {
+            const openEmail = async () => {
+                await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
+                await page.getByRole('button',{name:'Email',exact:true}).first().click()
+            }
+            const folder = name => page.getByRole('navigation',{name:'Email folders'}).getByRole('button',{name,exact:true})
+            const original = page.getByRole('button',{name:/Synthetic email recipient/})
+            const second = page.getByRole('button',{name:/Second email recipient/})
+            const detail = page.getByRole('region',{name:'Email delivery details'})
+            await openEmail()
+            await folder('Sent').click()
+            await original.click()
+            await detail.getByRole('button',{name:'Delete',exact:true}).click()
+            await original.waitFor({state:'hidden'})
+            await page.reload()
+            await openEmail()
+            await folder('Trash').click()
+            await original.click()
+            await detail.getByRole('button',{name:'Restore',exact:true}).click()
+            await original.waitFor({state:'hidden'})
+            await folder('Sent').click()
+            await original.waitFor()
+            await page.getByLabel('Select all visible emails').check()
+            await page.getByRole('button',{name:'Archive',exact:true}).last().click()
+            await second.waitFor({state:'hidden'})
+            await folder('Archive').click()
+            await original.waitFor()
+            await second.waitFor()
+            await page.getByLabel('Select all visible emails').check()
+            await page.getByRole('button',{name:'Delete',exact:true}).click()
+            await folder('Trash').click()
+            await second.waitFor()
+            await page.getByRole('button',{name:'Empty Trash',exact:true}).click()
+            const confirmation=page.getByRole('dialog',{name:'Empty this mailbox’s Trash?'})
+            await confirmation.getByRole('button',{name:'Empty Trash',exact:true}).click()
+            await second.waitFor({state:'hidden'})
+            await original.waitFor({state:'hidden'})
+            return
+        }
         if (archiveOnly) {
             await page.getByRole('button',{name:'Applications',exact:true}).click()
             const folder=page.getByLabel('Application folder')
@@ -433,3 +515,5 @@ test('REG-016 manages club identifier defaults and Academy team overrides', () =
 test('UAT-010 archives and restores a pending application across folders', () => exerciseRegistrationDistribution(false, true))
 test('ordinary Other contact email shows when the provider accepted no delivery', () => exerciseRegistrationDistribution(false, false, 'failed'))
 test('ordinary Other contact email returns to Sent on provider acceptance', () => exerciseRegistrationDistribution(false, false, 'accepted'))
+test('UAT-019 Email archive, Trash, restore and confirmed empty persist through refresh', () => exerciseRegistrationDistribution(false, false, '', true))
+test('UAT-019 WhatsApp uses the same individual and bulk mailbox actions', () => exerciseRegistrationDistribution(false, false, '', 'whatsapp'))
