@@ -446,6 +446,23 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
   assert.equal(chargeIds.length, 2)
   assert.ok(chargeIds.includes(batch.requestId))
   assert.equal(new Set(chargeIds).size, 2)
+  if (Deno.args.includes('--private-requests')) {
+    const refs = new Set<string>()
+    for (const id of chargeIds) {
+      const params={p_org:club,p_charge:id}
+      const issue=ok(await finance.client.rpc('finance_request_preview',params))
+      assert.equal(issue.batch,batch.requestId)
+      assert.match(issue.reference,/^THQ-[A-F0-9]{16}$/)
+      refs.add(issue.reference)
+      assert.ok((await visitor.client.rpc('finance_request_preview',params)).error)
+      assert.equal(ok(await finance.client.rpc('private_finance_request',{p_issue:issue.issue})),null)
+      assert.ok((await guest.rpc('private_finance_request',{p_issue:issue.issue})).error)
+    }
+    assert.equal(refs.size,2)
+    assert.ok((await limited.client.rpc('finance_links',{p_org:club})).error)
+    assert.ok((await visitor.client.rpc('finance_links',{p_org:club})).error)
+    console.log('FIN-003/005 unique references, tenant, role, anonymous and recipient isolation passed')
+  }
   await submit(finance.token, 400)
   const rows = ok(await ledger(finance.client))
   assert.equal(rows.length, 2)

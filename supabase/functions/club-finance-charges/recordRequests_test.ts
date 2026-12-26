@@ -1,3 +1,4 @@
+import '../_shared/financeRequestMessage_test.ts'
 import assert from 'node:assert/strict'
 import { recordRequests } from './recordRequests.ts'
 
@@ -70,4 +71,14 @@ Deno.test('REC-003 currency, precision, selection, scope and date checks precede
     const {body,ctx,run}=setup()
     ctx.currency=body.currency='JPY'
     await assert.rejects(run())
+})
+
+Deno.test('FIN-005 collection scope is metadata only and cannot change the fee type',async()=>{
+    const fixture=setup()
+    Object.assign(fixture.body,{collectionCategory:'https://example.invalid'})
+    await assert.rejects(fixture.run())
+    Object.assign(fixture.body,{collectionCategory:'monthly_fee'})
+    await fixture.run()
+    assert.equal(fixture.charges[0].charge_type,'custom')
+    assert.deepEqual(fixture.charges[0].metadata,{payment_request_id:fixture.body.requestId,collection_category:'monthly_fee'})
 })

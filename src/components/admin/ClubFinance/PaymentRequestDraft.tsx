@@ -3,7 +3,8 @@ import { Modal } from '../../common/Modal'
 
 const input = 'w-full rounded-lg border border-[#40513b] bg-[#0e1910] px-3 py-2'
 
-export function PaymentRequestDraft({ organisationName, currency, charged, paid, outstanding, overdue, recipients, createRequest }: {
+export function PaymentRequestDraft({ organisationName, categories=[], currency, charged, paid, outstanding, overdue, recipients, createRequest }: {
+    categories?: string[]
     organisationName: string
     currency: string
     charged: number
@@ -11,27 +12,29 @@ export function PaymentRequestDraft({ organisationName, currency, charged, paid,
     outstanding: number
     overdue: number
     recipients: { id: string; name: string; group?: string; groupLabel?: string }[]
-    createRequest: (recipientIds: string[], request: { requestId: string; title: string; amount: number; dueDate: string }) => Promise<void>
+    createRequest: (recipientIds: string[], request: { collectionCategory?:string; requestId: string; title: string; amount: number; dueDate: string }) => Promise<void>
 }) {
     const [recipientIds, setRecipientIds] = useState<string[]>([])
     const [saving, setSaving] = useState(false)
     const [created, setCreated] = useState(false)
     const [open, setOpen] = useState(false)
     const [title, setTitle] = useState('')
+    const [category,setCategory]=useState('')
+    const scale=Math.min(2,new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits ?? 2)
     const [amount, setAmount] = useState('')
     const [due, setDue] = useState('')
     const [requestId, setRequestId] = useState('')
     const [notice, setNotice] = useState('')
     const format = (value: number) => new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(value)
     const valid = Boolean(title.trim() && due && Number(amount) > 0 && Number(amount) <= 99999999.99 &&
-        /^\d+(\.\d{1,2})?$/.test(amount) && (currency !== 'JPY' || Number.isInteger(Number(amount))))
+        /^\d+(\.\d{1,2})?$/.test(amount) && (scale>0 || Number.isInteger(Number(amount))))
     const message = valid
         ? `${organisationName}: ${title.trim()} of ${format(Number(amount))} is due on ${new Date(due + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', dateStyle: 'long' })}. Please sign in to review your payment details.`
         : ''
     return <section className="space-y-4 rounded-xl border border-[#30442e] bg-[#142017] p-3 font-sans sm:p-5">
         <header className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-bold">Payment requests</h3>
-            <button type="button" className="rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008]" onClick={() => { setNotice(''); setCreated(false); setRecipientIds([]); setTitle(''); setAmount(''); setDue(''); setRequestId(crypto.randomUUID()); setOpen(true) }}>
+            <button type="button" className="rounded-lg bg-lime-400 px-4 py-2 font-bold text-[#142008]" onClick={() => { setNotice(''); setCreated(false); setRecipientIds([]); setCategory(''); setTitle(''); setAmount(''); setDue(''); setRequestId(crypto.randomUUID()); setOpen(true) }}>
                 + New payment request
             </button>
         </header>
@@ -75,8 +78,14 @@ export function PaymentRequestDraft({ organisationName, currency, charged, paid,
                 <label className="grid gap-1 text-sm sm:col-span-2">Request title
                     <input className={input} disabled={saving || created} maxLength={120} value={title} onChange={event => setTitle(event.target.value)} placeholder="Winter training contribution" />
                 </label>
+                {categories.length>0 && <label className="grid gap-1 text-sm">Collection category
+                    <select className={input} disabled={saving || created} value={category} onChange={e=>setCategory(e.target.value)}>
+                        <option value="">Standard request</option>
+                        {categories.map(c=><option key={c} value={c}>{c.replace(/_/g,' ')}</option>)}
+                    </select>
+                </label>}
                 <label className="grid gap-1 text-sm">Amount ({currency})
-                    <input className={input} type="number" min="0.01" step="0.01" disabled={saving || created} value={amount} onChange={event => setAmount(event.target.value)} />
+                    <input className={input} type="number" min={scale?0.01:1} step={scale?0.01:1} disabled={saving || created} value={amount} onChange={event => setAmount(event.target.value)} />
                 </label>
                 <label className="grid gap-1 text-sm">Due date
                     <input className={input} type="date" disabled={saving || created} value={due} onChange={event => setDue(event.target.value)} />
@@ -93,7 +102,7 @@ export function PaymentRequestDraft({ organisationName, currency, charged, paid,
                         setSaving(true)
                         setNotice('')
                         try {
-                            await createRequest(recipientIds, { requestId, title: title.trim(), amount: Number(amount), dueDate: due })
+                            await createRequest(recipientIds, { ...(category?{collectionCategory:category}:{}), requestId, title: title.trim(), amount: Number(amount), dueDate: due })
                             setCreated(true)
                             setNotice('Payment requests recorded.')
                         } catch {

@@ -1,3 +1,4 @@
+import { PrivateFinanceRequest } from './components/admin/ClubFinance/PrivateFinanceRequest'
 import { ParentRegistrationPage } from './pages/public/ParentRegistrationPage'
 
 import {
@@ -109,6 +110,7 @@ function App() {
 
     if (import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW === 'true' && (location.pathname === '/register/player' || /^\/r\/[0-9a-f-]{36}\/?$/i.test(location.pathname))) return <ParentRegistrationPage />
 
+    if (location.pathname === '/finance/request') return <PrivateFinanceRequest />
     if (location.pathname === '/calendar/respond') return <CalendarResponsePage />
 
     if (

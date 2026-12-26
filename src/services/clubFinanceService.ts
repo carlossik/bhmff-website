@@ -663,6 +663,7 @@ export const clubFinanceService = {
     },
 
     async createPaymentRequests(input: {
+        collectionCategory?:string
         organisationId: string
         requestId: string
         currency: string

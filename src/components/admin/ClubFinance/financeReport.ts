@@ -22,7 +22,11 @@ function exportReportCsv(report: ClubFinanceReport): void {
         ['To', report.period.toDate ?? ''],
         ['Currency', report.currency],
         [],
-        ['Income by category', 'Amount'],
+        ['Recent months (independent of category dates)', 'Receipts after refunds', 'Other income', 'Total income', 'Expenses', 'Net income'],
+        ...(report.trend ?? []).map(point => [text(point.month_start), numeric(point.member_income),
+            numeric(point.other_income), numeric(point.total_income), numeric(point.expenses), numeric(point.net)]),
+        [],
+        ['Other income by category', 'Amount'],
         ...report.incomeByCategory.map((item) => [
             text(item.category),
             numeric(item.amount),
