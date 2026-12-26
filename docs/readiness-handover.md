@@ -19,7 +19,13 @@
 - Synthetic Finance Auth, three receipts, partial and waived balances, currency, six-month report and CSV checks passed locally. Browser and SQL evidence covers preview and independent destination approval. No provider settlement, live sends, device or full portal sign-in acceptance claimed.
 - Integrated regression requires a clean common SHA, compatible disposable schemas with synthetic identities and private Storage, no outbound traffic, and an empty dedicated sports Auth fixture. Resolve remaining Codex 1 work before the consolidated run, build, lint, type, dependency and owner gates. See tests/regression/README.md. No owner UAT freeze yet.
 
-Focused clean a474755 run passed finance-db, acl-080, individual-draft and signed-handler. signed-contract failed TS2353. The other 54 groups were intentionally unexecuted. Codex 1 reported separate CI run 52000962502 for CR-007/009/010. Its result is not assumed.
+Focused clean a474755 run passed finance-db, acl-080, individual-draft and signed-handler. signed-contract failed TS2353. The other 54 groups were intentionally unexecuted. The initial 52000962502 run stopped at disposable startup.
+
+## Accepted traceability checkpoint c9b9598
+
+[Follow-up CI 52001967057](https://github.com/carlossik/bhmff-website/actions/runs/52001967057) started Docker, applied local migrations and prepared the synthetic fixture. The separate check-cr009 job passed archived Email provider protection and mailbox actions. Persistent Drafts and historical provider-original recovery remain open. Both CR-007 and CR-010 steps failed. Codex 1 owns the reported disposable permission discrepancies and CR-001 source correction. These failures do not establish a production defect. Retain the earlier CR-002 through CR-006 and CR-008 evidence.
+
+The [consolidated execution plan](consolidated-regression-plan.md) is pending a common integration SHA. Owner UAT on released functionality is separate from final integrated acceptance.
 
 ## Operations snapshot
 
