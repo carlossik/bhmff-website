@@ -9,6 +9,8 @@ jobs:
     if: github.ref == 'refs/heads/codex/cr007-cr010-ci'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      THQ_EMERGENCY_POLICY: absent
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -113,6 +115,7 @@ jobs:
         run: npx --no-install supabase db reset --local --no-seed --yes
       - name: Install Chromium
         run: npx --no-install playwright install --with-deps chromium
+        id: browser
       - name: CR-007 atomic import, guardian reuse and duplicate prevention
         run: |
           set -euo pipefail
@@ -122,10 +125,12 @@ jobs:
           node --test tests/quality/club-squad-import.test.mjs
           node --test --test-name-pattern=CR-007 tests/quality/squad-registration.browser.test.mjs
       - name: CR-009 archived Email provider guard and mailbox actions
+        if: "!cancelled() && steps.browser.outcome == 'success'"
         run: |
           npx --no-install deno test --no-lock tests/whatsapp/archivedSentEmail.test.ts
           node --test --test-name-pattern=UAT-019 tests/quality/registration-distribution.browser.test.mjs
       - name: CR-010 authenticated Basketball and public browser
+        if: "!cancelled() && steps.browser.outcome == 'success'"
         run: |
           set -euo pipefail
           status="$(npx --no-install supabase status -o json)"
