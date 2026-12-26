@@ -830,7 +830,7 @@ function OperationalAdminPortal({
             )
         },
         [
-            workspaceMembership, platformWorkspaceActive, customerSupportAccess, effectiveProfile.id,
+            workspaceMembership, platformWorkspaceActive, currentOrganisation?.id, effectiveProfile.id,
             organisationType,
             subscriptionPlan,
         ],
