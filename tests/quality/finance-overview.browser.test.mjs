@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     CommunicationComposerModal:"export const CommunicationComposerModal=()=>null",
-    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_request_preview')return {data:{issue:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -18,7 +18,7 @@ const modules={
     export const clubFinanceService={
         getReferenceData:async()=>({seasons:[{id:'season',name:'2026/27',label:'2026/27',status:'active'}],teams:[team],players:[member],
             fixtures:[],expenseCategories:[],incomeCategories:[],chargeTypes:[],accounts:[]}),
-        getDashboard:async()=>({summary,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
+        getDashboard:async()=>({summary:location.search==='?mixed'?null:summary,currencyWarning:location.search==='?mixed'?'Mixed currencies':null,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
             owing:[{playerName:member.fullName,playerId:'player',id:'fee',overdue:false,outstandingAmount:35,chargeType:'Monthly subscription',dueDate:'2027-01-05'}],
             trend:[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
             recentExpenses:[]}), getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[]
@@ -26,9 +26,9 @@ const modules={
     entry:`import {createRoot} from 'react-dom/client'
         import {createElement as h} from 'react'
         import {ClubFinanceDashboard} from '/src/components/admin/ClubFinance/ClubFinanceDashboard'
-        import {PrivateFinanceRequest} from '/src/components/admin/ClubFinance/PrivateFinanceRequest'
+        import {RequestPreview,PrivateFinanceRequest} from '/src/components/admin/ClubFinance/PrivateFinanceRequest'
         import '/src/styles.css'
-        createRoot(document.querySelector('main')).render(h(location.search==='?private'?PrivateFinanceRequest:ClubFinanceDashboard))`
+        createRoot(document.querySelector('main')).render(location.search==='?preview'?h(RequestPreview,{club:'Test club',team:'U15',charge:{id:'fee',organisationId:'club',playerName:'Sample',description:'Subscription',currency:'GBP',outstandingAmount:30,dueDate:'2027-01-05'}}):h(location.search==='?private'?PrivateFinanceRequest:ClubFinanceDashboard))`
 }
 test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operations',async()=>{
     const server=await createServer({configFile:false,envFile:false,esbuild:{jsx:'automatic'},logLevel:'error',
@@ -77,6 +77,14 @@ test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operatio
                 assert.equal(await page.getByText('Net income').count(),0)
                 assert.equal(await page.getByRole('button',{name:/new payment request/i}).count(),0)
                 assert.equal(await page.getByRole('button',{name:'Payment links'}).count(),0)
+                await page.goto(base+'/fixture?mixed')
+                await page.getByText('Mixed currencies').waitFor()
+                assert.equal(await page.getByText('Net income').count(),0)
+                await page.goto(base+'/fixture?preview')
+                await page.getByRole('button',{name:'Request details'}).click()
+                const frame=page.frameLocator('iframe')
+                await frame.getByText('Subscription').waitFor()
+                assert.equal(await frame.locator('[href]').count(),0)
                 await page.goto(base+'/fixture?private#'+'a'.repeat(36))
                 await page.getByText('THQ-0001').waitFor()
                 assert.ok(await page.getByRole('button',{name:/Pay .*30/}).isDisabled())

@@ -1,3 +1,4 @@
+import { financeRequestMessage } from '../../../../supabase/functions/_shared/financeRequestMessage'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 import { resolveClubBranding } from '../../../lib/clubBranding'
@@ -10,7 +11,7 @@ type Request = {
     amount:number; currency:string; reference:string; host?:string; provider?:string
 }
 
-function RequestCard({request:r,preview=false}:{request:Request;preview?:boolean}) {
+function RequestCard({request:r}:{request:Request}) {
     const brand=resolveClubBranding({name:r.club,primaryColour:r.colour})
     const amount=formatCurrency(r.amount,r.currency,'en-GB')
     return <article className="mx-auto max-w-lg space-y-4 rounded-3xl border border-white/15 bg-[#060e09] p-4 text-left text-sm font-normal text-white">
@@ -24,7 +25,7 @@ function RequestCard({request:r,preview=false}:{request:Request;preview?:boolean
         ].map(([label,value])=>value && <div key={label} className="flex flex-wrap justify-between gap-2"><dt className="text-slate-300">{label}</dt><dd className="break-all font-semibold">{value}</dd></div>)}</dl>
         <p className="border-t border-white/15 pt-3">Amount outstanding<strong className="block text-2xl">{amount}</strong></p>
         <button disabled className="w-full rounded-2xl bg-[#d6fa69] p-3 font-bold text-black">Pay {amount} now</button>
-        <p>{preview?'Email preview only. No message sent.':'Online payment is disabled. Contact your club about bank transfer or cash and quote the reference above.'}</p>
+        <p>Online payment is disabled. Contact your club about bank transfer or cash and quote the reference above.</p>
     </article>
 }
 
@@ -55,7 +56,7 @@ export function PrivateFinanceRequest(){
     </main>
 }
 
-export function RequestPreview({charge,club}:{charge:ClubFinanceCharge;club:string}){
+export function RequestPreview({charge,club,team}:{charge:ClubFinanceCharge;club:string;team?:string}){
     const [open,show]=useState(false)
     const [preview,setPreview]=useState<{issue:string;reference:string;eligible:number}|null>()
     return <>
@@ -70,8 +71,12 @@ export function RequestPreview({charge,club}:{charge:ClubFinanceCharge;club:stri
         {open && <Modal title="Payment request" onClose={()=>show(false)}>
             {preview===undefined?'Loading…':!preview?'No private issue available.':<>
                 <p className="mb-3">Verified recipients · {preview.eligible}. Dispatch disabled.</p>
-                <RequestCard preview request={{club,title:charge.description||'Payment request',due:charge.dueDate!,
-                    currency:charge.currency,amount:charge.outstandingAmount,player:charge.playerName,reference:preview.reference}}/>
+                {preview.eligible>0 && <iframe title="Private email preview" sandbox="" referrerPolicy="no-referrer"
+                    className="h-[60vh] w-full rounded-2xl border-0" tabIndex={-1}
+                    srcDoc={financeRequestMessage({club,team,issue:preview.issue,title:charge.description||'Payment request',
+                        due:charge.dueDate!,currency:charge.currency,amount:charge.outstandingAmount,
+                        player:charge.playerName,reference:preview.reference}).html.replace(/ href="[^"]*"/,'')}/>}
+                <p className="mt-2 break-all">{preview.reference} · Email preview only</p>
             </>}
         </Modal>}
     </>

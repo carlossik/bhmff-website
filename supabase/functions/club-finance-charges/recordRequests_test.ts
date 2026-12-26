@@ -1,3 +1,4 @@
+import '../_shared/financeRequestMessage_test.ts'
 import assert from 'node:assert/strict'
 import { recordRequests } from './recordRequests.ts'
 

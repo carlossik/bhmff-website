@@ -2295,7 +2295,7 @@ export function ClubFinanceDashboard() {
                                         <td className="py-3 text-right">
                                             <div className="flex flex-wrap items-center justify-end gap-3">
                                                 {fullFinanceAccess && charge.outstandingAmount > 0 && charge.dueDate && charge.chargeType==='custom' &&
-                                                    <RequestPreview key={charge.id} charge={charge} club={currentOrganisation.name}/>}
+                                                    <RequestPreview key={charge.id} charge={charge} club={currentOrganisation.name} team={referenceData.teams.find(t=>t.id===charge.teamId)?.name}/>}
                                                 {fullFinanceAccess && charge.outstandingAmount > 0 && (
                                                     hasCommunicationContact(charge.playerId) ? (
                                                         <button type="button" onClick={() => openFinanceReminder(charge)} className="inline-flex items-center gap-1.5 text-xs font-black text-sky-200 hover:text-sky-100">
