@@ -1,4 +1,4 @@
-@chromium @local-basketball
+@chromium @local-basketball @CR-010
 Feature: Academy basketball acceptance on disposable Supabase
   Scenario: An assigned official scores and a manager publishes the standings
     Given the synthetic acceptance environment is ready

@@ -21,6 +21,13 @@
 | UAT-017 | Other contact Email is live and owner accepted. | Verified guardian routing, adult eligibility, officials, deduplication and tenant-scoped recipient search. |
 | UAT-018 | Direct inline composition is live for ordinary Email and Registration handoff. Focused browser acceptance passed with mocked transport. | Multiple direct recipients, Cc/Bcc, attachments, drafts, richer editing, mailbox actions and remaining module integrations. |
 | UAT-019 | Owner reported missing Email and WhatsApp Delete controls. Shared audited Email and WhatsApp mailbox actions passed focused browser checks. Rollback-only SQL verified outbound Email tenant denial and delivery retention. Live at 94be9aa, Netlify 6b30104eef0c92c4cb4aab29, migration 104. Production rollback rehearsal passed and no messages were sent. | Owner mailbox retest, older-message pagination, and Email Reply and Forward remain outstanding. |
-| CR-007 | Smart Import is live. A local synthetic journey proved import through signed approval into the original membership. | Release membership-bound reconciliation, then verify new-season and additional-guardian paths. |
+| CR-007 | Smart Import is live. Rollback SQL proves new-season duplicate denial and reuse of two existing guardians across siblings. Historical candidate 3fda004 exercised signed approval into an original pending membership. | Current signed returning-player approval and additional-guardian reconciliation remain open. |
 
 Training invitations, RSVP reminders, staff invitations, guardian notifications, Finance requests and Trial Centre messages still need a shared workspace handoff and controlled provider acceptance. Releases C–E used mocked or read-only delivery evidence. Keep historical replay, uncontrolled WhatsApp, live payments and Bexley activation excluded.
+
+### Recovery findings from the supplied CR register
+
+| Requirement | Evidence | Outstanding |
+| --- | --- | --- |
+| CR-009 | UAT-019 provides live Trash and restore. Focused browser checks passed. The archived Sent helper uses a read-only provider lookup and refuses mismatched or malformed originals. Mocked checks passed with no provider traffic. | Persistent Drafts and authorised verification of which historical originals are still retained. Preserve the saved-text fallback where the original is unavailable. |
+| CR-010 | Commit a96bd31 recorded an executed isolated Cucumber and Playwright journey with authenticated manager and official, wrong-tenant denial, anonymous public results, Football compatibility and separate 390/1366 viewports. The permanent scenario carries the CR-010 tag. | No new execution for this tag-only mapping. Academy publication stays gated. |
