@@ -2,6 +2,8 @@
 begin;
 do $$
 declare
+    session1 uuid:=gen_random_uuid();
+    session2 uuid:=gen_random_uuid();
     org uuid;
     staff uuid;
     reviewer uuid;
@@ -25,12 +27,16 @@ begin
         values(org,'Invalid','https://bank.example@evil.example/path','GBP','test-only',reviewer,now()+interval '1 day');
         raise exception 'Unsafe destination';
     exception when check_violation then null; end;
+    insert into auth.sessions(id,user_id,created_at) values(session1,staff,now()),(session2,reviewer,now());
     set local role authenticated;
     perform set_config('request.jwt.claim.sub',staff::text,true);
     begin perform public.finance_links(other_org); raise exception 'Cross-tenant leak';
     exception when insufficient_privilege then null; end;
     begin perform endpoint from public.finance_verified_routes; raise exception 'Direct URL leak';
     exception when insufficient_privilege then null; end;
+    begin perform public.finance_links(org,'propose',jsonb_build_object('route',route,'label','Stale'));
+    raise exception 'No sign in'; exception when insufficient_privilege then null; end;
+    perform set_config('request.jwt.claims',jsonb_build_object('session_id',session1,'sub',staff)::text,true);
     j:= public.finance_links(org,'propose',jsonb_build_object('route',route,'label','Default','url','https://evil.example/x'));
     if j::text like '%/merchant%' or j::text like '%evil%' then raise exception 'Substitution or leak'; end if;
     v:=(j->'links'->0->>'id')::uuid;
@@ -38,6 +44,7 @@ begin
     raise exception 'Self approval'; exception when raise_exception then if sqlerrm<>'Independent review required' then raise; end if; end;
     perform public.finance_links(org,'propose',jsonb_build_object('route',route,'label','Other'));
     perform set_config('request.jwt.claim.sub',reviewer::text,true);
+    perform set_config('request.jwt.claims',jsonb_build_object('session_id',session2,'sub',reviewer)::text,true);
     j:=public.finance_links(org,'approved',jsonb_build_object('id',v,'reason','Verified'));
     begin perform public.finance_links(org,'approved',jsonb_build_object('id',j->'links'->0->>'id','reason','Conflict'));
     raise exception 'Duplicate default'; exception when raise_exception then if sqlerrm not like 'Suspend the current%' then raise; end if; end;

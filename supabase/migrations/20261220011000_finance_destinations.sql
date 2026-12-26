@@ -67,6 +67,12 @@ begin
     if actor_id is null or public.club_finance_has_full_access(p_org) is not true then
         raise exception 'Club finance access required' using errcode='42501';
     end if;
+    -- Token refresh is not a fresh sign-in. Suspension must remain immediately available.
+    if p_action in ('approved','propose') and not exists (
+        select 1 from auth.sessions s where s.id=(auth.jwt()->>'session_id')::uuid and s.user_id=actor_id
+            and s.created_at between now()-interval '15 minutes' and clock_timestamp()
+            and (s.not_after is null or s.not_after>now())
+    ) then raise exception 'Sign in again to change a payment destination' using errcode='42501'; end if;
     if p_action <> 'list' then
         perform pg_advisory_xact_lock(hashtextextended('finance-links-' || p_org::text,0));
     end if;

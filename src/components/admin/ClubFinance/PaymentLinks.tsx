@@ -6,7 +6,7 @@ import type { ClubFinanceReferenceData } from '../../../types/clubFinanceTypes'
 
 type Route = {id:string; provider:string; host:string; currency:string; amount:number|null; until:string}
 type Version = Pick<Route,'id'|'provider'|'host'|'currency'> & {
-    label:string; team_id:string|null; category:string|null; fixed_amount:number|null
+    route_id:string; label:string; team_id:string|null; category:string|null; fixed_amount:number|null
     state:string; expires_at:string; created_at:string; can_review:boolean
     history:{seq:number; decision:string; reason:string; decided_at:string}[]|null
 }
@@ -30,7 +30,7 @@ export function PaymentLinks({org, refs}:{org:string; refs:ClubFinanceReferenceD
             add(false)
         } catch {
             setData(undefined)
-            fail('Could not confirm the change or load links. Check access, expiry and existing active links before retrying.')
+            fail('Could not confirm the change or load links. Sign in again if your session is over 15 minutes old. Check expiry and existing active links.')
         } finally { wait(false) }
     }
     useEffect(()=>{void run('list')},[org])
@@ -67,7 +67,7 @@ export function PaymentLinks({org, refs}:{org:string; refs:ClubFinanceReferenceD
                 <h3 className="break-words font-bold"><Link2 className="mr-2 inline h-4 text-emerald-400"/>{v.label}</h3>
                 <span className="capitalize text-lime-200">{v.state==='approved'?'Active':v.state}</span>
             </header>
-            <p className="break-all">{v.provider} · {v.host} · {amount(v.fixed_amount,v.currency)}</p>
+            <p className="break-all">{v.provider} · {v.host} · {v.route_id?.slice(-8)} · {amount(v.fixed_amount,v.currency)}</p>
             <p>{v.category || 'Default'} · {v.team_id ? refs.teams.find(t=>t.id===v.team_id)?.name || 'Restricted team':'All teams'} · Expires {date(v.expires_at)}</p>
             <details><summary>Version history</summary>Proposed {date(v.created_at)}
                 {v.history?.map(h=><p key={h.seq}>{date(h.decided_at)} · {h.decision} · {h.reason}</p>)}

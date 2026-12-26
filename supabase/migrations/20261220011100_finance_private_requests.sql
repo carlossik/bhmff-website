@@ -59,14 +59,19 @@ create function public.freeze_finance_request() returns trigger language plpgsql
 declare
     v public.finance_link_status%rowtype;
     issue uuid;
+    matched_category text:=coalesce(nullif(new.metadata->>'collection_category',''),new.charge_type);
 begin
     if public.club_finance_has_full_access(new.organisation_id) is not true or new.created_by is distinct from auth.uid()
         or not exists(select 1 from public.club_squad_members m where m.id=new.squad_member_id and m.active
             and (m.organisation_id,m.player_id,m.season_id,m.team_id)=(new.organisation_id,new.player_id,new.season_id,new.team_id))
     then raise exception 'Unauthorised payment request' using errcode='42501'; end if;
+    if matched_category<>new.charge_type and not exists(
+        select 1 from public.club_finance_charge_types t where t.organisation_id=new.organisation_id
+            and t.active and t.canonical_type=matched_category
+    ) then raise exception 'Invalid collection category'; end if;
     perform pg_advisory_xact_lock(hashtextextended('finance-links-' || new.organisation_id::text,0));
     select * into v from public.finance_link_status x where x.organisation_id=new.organisation_id
-        and x.currency=new.currency and x.state='approved' and (x.category is null or x.category=new.charge_type)
+        and x.currency=new.currency and x.state='approved' and (x.category is null or x.category=matched_category)
         and (x.team_id is null or x.team_id=new.team_id)
         order by (x.team_id is not null) desc,(x.category is not null) desc limit 1;
     -- Never fall through to a different merchant on a fixed amount mismatch.

@@ -10,6 +10,10 @@ export async function recordRequests(context: ClubFinanceAccessContext, body: Re
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(requestId) || body.currency !== context.currency) {
         throw new ClubFinanceError(400, 'Refresh the request and check the operating currency.')
     }
+    const category = body.collectionCategory
+    if (category !== undefined && (typeof category !== 'string' || !/^[a-z_]{1,50}$/.test(category))) {
+        throw new ClubFinanceError(400, 'Invalid collection category.')
+    }
     const memberIds = body.squadMemberIds
     const description = requiredString(body, 'description').trim()
     const amount = requiredNumber(body, 'amountDue')
@@ -35,7 +39,7 @@ export async function recordRequests(context: ClubFinanceAccessContext, body: Re
         // One statement, one stable primary key. A retried batch conflicts atomically.
         // PostgREST inserts null for missing keys in a heterogeneous batch.
         id: index === 0 ? requestId : crypto.randomUUID(),
-        metadata: { payment_request_id: requestId },
+        metadata: { payment_request_id: requestId, ...(category ? {collection_category:category} : {}) },
         organisation_id: organisationId,
         season_id: member.season_id,
         team_id: member.team_id,

@@ -2014,6 +2014,7 @@ export function ClubFinanceDashboard() {
             {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
                 <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
                     organisationName={currentOrganisation.name} currency={currency}
+                    categories={[...new Set(referenceData.chargeTypes.filter(c=>c.active).flatMap(c=>c.canonicalType ? [c.canonicalType] : []))]}
                     charged={summary.totalCharged} paid={summary.totalCollected}
                     outstanding={summary.outstandingTotal} overdue={summary.overdueTotal}
                     recipients={paymentPlayers.map(player => ({ id: player.squadMemberId,
@@ -2029,6 +2030,7 @@ export function ClubFinanceDashboard() {
                             organisationId,
                             squadMemberIds,
                             requestId: request.requestId,
+                            collectionCategory: request.collectionCategory,
                             currency,
                             description: request.title,
                             amountDue: request.amount,

@@ -52,6 +52,19 @@ begin
     if j->>'manual' is distinct from 'true' or (j->>'amount')::numeric<>30 then raise exception 'Unsafe partial'; end if;
     update public.club_calendar_guardians set revoked_at=now() where contact_id=contact;
     if public.private_finance_request(issue) is not null then raise exception 'Revoked guardian'; end if;
+    update public.club_players set squad_age_classification='adult',email=address,squad_email_consent=true where id=member.player_id;
+    if public.private_finance_request(issue) is not null then raise exception 'Identity substitution'; end if;
+    perform set_config('request.jwt.claim.sub',staff::text,true);
+    charge:=gen_random_uuid();
+    insert into public.club_player_charges(id,organisation_id,player_id,squad_member_id,season_id,team_id,amount_due,amount_paid,
+        currency,charge_type,description,due_date,payment_status,metadata,created_by)
+    values(charge,org,member.player_id,member.id,member.season_id,member.team_id,30,0,'GBP','custom','Adult',current_date,
+        'due',jsonb_build_object('payment_request_id',charge),staff);
+    issue:=(public.finance_request_preview(org,charge)->>'issue')::uuid;
+    perform set_config('request.jwt.claim.sub',guardian::text,true);
+    if public.private_finance_request(issue)->>'manual' is distinct from 'true' then raise exception 'Adult amount mismatch'; end if;
+    update public.club_players set squad_email_consent=false where id=member.player_id;
+    if public.private_finance_request(issue) is not null then raise exception 'Adult consent withdrawal'; end if;
 end $$;
 rollback;
 select 'FIN-005/006 passed';
