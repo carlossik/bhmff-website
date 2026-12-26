@@ -36,6 +36,7 @@ export interface CompetitionFormData extends CompetitionEligibility {
 }
 
 interface CompetitionFormProps {
+    basketballOnly?: boolean
     competition?: Competition
     saving?: boolean
     onSave: (
@@ -147,6 +148,7 @@ export const CompetitionForm: React.FC<
     CompetitionFormProps
 > = ({
          competition,
+         basketballOnly = false,
          saving = false,
          onSave,
          onCancel,
@@ -162,6 +164,7 @@ export const CompetitionForm: React.FC<
     const [sports, setSports] =
         useState<Sport[]>([])
 
+    const basketball = sports.some(s => s.id === formData.sport_id && s.slug === 'basketball')
     const [sportsLoading, setSportsLoading] =
         useState(true)
 
@@ -220,7 +223,7 @@ export const CompetitionForm: React.FC<
             }
 
             setSports(
-                (data ?? []) as Sport[]
+                (data ?? []).filter(s => (s.slug === 'basketball') === basketballOnly) as Sport[]
             )
             setSportsLoading(false)
         }
@@ -230,7 +233,7 @@ export const CompetitionForm: React.FC<
         return () => {
             cancelled = true
         }
-    }, [])
+    }, [basketballOnly])
 
     const updateField = <
         Key extends keyof CompetitionFormData
@@ -241,6 +244,9 @@ export const CompetitionForm: React.FC<
         setFormData(previous => ({
             ...previous,
             [field]: value,
+            ...(field === 'sport_id' && sports.some(s => s.id === value && s.slug === 'basketball')
+                && !['LEAGUE','ROUND_ROBIN','KNOCKOUT','GROUP_AND_KNOCKOUT'].includes(previous.format)
+                ? {format:'LEAGUE' as const} : {}),
         }))
 
         setErrors(previous => ({
@@ -597,6 +603,7 @@ export const CompetitionForm: React.FC<
                             </div>
 
                             <div className="flex flex-col gap-2 text-sm font-semibold text-[var(--organisation-text)]">
+                                {basketball && <p>Basketball · Add competition teams and a venue, then open the basketball dashboard to set scoring and court rules.</p>}
                                 <label htmlFor="competition-format">
                                     Format
                                 </label>
@@ -613,7 +620,7 @@ export const CompetitionForm: React.FC<
                                     }
                                     disabled={saving}
                                 >
-                                    {competitionFormats.map(
+                                    {competitionFormats.filter(option => !basketball || ['LEAGUE','ROUND_ROBIN','KNOCKOUT','GROUP_AND_KNOCKOUT'].includes(option.value)).map(
                                         option => (
                                             <option
                                                 key={

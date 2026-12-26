@@ -47,7 +47,7 @@ const formatLabels: Record<
     CUSTOM: 'Custom',
 }
 
-const CompetitionManager: React.FC = () => {
+const CompetitionManager: React.FC<{basketballOnly?: boolean}> = ({basketballOnly = false}) => {
     const {
         currentOrganisation,
     } = useOrganisation()
@@ -106,7 +106,7 @@ const CompetitionManager: React.FC = () => {
 
             const data =
                 await competitionService.getAll(
-                    currentOrganisationId
+                    currentOrganisationId, basketballOnly
                 )
 
             setCompetitions(data)
@@ -293,7 +293,7 @@ const CompetitionManager: React.FC = () => {
 
             const refreshedCompetitions =
                 await competitionService.getAll(
-                    currentOrganisationId
+                    currentOrganisationId, basketballOnly
                 )
 
             setCompetitions(
@@ -623,6 +623,7 @@ const CompetitionManager: React.FC = () => {
 
             {showForm && (
                 <CompetitionForm
+                      basketballOnly={basketballOnly}
                     competition={editingCompetition ?? undefined}
                     saving={saving}
                     onSave={handleSave}

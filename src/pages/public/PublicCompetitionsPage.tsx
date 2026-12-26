@@ -1,3 +1,4 @@
+import { Contest } from '../../multisport/App'
 import {
     useEffect,
     useState,
@@ -107,6 +108,9 @@ export function PublicCompetitionsPage({
         void loadCompetitions()
     }, [organisationId])
 
+    const selectedId = new URLSearchParams(location.search).get('contest')
+    const contest = competitions.find(c => c.id === selectedId && c.organisation_id === organisationId && c.sport?.slug === 'basketball')
+    if (contest) return <Contest key={contest.id} id={contest.id} tab="Public" />
     return (
         <section
             style={{
@@ -397,9 +401,7 @@ export function PublicCompetitionsPage({
                                             </p>
 
                                             <a
-                                                href={`${basePath}/competitions/${encodeURIComponent(
-                                                    competition.slug,
-                                                )}`}
+                                                href={competition.sport?.slug==='basketball'?basePath+'/competitions?contest='+competition.id:basePath+'/competitions/'+encodeURIComponent(competition.slug)}
                                                 style={{
                                                     display:
                                                         'inline-flex',

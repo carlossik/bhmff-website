@@ -1,3 +1,4 @@
+import { ACADEMY_PILOT_ORG } from '../../multisport/pilot'
 import { PublicVisitorCounter } from '../../components/public/PublicVisitorCounter';
 import { PublicMediaItemPage } from './PublicMediaItemPage';
 import { PublicGroupStandings } from '../../components/public/PublicGroupStandings'
@@ -610,6 +611,10 @@ export function PublicOrganisationLayout({
             let articleKey = '';
             try { articleKey = decodeURIComponent(location.pathname.slice(articlePrefix.length).replace(/\/$/, '')); } catch { /* Show unavailable article for malformed URLs. */ }
             return <PublicArticlePage articleKey={articleKey} basePath={basePath} />;
+        }
+        if (isClub && resolvedOrganisation.id === ACADEMY_PILOT_ORG && location.pathname === basePath + '/competitions') {
+            return <PublicCompetitionsPage organisationId={resolvedOrganisation.id} organisationName={resolvedOrganisation.name}
+                surfaceColour={theme.surfaceColour} textColour={theme.textColour} accentColour={theme.accentColour} basePath={basePath} />;
         }
         if (isClub) {
             const squadPage =

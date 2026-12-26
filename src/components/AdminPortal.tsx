@@ -1,5 +1,7 @@
 import type { RegistrationCommunication } from './admin/Registrations/registrationCommunication'
 import { usePendingRegistrations } from './admin/Registrations/usePendingRegistrations'
+import { ACADEMY_PILOT_ORG } from '../multisport/pilot'
+import { ClubMatchWorkspace } from '../multisport/ClubMatchWorkspace'
 import { ClubRegistrations } from './admin/Registrations/ClubRegistrations'
 import { ClubCalendarManager } from './admin/Calendar/ClubCalendarManager'
 import { NextSessionCard } from './admin/Calendar/NextSessionCard'
@@ -2520,9 +2522,14 @@ function OperationalAdminPortal({
                 return <TrialCentreManager />
 
             case 'Match Centre':
-                return <ClubMatchCentre />
+                return isClub && currentOrganisation.id === ACADEMY_PILOT_ORG
+                    ? <ClubMatchWorkspace key={currentOrganisation.id} org={currentOrganisation.id}><ClubMatchCentre /></ClubMatchWorkspace>
+                    : <ClubMatchCentre />
 
             case 'Results':
+                if (isClub && currentOrganisation.id === ACADEMY_PILOT_ORG && workspaceMembership?.role === 'match_official') {
+                    return <ClubMatchWorkspace key={currentOrganisation.id} org={currentOrganisation.id}><ResultsManager /></ClubMatchWorkspace>
+                }
                 return <ResultsManager />
 
             case 'Goals':
