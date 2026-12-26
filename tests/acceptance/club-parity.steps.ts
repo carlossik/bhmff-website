@@ -16,3 +16,7 @@ When('staff select a team, refine recipients and review cash claims',function(){
 Then('the scoped club workflow completes without external delivery',function(){
     assert.ok(this.workflowPassed)
 })
+
+When('staff schedule recurring training and reconcile availability with attendance',function(){
+    browser(this,'club-training')
+})

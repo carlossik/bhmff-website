@@ -104,6 +104,58 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     active: true,
     operational_email_enabled: true,
   })
+  if (Deno.args.includes('--calendar')) {
+    const manager=staff.client
+    const date=(days:number)=>new Date(Date.now()+days*86400000).toISOString().slice(0,10)
+    const schedule={p_org:club,p_team:team,p_season:season,p_title:'Skills',p_type:'training',
+      p_start:date(2)+'T15:00',p_end:date(2)+'T16:00',p_timezone:'Europe/London',
+      p_venue:'Training hall',p_notes:'',p_repeat:'weekly',p_until:date(16),
+      p_reminder:null,p_channels:[],p_rsvp_cutoff_minutes:120}
+    const create=(client:typeof manager)=>client.rpc('create_calendar_series_with_rsvp_deadline',schedule)
+    assert.ok((await create(visitor.client)).error)
+    assert.ok((await create(limited.client)).error)
+    assert.equal(ok(await create(manager)),3)
+    const events=ok(await manager.from('club_calendar_events').select('*').eq('organisation_id',club).order('starts_at'))
+    assert.equal(events.length,3)
+    assert.ok(events.every(e=>e.rsvp_cutoff_minutes===120 && e.series_id===events[0].series_id))
+    const event=events[0].id
+    const arg={p_event:event}
+    ok(await manager.from('club_calendar_events').update({venue:'Court 2'}).eq('id',event).select().single())
+    assert.ok((await manager.rpc('calendar_event_participants',{...arg,p_members:[foreign.id]})).error)
+    ok(await manager.rpc('calendar_event_participants',{...arg,p_members:[one.id,two.id]}))
+    ok(await manager.rpc('verify_calendar_guardian',{p_contact:contact,p_player:one.player_id,p_revoke:false}))
+    const preview=ok(await manager.rpc('preview_calendar_roster_email',arg))
+    assert.ok(preview.some((r:{id:string;status:string})=>r.id===one.id && r.status==='eligible'),JSON.stringify(preview.map((r:{status:string})=>r.status)))
+    assert.ok(!preview.some((r:{id:string;status:string})=>r.id===two.id && r.status==='eligible'))
+    assert.ok((await visitor.client.rpc('get_calendar_rsvp_history',arg)).error)
+    const correct=(client:typeof manager,response:string)=>client.rpc('override_calendar_participant_rsvp',{...arg,p_member:one.id,p_reason:'Correction by staff',p_response:response})
+    assert.equal(ok(await correct(manager,'maybe')),true)
+    assert.equal(ok(await correct(manager,'yes')),true)
+    assert.equal(ok(await correct(manager,'yes')),false)
+    const history=ok(await manager.rpc('get_calendar_rsvp_history',arg))
+    assert.equal(history.length,2)
+    assert.equal(history[0].previousResponse,'maybe')
+    assert.equal(history[0].response,'yes')
+    ok(await manager.from('club_calendar_events').update({status:'cancelled'}).eq('id',events[2].id))
+    assert.equal(ok(await manager.from('club_calendar_events').select('id').eq('series_id',events[0].series_id).eq('status','scheduled')).length,2)
+    const mark=(client:typeof manager,id:string)=>client.from('club_calendar_attendance').insert({event_id:event,squad_member_id:id,attendance:'absent'})
+    assert.ok((await mark(visitor.client,one.id)).error)
+    assert.ok((await mark(manager,foreign.id)).error)
+    ok(await mark(manager,one.id))
+    // Simulate elapsed time only in this disposable fixture.
+    ok(await root.from('club_calendar_events').update({starts_at:date(-2)+'T14:00Z',ends_at:date(-2)+'T15:00Z'}).eq('id',event))
+    const report=(client:typeof manager)=>client.rpc('training_attendance_summary',{p_org:club,p_team:team,p_season:season})
+    assert.deepEqual(ok(await report(visitor.client)),[])
+    const rows=ok(await report(manager))
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].absent,1)
+    assert.equal(rows[0].present,0)
+    assert.equal(ok(await manager.rpc('get_calendar_rsvp_history',arg))[0].response,'yes')
+    const closed=ok(await manager.rpc('preview_calendar_roster_email',arg))
+    assert.ok(closed.every((r:{status:string})=>r.status==='closed'))
+    console.log('FCFS-03/04 passed: recurring, update, cancellation, roster preview, cutoff, audited correction, unlinked guardian and cross-club denial, attendance separate from RSVP')
+    return
+  }
   await insert('club_trialists', {
     id: trial,
     organisation_id: club,

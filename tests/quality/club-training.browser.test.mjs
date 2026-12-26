@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+import tailwindcss from '@tailwindcss/vite'
+
+const mocks={
+    OrganisationContext:"export const useOrganisation=()=>({currentOrganisation:{id:'club'},profile:{id:'admin'},currentRole:'super_admin'})",
+    CalendarContacts:'export const CalendarContacts=()=>null',
+    userService:"export const userService={getUsers:async()=>[{user_id:'coach',role:'match_official',full_name:'Test coach',active:true}]}",
+    supabaseClient:`
+    const rows={
+        teams:[{id:'team',name:'U14'}],
+        club_seasons:[{id:'season',status:'active',name:'Season'}],
+        club_calendar_events:[{id:'event',title:'Skills',team_id:'team',organisation_id:'club',season_id:'season',event_type:'training',
+            starts_at:new Date().toISOString(),ends_at:new Date().toISOString(),timezone:'Europe/London',status:'scheduled',rsvp_cutoff_minutes:120,reminder_channels:[]}],
+        club_squad_members:[{id:'member',club_players:{first_name:'Test',last_name:'Member'}}]
+    }
+    export const supabase={
+        from(name){
+            return {data:rows[name]??[],select(){return this},eq(){return this},gte(){return this},lt(){return this},neq(){return this},order(){return this},
+                upsert(row){window.calls.push([name,row]);return this}}
+        },
+        async rpc(name,args){
+            window.calls.push([name,args])
+            const result={
+                create_calendar_series_with_rsvp_deadline:3,
+                calendar_event_participants:[{id:'member',name:'Test Member',selected:true}],
+                get_calendar_rsvp_history:[{id:'h',response:'yes',previousResponse:'maybe',recordedAt:new Date().toISOString(),playerName:'Test Member'}],
+                override_calendar_participant_rsvp:true,
+                training_attendance_summary:[{member_id:'member',player_name:'Test Member',present:2,late:1,absent:1,excused:1}]
+            }
+            return {data:result[name]??[]}
+        }
+    }`,
+    entry:`import { createRoot } from 'react-dom/client'
+        import { createElement as h } from 'react'
+        import { ClubCalendarManager } from '/src/components/admin/Calendar/ClubCalendarManager'
+        import '/src/styles.css'
+        window.calls=[]
+        createRoot(document.querySelector('main')).render(h(ClubCalendarManager))`
+}
+
+test('FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
+    const server=await createServer({configFile:false,esbuild:{jsx:'automatic'},logLevel:'error',server:{host:'127.0.0.1',port:0},
+        plugins:[tailwindcss(),{name:'recovery-fixture',enforce:'pre',
+            resolveId(source){
+                const key=source.split('/').pop()
+                if(Object.hasOwn(mocks,key))return '\0mock-'+key
+            },
+            load(id){if(id.startsWith('\0mock-'))return mocks[id.slice(6)]},
+            configureServer(vite){vite.middlewares.use((req,res,next)=>{
+                if(!req.url.startsWith('/recovery?'))return next()
+                res.setHeader('content-type','text/html')
+                res.end('<main id="admin"></main><script type="module" src="/entry"></script>')
+            })}
+        }]})
+    let browser
+    try{
+        await server.listen()
+        const base='http://127.0.0.1:'+server.httpServer.address().port
+        browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME})
+        for(const width of [390,1366]){
+            const page=await browser.newPage({viewport:{width,height:844}})
+            page.setDefaultTimeout(10000)
+            const errors=[]
+            page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+            await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort())
+            await page.goto(base+'/recovery?calendar')
+            const button=name=>page.getByRole('button',{name})
+            await page.getByText('Training attendance report',{exact:true}).click()
+            await page.getByLabel('Report team').selectOption('team')
+            await page.getByLabel('Report season').selectOption('season')
+            await button('Show attendance').click()
+            await page.getByText('Test Member · 75%').waitFor()
+            await button(/New session/).first().click()
+            await page.getByLabel('Title',{exact:true}).fill('Test session')
+            await page.getByRole('combobox',{name:'Repeat',exact:true}).selectOption('weekly')
+            await page.getByLabel('Repeat until').fill(new Date(Date.now()+14*86400000).toISOString().slice(0,10))
+            await page.getByRole('combobox',{name:'RSVP closes before start'}).selectOption('120')
+            await button('Save').click()
+            await page.getByText(/3 sessions created/).waitFor()
+            const args=await page.evaluate(()=>window.calls.find(c=>c[0]==='create_calendar_series_with_rsvp_deadline')[1])
+            assert.equal(args.p_repeat,'weekly')
+            assert.equal(args.p_rsvp_cutoff_minutes,120)
+            await button(/Skills/).last().click()
+            await button('View RSVP history').click()
+            await page.getByText(/maybe → yes/).waitFor()
+            await page.getByText('Correct a participant’s RSVP').click()
+            await page.getByRole('combobox',{name:'Participant',exact:true}).selectOption('member')
+            await page.getByLabel('Corrected availability').selectOption('no')
+            await page.getByLabel('Reason for correction').fill('Verified by staff')
+            await button('Save RSVP correction').click()
+            await page.getByText('Correction recorded.').waitFor()
+            await button(/^Attendance \(/).click()
+            await page.getByLabel('Attendance for Test Member').selectOption('late')
+            assert.ok(await page.evaluate(()=>window.calls.some(([name,row])=>name==='club_calendar_attendance' && row.attendance==='late')))
+            assert.deepEqual(errors,[])
+            await page.close()
+        }
+    } finally {await browser?.close();await server.close()}
+})
