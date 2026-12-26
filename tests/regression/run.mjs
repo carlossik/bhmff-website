@@ -74,6 +74,12 @@ function execute(c){
         if(!json)return r.status===0||r.error?block('Missing Cucumber output'):{status:'failed',reason:'Cucumber process failed'}
         return cucumberResult(JSON.parse(json),plan.scenarios.filter(s=>s.groups.includes(c.id)),r.status)
     }
+    if(c.type==='acl'){
+        const response=shell('python',[c.target],env)
+        if(response.error)return block('Disposable ACL runner unavailable')
+        const passed=response.stdout?.match(/rollback passed/g)?.length??0
+        return {status:response.status===0&&passed===3?'passed':'failed',tests:{passed},reason:'080 rollback-only ACL comparison'}
+    }
     if(c.type==='race'){
         const response=shell('python',[c.target],env)
         if(response.error)return block('Race runner unavailable')

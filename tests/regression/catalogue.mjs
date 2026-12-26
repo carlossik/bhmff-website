@@ -44,4 +44,8 @@ for(const name of ['articles-countdown-standings','goals-regression','media-publ
 for(const name of ['bhmff-finalists','bhmff-semi-final-publication','fixture-date-picker','delegated-invitations-assignments','safeguarding-contract','thq-phase1-regressions','repository-security']){
     spec(name,name,name.startsWith('bhmff')?'FOOTBALL-01':'FCFS-14',name+'.test.cjs')
 }
+add('acl-080','Notification, shared template and representative ACLs','CR-008','acl','tests/security/finance-acl-080.py','finance')
+add('template-fixture','Offline status badge contract','CR-002','node','tests/whatsapp/reusableTemplates.browser.mjs')
+add('tournament-ui','Tournament staff selection','CR-006','node','tests/whatsapp/tournamentCommunicationsUi.test.cjs')
+add('tournament-directory','Directory inactive officials','CR-006','deno',['tests/whatsapp/tournamentCommunications.test.ts'])
 export default checks
