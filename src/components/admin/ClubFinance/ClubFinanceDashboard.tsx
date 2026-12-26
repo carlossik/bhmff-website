@@ -1,3 +1,4 @@
+import { PaymentRequestDraft } from './PaymentRequestDraft'
 import { formatCurrency as money } from '../../../../supabase/functions/_shared/currency'
 import { StatusBadge } from '../../ui/StatusBadge'
 import {
@@ -2052,6 +2053,29 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
+            {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
+                <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
+                    organisationName={currentOrganisation.name} currency={currency}
+                    charged={summary.totalCharged} paid={summary.totalCollected}
+                    outstanding={summary.outstandingTotal} overdue={summary.overdueTotal}
+                    recipients={paymentPlayers.map(player => ({ id: player.squadMemberId, name: [
+                        player.fullName, referenceData.teams.find(t => t.id === player.teamId)?.name,
+                        referenceData.seasons.find(s => s.id === player.seasonId)?.label,
+                    ].filter(Boolean).join(' · ') }))}
+                    createRequest={async (squadMemberIds, request) => {
+                        const chargeIds = await clubFinanceService.createPaymentRequests({
+                            organisationId,
+                            squadMemberIds,
+                            requestId: request.requestId,
+                            currency,
+                            description: request.title,
+                            amountDue: request.amount,
+                            dueDate: request.dueDate,
+                        })
+                        if (chargeIds.length !== squadMemberIds.length) throw new Error('Could not confirm every payment request.')
+                        await loadCore(true)
+                    }} />
+            )}
             {tab === 'overview' && summary && (
                 <div className="space-y-5">
                     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">

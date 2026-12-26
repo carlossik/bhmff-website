@@ -1,3 +1,4 @@
+import { recordRequests } from './recordRequests.ts'
 import {
     ClubFinanceError,
     validateFinanceAmounts,
@@ -106,6 +107,7 @@ Deno.serve(async (request) => {
             organisationId,
             {
                 full:
+                    action === 'create_requests' ||
                     action === 'waive' ||
                     action === 'delete' ||
                     action === 'save_rule' ||
@@ -723,6 +725,11 @@ Deno.serve(async (request) => {
                 200,
                 context.correlationId,
             )
+        }
+
+        if (action === 'create_requests') {
+            const chargeIds = await recordRequests(context, body)
+            return jsonResponse({ chargeIds }, 201, context.correlationId)
         }
 
         if (action === 'create') {
