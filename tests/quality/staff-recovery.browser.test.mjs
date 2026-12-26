@@ -5,6 +5,10 @@ import { createServer } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 
 const mocks = {
+    clubFinanceService: `export const clubFinanceService={getReport:async()=>{
+        if(window.revoked)throw Error('Access revoked')
+        return {period:{},currency:'KWD',incomeByCategory:[{category:'=unsafe',amount:1.235}],expensesByCategory:[],outstandingBalances:[]}
+    }}`,
     supabaseClient: `let claims=[]
         export const supabase={
             auth:{getUser:async()=>({data:{user:{id:'staff'}}})},
@@ -33,6 +37,8 @@ const mocks = {
         import { ManualClaims } from '/src/components/admin/ClubFinance/ManualClaims'
         import { PaymentRequestDraft } from '/src/components/admin/ClubFinance/PaymentRequestDraft'
         import '/src/styles.css'
+        import {loadFinanceReport} from '/src/components/admin/ClubFinance/financeReport'
+        window.exportFinance=async current=>loadFinanceReport('club',{},true,()=>current)
         window.calls=[]
         createRoot(document.querySelector('main')).render(location.search==='?trial'?h(TrialCentreManager):
             location.search==='?claims'||location.search==='?review'?h(ManualClaims,{org:'club',team:null,season:null,full:true,
@@ -76,6 +82,17 @@ test('REC-001 and REC-003 desktop and mobile staff actions use selected subjects
             await button('Remove verification').click()
             assert.deepEqual(await page.evaluate(()=>window.calls),[['club','trial',true],['club','trial',false]])
             await page.goto(base+'/recovery?finance')
+            await page.evaluate(()=>{
+                window.csv=[]
+                URL.createObjectURL=blob=>{window.csv.push(blob);return 'blob:synthetic'}
+                HTMLAnchorElement.prototype.click=()=>{}
+            })
+            await page.evaluate(()=>window.exportFinance(true))
+            const csv=await page.evaluate(()=>window.csv[0].text())
+            assert.ok(csv.includes('1.235') && csv.includes("'=unsafe"))
+            await page.evaluate(()=>window.exportFinance(false))
+            await assert.rejects(page.evaluate(()=>{window.revoked=true;return window.exportFinance(true)}),/Access revoked/)
+            assert.equal(await page.evaluate(()=>window.csv.length),1)
             await button(/New payment request/).click()
             await page.getByLabel('Request title').fill('Training')
             await page.getByLabel('Amount (GBP)').fill('10.50')
