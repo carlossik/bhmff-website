@@ -1,3 +1,4 @@
+import { ClubStaffDirectory } from "./ClubStaffDirectory";
 import { AvailabilityRecord, TrainingReport } from "./TrainingRecords";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { CalendarContacts } from "./CalendarContacts";
@@ -135,10 +136,11 @@ export function ClubCalendarManager() {
     key: key as keyof typeof responseTones, label, count: invited.filter(row => responseGroup(row.response) === key).length,
   }));
   const [members, setMembers] = useState<AdminUser[]>([]);
+  const [duty, setDuty] = useState("coach");
   const [coachTeam, setCoachTeam] = useState("");
   const [coachUser, setCoachUser] = useState("");
   const [coaches, setCoaches] = useState<
-    { team_id: string; user_id: string }[]
+    { team_id: string; user_id: string; duty: string }[]
   >([]);
   const start = `${month}-01T00:00:00Z`;
   const end = new Date(
@@ -178,6 +180,7 @@ export function ClubCalendarManager() {
     setEditing(null);
     setTeam("all");
     setSelectedDate(null);
+    setMembers([]); setCoaches([]); setCoachTeam(""); setCoachUser(""); setDuty("coach");
     setTeams([]);
     setSeasons([]);
     let active = true;
@@ -196,7 +199,7 @@ export function ClubCalendarManager() {
             .order("start_date", { ascending: false }),
           supabase
             .from("club_calendar_coaches")
-            .select("team_id,user_id")
+            .select("team_id,user_id,duty")
             .eq("organisation_id", org),
         ]);
         if (t.error || s.error || c.error) throw t.error || s.error || c.error;
@@ -215,7 +218,7 @@ export function ClubCalendarManager() {
           const users = await userService.getUsers(org);
           if (active)
             setMembers(
-              users.filter((u) => u.active && u.role === "match_official"),
+              users.filter((u) => u.active && u.profile_active && u.organisation_id === org && u.role === "match_official"),
             );
         }
       } catch (e) {
@@ -483,17 +486,17 @@ export function ClubCalendarManager() {
       const { error } = await supabase
         .from("club_calendar_coaches")
         .upsert(
-          { organisation_id: org, team_id: coachTeam, user_id: coachUser },
+          { organisation_id: org, team_id: coachTeam, user_id: coachUser, duty },
           { onConflict: "team_id,user_id" },
         );
       if (error) throw error;
       setCoaches((v) => [
         ...v.filter((x) => x.team_id !== coachTeam || x.user_id !== coachUser),
-        { team_id: coachTeam, user_id: coachUser },
+        { team_id: coachTeam, user_id: coachUser, duty },
       ]);
-      setNotice("Coach calendar access saved.");
+      setNotice("Team calendar access saved.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to assign coach.");
+      setError(e instanceof Error ? e.message : "Unable to assign staff.");
     } finally {
       setBusy(false);
     }
@@ -674,12 +677,13 @@ export function ClubCalendarManager() {
         ))}
       </section>
       <TrainingReport key={org} org={org} teams={teams} seasons={seasons}/>
+      {admin && <ClubStaffDirectory org={org} key={`staff-${org}`} teams={teams}/>}
       {admin && <CalendarContacts organisationId={org} teams={teams} />}
       {admin && (
         <details className="rounded-xl border border-white/10 p-4">
-          <summary className="font-bold">Coach access</summary>
+          <summary className="font-bold">Team calendar access</summary>
           <p className="mt-3 text-sm text-slate-400">
-            Invite a coach as Match Official in User Access, then assign their
+            Invite staff as Match Official in User Access, then assign their
             club team here. They can manage only sessions for assigned teams.
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -699,13 +703,21 @@ export function ClubCalendarManager() {
               </select>
             </label>
             <label className="text-sm">
-              Coach
+              Calendar duty
+              <select className={input} value={duty} onChange={e=>setDuty(e.target.value)}>
+                <option value="coach">Coach</option>
+                <option value="manager">Team manager</option>
+                <option value="official">Club official</option>
+              </select>
+            </label>
+            <label className="text-sm">
+              Staff account
               <select
                 className={input}
                 value={coachUser}
                 onChange={(e) => setCoachUser(e.target.value)}
               >
-                <option value="">Choose coach</option>
+                <option value="">Choose staff account</option>
                 {members.map((u) => (
                   <option key={u.user_id} value={u.user_id}>
                     {u.full_name || u.email || u.user_id}
@@ -719,7 +731,7 @@ export function ClubCalendarManager() {
               disabled={busy || !coachTeam || !coachUser}
               className={button}
             >
-              Grant access
+              Save team access
             </button>
           </div>
           {coaches.map((c) => (
@@ -728,9 +740,9 @@ export function ClubCalendarManager() {
               className="mt-3 flex items-center gap-3 text-sm"
             >
               <span>
-                {teamName(c.team_id)} ·{" "}
+                {teamName(c.team_id)} · {c.duty} ·{" "}
                 {members.find((m) => m.user_id === c.user_id)?.full_name ||
-                  c.user_id}
+                  "Inactive account"}
               </span>
               <button
                 type="button"
@@ -739,8 +751,10 @@ export function ClubCalendarManager() {
                   void supabase
                     .from("club_calendar_coaches")
                     .delete()
+                    .eq("organisation_id", org)
                     .eq("team_id", c.team_id)
                     .eq("user_id", c.user_id)
+                    .select("user_id").single()
                     .then(({ error }) => {
                       if (error) setError(error.message);
                       else setCoaches((v) => v.filter((x) => x !== c));

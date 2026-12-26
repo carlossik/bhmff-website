@@ -156,6 +156,45 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     console.log('FCFS-03/04 passed: recurring, update, cancellation, roster preview, cutoff, audited correction, unlinked guardian and cross-club denial, attendance separate from RSVP')
     return
   }
+  if (Deno.args.includes('--officials')) {
+    const admin = staff.client
+    const directory = { organisation_id: club, first_name: 'Test', last_name: 'Official', role: 'Club official' }
+    const profile = ok(await admin.from('coaches').insert(directory).select('id,team_id').single())
+    assert.equal(profile.team_id,null)
+    const view=(client:typeof guest)=>client.from('coaches').select('id').eq('id',profile.id)
+    for(const client of [visitor.client,limited.client]){
+        assert.deepEqual(ok(await view(client)),[])
+        assert.ok((await client.from('coaches').insert(directory)).error)
+    }
+    const otherTeam=ok(await root.from('teams').select('id').eq('organisation_id',other).single()).id
+    const teamB=uuid()
+    await insert('teams',{id:teamB,organisation_id:club,name:'Other staff team'})
+    const duty={organisation_id:club,user_id:limited.id,team_id:team,duty:'manager'}
+    assert.ok((await admin.from('coaches').insert({...directory,team_id:otherTeam})).error)
+    for(const role of ['Coach','Team manager']){
+        ok(await admin.from('coaches').update({team_id:team,role}).eq('id',profile.id).select('id').single())
+    }
+    for(const active of [false,true]){
+        assert.equal(ok(await admin.from('coaches').update({active}).eq('id',profile.id).select('active').single()).active,active)
+    }
+    const can = async (id:string)=>ok(await limited.client.rpc('calendar_can_manage',{p_org:club,p_team:id}))
+    assert.equal(await can(team),false)
+    for(const bad of [{user_id:visitor.id},{team_id:otherTeam},{user_id:staff.id}]){
+        assert.ok((await admin.from('club_calendar_coaches').insert({...duty,...bad})).error)
+    }
+    assert.ok((await limited.client.from('club_calendar_coaches').insert(duty)).error)
+    for(const value of ['coach','manager','official']){
+        ok(await admin.from('club_calendar_coaches').upsert({...duty,duty:value},{onConflict:'team_id,user_id'}))
+        assert.equal(await can(team),true)
+        assert.equal(await can(teamB),false)
+        assert.equal(await can(otherTeam),false)
+    }
+    assert.deepEqual(ok(await view(limited.client)),[])
+    ok(await admin.from('club_calendar_coaches').delete().eq('organisation_id',club).eq('team_id',team).eq('user_id',limited.id).select('team_id').single())
+    assert.equal(await can(team),false)
+    console.log('FCFS-01 passed: independent directory, reassignment, archive/restore, three duties, team-only access, revocation and cross-club denial')
+    return
+  }
   await insert('club_trialists', {
     id: trial,
     organisation_id: club,

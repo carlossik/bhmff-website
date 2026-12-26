@@ -7,10 +7,10 @@ import tailwindcss from '@tailwindcss/vite'
 const mocks={
     OrganisationContext:"export const useOrganisation=()=>({currentOrganisation:{id:'club'},profile:{id:'admin'},currentRole:'super_admin'})",
     CalendarContacts:'export const CalendarContacts=()=>null',
-    userService:"export const userService={getUsers:async()=>[{user_id:'coach',role:'match_official',full_name:'Test coach',active:true}]}",
+    userService:"export const userService={getUsers:async()=>[{user_id:'coach',organisation_id:'club',profile_active:true,role:'match_official',full_name:'Test coach',active:true}]}",
     supabaseClient:`
     const rows={
-        teams:[{id:'team',name:'U14'}],
+        coaches:[],teams:[{id:'team',name:'U14'}],
         club_seasons:[{id:'season',status:'active',name:'Season'}],
         club_calendar_events:[{id:'event',title:'Skills',team_id:'team',organisation_id:'club',season_id:'season',event_type:'training',
             starts_at:new Date().toISOString(),ends_at:new Date().toISOString(),timezone:'Europe/London',status:'scheduled',rsvp_cutoff_minutes:120,reminder_channels:[]}],
@@ -18,7 +18,10 @@ const mocks={
     }
     export const supabase={
         from(name){
-            return {data:rows[name]??[],select(){return this},eq(){return this},gte(){return this},lt(){return this},neq(){return this},order(){return this},
+            return {data:rows[name]??[],select(){return this},eq(){return this},gte(){return this},lt(){return this},neq(){return this},is(){return this},order(){return name==='coaches'?Promise.resolve(this):this},
+                insert(row){this.data={...row,id:'record',updated_at:'v1',active:true};rows.coaches=[this.data];return this},
+                update(row){this.data={...rows.coaches[0],...row};rows.coaches=[this.data];return this},
+                single(){return Promise.resolve(this)},delete(){return this},
                 upsert(row){window.calls.push([name,row]);return this}}
         },
         async rpc(name,args){
@@ -41,7 +44,7 @@ const mocks={
         createRoot(document.querySelector('main')).render(h(ClubCalendarManager))`
 }
 
-test('FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
+test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
     const server=await createServer({configFile:false,esbuild:{jsx:'automatic'},logLevel:'error',server:{host:'127.0.0.1',port:0},
         plugins:[tailwindcss(),{name:'recovery-fixture',enforce:'pre',
             resolveId(source){
@@ -68,6 +71,33 @@ test('FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attend
             await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort())
             await page.goto(base+'/recovery?calendar')
             const button=name=>page.getByRole('button',{name})
+            await page.getByText('Coaches, managers and club officials',{exact:true}).click()
+            await button('Add staff member').click()
+            await page.getByLabel('First name').fill('Demo')
+            await page.getByLabel('Last name').fill('Official')
+            await button('Save staff member').click()
+            await page.getByText(/Demo Official.*Club official.*Club-wide/).waitFor()
+            await button('Edit staff member').click()
+            await page.getByLabel('Staff role').selectOption('Team manager')
+            await page.getByLabel('Staff team').selectOption('team')
+            await button('Save staff member').click()
+            await page.getByText(/Demo Official.*Team manager.*U14/).waitFor()
+            await button(/^Archive$/).click()
+            await button('Show archived').click()
+            await button('Restore').click()
+            await button('Show active').click()
+            await page.getByText(/Demo Official.*Team manager.*U14/).waitFor()
+            const title=page.getByText('Team calendar access',{exact:true})
+            await title.click()
+            const access=page.locator('details').filter({has:title})
+            await access.getByRole('combobox',{name:'Team',exact:true}).selectOption('team')
+            await access.getByLabel('Calendar duty').selectOption('manager')
+            await access.getByLabel('Staff account').selectOption('coach')
+            await button('Save team access').click()
+            const assignment=access.locator("span").filter({hasText:/U14.*manager.*Test coach/})
+            await assignment.waitFor()
+            await button('Remove access').click()
+            await assignment.waitFor({state:'detached'})
             await page.getByText('Training attendance report',{exact:true}).click()
             await page.getByLabel('Report team').selectOption('team')
             await page.getByLabel('Report season').selectOption('season')
@@ -78,7 +108,7 @@ test('FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attend
             await page.getByRole('combobox',{name:'Repeat',exact:true}).selectOption('weekly')
             await page.getByLabel('Repeat until').fill(new Date(Date.now()+14*86400000).toISOString().slice(0,10))
             await page.getByRole('combobox',{name:'RSVP closes before start'}).selectOption('120')
-            await button('Save').click()
+            await button(/^Save$/).click()
             await page.getByText(/3 sessions created/).waitFor()
             const args=await page.evaluate(()=>window.calls.find(c=>c[0]==='create_calendar_series_with_rsvp_deadline')[1])
             assert.equal(args.p_repeat,'weekly')
