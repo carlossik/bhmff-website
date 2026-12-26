@@ -1,4 +1,5 @@
-import { financeRequestMessage } from '../../../../supabase/functions/_shared/financeRequestMessage'
+import { CommunicationComposerModal } from '../Communications/CommunicationComposerModal'
+import type { financeRequestMessage } from '../../../../supabase/functions/_shared/financeRequestMessage'
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabaseClient'
 import { resolveClubBranding } from '../../../lib/clubBranding'
@@ -114,9 +115,8 @@ export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
                             </label>
                             <button disabled={busy || reason.trim().length<3} className="rounded-full bg-lime-300 px-4 py-2 text-black disabled:opacity-50">Reissue private link</button>
                         </form>:<p>No compatible approved destination. Manual collection remains available.</p>}
-                        <iframe title="Private email preview" sandbox="" referrerPolicy="no-referrer"
-                            className="h-[60vh] w-full rounded-2xl border-0" tabIndex={-1}
-                            srcDoc={financeRequestMessage(preview).html.replace(/ href="[^"]*"/,'')}/>
+                        {!busy && <CommunicationComposerModal mode="finance-preview"
+                            organisationId={charge.organisationId} chargeId={charge.id} issueId={preview.issue}/>}
                     </>}
                 <details><summary>Reissue history ({preview.history.length})</summary>
                     {preview.history.map(h=><p key={h.at} className="break-words">{new Date(h.at).toLocaleString()} · {h.reason} · {formatCurrency(h.balance,preview.currency)} · Issued by {h.actor.slice(-8)} · Version {h.version.slice(-8)}</p>)}
