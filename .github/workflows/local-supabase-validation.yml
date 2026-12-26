@@ -126,10 +126,25 @@ jobs:
           end $$;
           grant select on public.organisation_memberships, public.platform_admins to authenticated;
           grant select on public.organisations to authenticated, anon;
-          grant select on public.club_players to authenticated;
+          grant select on public.profiles, public.club_team_seasons, public.teams to authenticated;
+          grant select, insert, update on public.club_players, public.club_squad_members to authenticated;
+          grant select, insert on public.communication_contacts to authenticated;
           grant select, insert, update on public.competitions, public.fixtures, public.results to authenticated;
           grant select, insert on public.competition_teams, public.venues to authenticated;
           grant select on public.public_results to anon, authenticated;
+          do $$ begin
+            if not exists (select from pg_policies where schemaname='public' and tablename='competition_teams'
+                and policyname='Organisation members can add competition teams') then
+              create policy "Organisation members can add competition teams" on public.competition_teams
+                for insert to authenticated with check (exists (
+                  select 1 from public.competitions c
+                  join public.teams t on t.id=competition_teams.team_id
+                  join public.organisation_memberships om on om.organisation_id=c.organisation_id
+                  where c.id=competition_teams.competition_id and t.organisation_id=c.organisation_id
+                    and om.user_id=auth.uid()
+                ));
+            end if;
+          end $$;
           update public.organisations set name='Synthetic BHMFF'
           where slug='bhmff' and name='Black History Month Football Festival';
           SQL
