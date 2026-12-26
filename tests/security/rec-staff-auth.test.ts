@@ -630,6 +630,21 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     assert.deepEqual(responses.map(r=>r.status).sort(),[201,400])
     for(const res of responses)await res.text()
   }
+  if (Deno.args.includes('--manual-origin')) {
+    for (const change of [{gatewayProvider:'stripe_connect'},{gatewayRef:''}]) {
+      const rejected=await record({...cash,...change})
+      assert.equal(rejected.status,400)
+      await rejected.text()
+    }
+    const invalid=await staff.client.rpc('club_finance_record_payment',{
+      p_organisation_id:club,p_team_id:team,p_season_id:season,p_currency:'GBP',p_amount:1,
+      p_method:'cash',p_status:'recorded',p_player_id:one.player_id,p_account_id:null,p_payer_id:null,
+      p_gateway_provider:'external',p_gateway_ref:cash.gatewayRef,p_payment_reference:null,p_notes:null,
+      p_payment_date:'2026-01-01',p_allocations:[{chargeId:charge,amount:1}]
+    })
+    assert.match(invalid.error?.message??'',/manual origin/i)
+    console.log('FIN-011 manual origin and retry controls passed at Edge and RPC')
+  }
   await simultaneous(cash,cash)
   assert.equal(ok(await staff.client.from('club_finance_payments').select('id')
     .eq('organisation_id',club).eq('gateway_ref',cash.gatewayRef)).length,1)

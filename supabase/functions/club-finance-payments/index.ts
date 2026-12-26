@@ -269,6 +269,9 @@ Deno.serve(async (request) => {
                 body,
                 'gatewayRef',
             )
+            if ((gatewayProvider && gatewayProvider !== 'tournamenthq_manual') || !gatewayRef?.trim()) {
+                throw new ClubFinanceError(400, 'Record a manual payment with a stable retry reference.')
+            }
             const paymentReference = optionalString(
                 body,
                 'paymentReference',
@@ -298,7 +301,7 @@ Deno.serve(async (request) => {
                     p_payment_date: paymentDate,
                     p_method: method,
                     p_status: status,
-                    p_gateway_provider: gatewayProvider,
+                    p_gateway_provider: 'tournamenthq_manual',
                     p_gateway_ref: gatewayRef,
                     p_payment_reference: paymentReference,
                     p_notes: notes,

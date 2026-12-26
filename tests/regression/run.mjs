@@ -57,7 +57,7 @@ function execute(c){
         }
     }
     if(c.type==='auth'){
-        const marker={claims:"to_regprocedure('public.reconcile_club_waiver()')",seasons:"to_regprocedure('public.check_new_season_link()')",officials:"to_regprocedure('public.club_staff_reference_check()')",calendar:"to_regprocedure('public.training_attendance_summary(uuid,uuid,uuid)')"}[c.target]
+        const marker={claims:"to_regprocedure('public.reconcile_club_waiver()') is not null and to_regprocedure('public.protect_manual_payment_origin()')",seasons:"to_regprocedure('public.check_new_season_link()')",officials:"to_regprocedure('public.club_staff_reference_check()')",calendar:"to_regprocedure('public.training_attendance_summary(uuid,uuid,uuid)')"}[c.target]
         const sql='select '+marker+' is not null'
         const present=shell('docker',['exec','supabase_db_thq-rec-auth-080','psql','-XqAt','-U','supabase_admin','-d','postgres','-c',sql])
         if(present.stdout?.trim()!=='t')return block('Missing disposable schema prerequisite for '+c.target)
@@ -90,7 +90,7 @@ function execute(c){
         if(r.status===0&&!/# pass [1-9]/.test(r.stdout))return block('No passing Node assertions')
     }else{
         const local=c.type==='auth'
-        r=shell('deno',['test','--no-lock','--node-modules-dir=manual','--allow-env',...(local?['--allow-net=127.0.0.1:59321','tests/security/rec-staff-auth.test.ts','--','--'+c.target,...(c.target==='claims'?['--private-requests']:[])]:c.target)],env)
+        r=shell('deno',['test','--no-lock','--node-modules-dir=manual','--allow-env',...(local?['--allow-net=127.0.0.1:59321','tests/security/rec-staff-auth.test.ts','--','--'+c.target,...(c.target==='claims'?['--private-requests','--manual-origin']:[])]:c.target)],env)
         const clean=(r.stdout??'').replace(/\x1b\[[0-9;]*m/g,'')
         const count=label=>Number(clean.match(new RegExp('([0-9]+) '+label))?.[1]??0)
         tests={passed:count('passed'),failed:count('failed'),skipped:count('ignored')+count('filtered out')}
