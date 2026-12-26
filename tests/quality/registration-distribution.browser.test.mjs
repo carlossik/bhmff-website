@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false) {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -21,6 +21,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
       const correction={...youth,id:'correction',player_last_name:'Correction',review_state:'correction_requested',
         review_reason:'Sensitive internal fixture note',verified_email:'original@example.invalid'}
       const submissions=[adult,youth,veterans,correction]
+      const archives=new Set()
       let identifierSettings={scheme:null,enabled:false,schemes:[{code:'fa-fan',label:'FA Number (FAN)',sport:'football'}],
           teams:[{id:'team',name:'Test Team A',enabled:null},{id:'adult-team',name:'Test Adult Team',enabled:null}]}
       export const supabase={
@@ -34,7 +35,14 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
               teams:identifierSettings.teams.map(team=>({...team,enabled:args.p_overrides.find(row=>row.id===team.id)?.enabled??null}))}
             return {data:null}
           }
-          if(name==='list_archived_club_registration_applications'||name==='list_registration_member_candidates') return {data:[]}
+          if(name==='list_archived_club_registration_applications') return {data:Array.from(archives,submission_id=>({submission_id}))}
+          if(name==='set_club_registration_application_archive') {
+            if(args.p_org!=='synthetic'||args.p_submission!=='youth') throw new Error('Invalid archive scope')
+            if(args.p_archive) archives.add(args.p_submission)
+            else archives.delete(args.p_submission)
+            return {data:null}
+          }
+          if(name==='list_registration_member_candidates') return {data:[]}
           if(name==='can_delete_synthetic_club_application') return {data:false}
           if(name==='read_registration_signature_image') return {data:null}
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
@@ -171,6 +179,25 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test',{waitUntil:'domcontentloaded',timeout:30000})
+        if (archiveOnly) {
+            await page.getByRole('button',{name:'Applications',exact:true}).click()
+            const folder=page.getByLabel('Application folder')
+            const youth=page.getByRole('button',{name:/Synthetic Youth/})
+            await youth.click()
+            await page.getByRole('button',{name:'Archive application',exact:true}).click()
+            await page.getByRole('dialog').getByRole('button',{name:'Archive application',exact:true}).click()
+            await folder.waitFor()
+            await youth.waitFor({state:'hidden'})
+            await folder.selectOption('archived')
+            await youth.click()
+            await page.getByRole('button',{name:'Restore application',exact:true}).click()
+            await page.getByRole('dialog').getByRole('button',{name:'Restore application',exact:true}).click()
+            await folder.waitFor()
+            await youth.waitFor({state:'hidden'})
+            await folder.selectOption('active')
+            await youth.waitFor()
+            return
+        }
         if (settingsOnly) {
             await page.getByRole('button',{name:'Settings',exact:true}).click()
             const clubDefault=page.getByLabel('Enable for teams by default')
@@ -377,3 +404,4 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
 
 test('manages Academy invitations without exposing saved link secrets or using native confirmation', () => exerciseRegistrationDistribution())
 test('REG-016 manages club identifier defaults and Academy team overrides', () => exerciseRegistrationDistribution(true))
+test('UAT-010 archives and restores a pending application across folders', () => exerciseRegistrationDistribution(false, true))

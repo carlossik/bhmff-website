@@ -76,6 +76,9 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
     const [editingApplication, setEditingApplication] = useState(false)
     const [selected, setSelected] = useState('')
+    const [archived, setArchived] = useState<string[] | null>(null)
+    const [showArchived, setShowArchived] = useState(false)
+    const [archiveConfirmation, setArchiveConfirmation] = useState('')
     const [guardian, setGuardian] = useState('')
     const [candidates, setCandidates] = useState<GuardianCandidate[] | null>(null)
     const [resolution, setResolution] = useState<'retain' | 'update' | 'separate' | ''>('')
@@ -108,9 +111,13 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         else { setManaged([]); setError('Registration link management is unavailable.') }
         const policy = await supabase.rpc('club_registration_approval_default', { p_org: organisationId })
         if (!policy.error) setApprovalDefault(policy.data)
+        const archive = await supabase.rpc('list_archived_club_registration_applications', { p_org: organisationId })
+        if (!archive.error) setArchived((archive.data ?? []).map((row: { submission_id: string }) => row.submission_id))
+        else setArchived(null)
     }
     useEffect(() => {
         setIssued(null);setManaged([]);setLinkConfirmation(null)
+        setArchived(null);setShowArchived(false);setArchiveConfirmation('')
         void load()
     }, [organisationId])
 
@@ -249,7 +256,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         : row.review_state === 'correction_requested' ? 'Correction required' : 'Awaiting review'
     const tabs = ['Applications', 'Registration links', 'Settings', 'Declarations']
     const statuses = ['Awaiting review', 'Approved', 'Correction required', 'Rejected']
-    const filtered = submissions.filter(row =>
+    const filtered = submissions.filter(row => Boolean(archived?.includes(row.id)) === showArchived &&
         (!teamFilter || row.team === teamFilter) && (!statusFilter || statusOf(row) === statusFilter) &&
         (!search.trim() || [row.player_first_name + ' ' + row.player_last_name, row.guardian_name]
             .some(value => value.toLowerCase().includes(search.trim().toLowerCase()))))
@@ -408,6 +415,11 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 }} />}
             {section === 'Applications' && <section className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold">Applications</h3><button type="button" className={action} disabled={busy} onClick={() => void exportCompleted()}>Export completed registrations</button></div>
                 {!application && <div className="grid gap-2 sm:grid-cols-3">
+                    {archived && <select className={input} aria-label="Application folder" value={showArchived ? 'archived' : 'active'}
+                        onChange={event => setShowArchived(event.target.value === 'archived')}>
+                        <option value="active">Active applications</option>
+                        <option value="archived">Archived applications</option>
+                    </select>}
                     <input className={input} aria-label="Search player or guardian" placeholder="Search player or guardian…" value={search} onChange={e => setSearch(e.target.value)} />
                     <select className={input} aria-label="Team filter" value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
                         <option value="">All teams</option>{[...new Set(submissions.map(row => row.team))].map(team => <option key={team}>{team}</option>)}
@@ -425,6 +437,21 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 </button>)}
                 {application && <div className="space-y-3 rounded-lg border border-white/20 p-4">
                     <button type="button" className="text-sm text-lime-300 underline" onClick={() => setSelected('')}>Back to applications</button>
+                    {archived && <button type="button" className={action} disabled={busy} onClick={() => setArchiveConfirmation(application.id)}>
+                        {showArchived ? 'Restore application' : 'Archive application'}
+                    </button>}
+                    {archiveConfirmation === application.id && <ConfirmDialog
+                        title={showArchived ? 'Restore this application?' : 'Archive this application?'}
+                        message={showArchived ? 'The application will return to the active list.' :
+                            'The application will move out of the active list. Its records are retained and it can be restored later.'}
+                        confirmText={showArchived ? 'Restore application' : 'Archive application'}
+                        onCancel={() => setArchiveConfirmation('')}
+                        onConfirm={() => {
+                            setArchiveConfirmation('')
+                            void mutate(() => supabase.rpc('set_club_registration_application_archive', {
+                                p_org: organisationId, p_submission: application.id, p_archive: !showArchived,
+                            }), () => setSelected(''))
+                        }} />}
                     <h4 className="text-xl font-bold">Application review</h4>
                     {eligibility?.discrepant && <div role="status" className="rounded-xl border border-amber-700 p-4">
                         <p className="font-semibold">Age eligibility requires review</p>
