@@ -1,4 +1,4 @@
-name: Focused CR-007 CR-009 CR-010
+name: Focused CR-007 and CR-010
 on:
   workflow_dispatch:
 permissions:
@@ -119,7 +119,13 @@ jobs:
         run: |
           docker exec -i supabase_db_thq-basketball-regression-uat \
             psql -XqAt -U supabase_admin -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-          grant select on public.organisation_memberships to authenticated;
+          do $$ begin
+            if (select count(*) from pg_class where relrowsecurity and oid in
+                ('public.organisations'::regclass,'public.organisation_memberships'::regclass,'public.platform_admins'::regclass)) <> 3
+            then raise exception 'Fixture RLS prerequisites are missing'; end if;
+          end $$;
+          grant select on public.organisation_memberships, public.platform_admins to authenticated;
+          grant select on public.organisations to authenticated, anon;
           update public.organisations set name='Synthetic BHMFF'
           where slug='bhmff' and name='Black History Month Football Festival';
           SQL
@@ -156,20 +162,3 @@ jobs:
       - name: Stop disposable services
         if: always()
         run: npx --no-install supabase stop --no-backup || true
-
-  check-cr009:
-    if: github.ref == 'refs/heads/codex/cr007-cr010-ci'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npx --no-install playwright install --with-deps chromium
-      - name: CR-009 archived Email provider guard and mailbox actions
-        run: |
-          npx --no-install deno test --no-lock tests/whatsapp/archivedSentEmail.test.ts
-          node --test --test-name-pattern=UAT-019 tests/quality/registration-distribution.browser.test.mjs

@@ -31,3 +31,7 @@ Training invitations, RSVP reminders, staff invitations, guardian notifications,
 | --- | --- | --- |
 | CR-009 | UAT-019 provides live Trash and restore. Focused browser checks passed. The archived Sent helper uses a read-only provider lookup and refuses mismatched or malformed originals. Mocked checks passed with no provider traffic. | Persistent Drafts and authorised verification of which historical originals are still retained. Preserve the saved-text fallback where the original is unavailable. |
 | CR-010 | Commit a96bd31 recorded an executed isolated Cucumber and Playwright journey with authenticated manager and official, wrong-tenant denial, anonymous public results, Football compatibility and separate 390/1366 viewports. The permanent scenario carries the CR-010 tag. | No new execution for this tag-only mapping. Academy publication stays gated. |
+Production ACL postflight confirmed migrations 115 and 116 at ledger entry count 120.
+Anonymous notification helper execution was denied, authenticated execution was preserved,
+and all six excess Communications table grants were absent. These are production records only.
+The CI branch does not contain or replay either migration.
