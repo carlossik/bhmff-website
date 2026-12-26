@@ -1,3 +1,4 @@
+import { RequestPreview } from './PrivateFinanceRequest'
 import { PaymentLinks } from './PaymentLinks'
 import { FinanceTrend } from './FinanceTrend'
 import { loadFinanceReport } from './financeReport'
@@ -2291,6 +2292,8 @@ export function ClubFinanceDashboard() {
                                         <td className="py-3 pr-4"><StatusBadge status={charge.status} label={label(charge.status)} theme="dark" /></td>
                                         <td className="py-3 text-right">
                                             <div className="flex flex-wrap items-center justify-end gap-3">
+                                                {fullFinanceAccess && charge.outstandingAmount > 0 && charge.dueDate && charge.chargeType==='custom' &&
+                                                    <RequestPreview key={charge.id} charge={charge} club={currentOrganisation.name}/>}
                                                 {fullFinanceAccess && charge.outstandingAmount > 0 && (
                                                     hasCommunicationContact(charge.playerId) ? (
                                                         <button type="button" onClick={() => openFinanceReminder(charge)} className="inline-flex items-center gap-1.5 text-xs font-black text-sky-200 hover:text-sky-100">

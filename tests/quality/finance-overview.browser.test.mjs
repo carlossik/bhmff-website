@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     CommunicationComposerModal:"export const CommunicationComposerModal=()=>null",
-    supabaseClient:"export const supabase={rpc:async(n,p)=>{if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -26,8 +26,9 @@ const modules={
     entry:`import {createRoot} from 'react-dom/client'
         import {createElement as h} from 'react'
         import {ClubFinanceDashboard} from '/src/components/admin/ClubFinance/ClubFinanceDashboard'
+        import {PrivateFinanceRequest} from '/src/components/admin/ClubFinance/PrivateFinanceRequest'
         import '/src/styles.css'
-        createRoot(document.querySelector('main')).render(h(ClubFinanceDashboard))`
+        createRoot(document.querySelector('main')).render(h(location.search==='?private'?PrivateFinanceRequest:ClubFinanceDashboard))`
 }
 test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operations',async()=>{
     const server=await createServer({configFile:false,envFile:false,esbuild:{jsx:'automatic'},logLevel:'error',
@@ -76,6 +77,13 @@ test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operatio
                 assert.equal(await page.getByText('Net income').count(),0)
                 assert.equal(await page.getByRole('button',{name:/new payment request/i}).count(),0)
                 assert.equal(await page.getByRole('button',{name:'Payment links'}).count(),0)
+                await page.goto(base+'/fixture?private#'+'a'.repeat(36))
+                await page.getByText('THQ-0001').waitFor()
+                assert.ok(await page.getByRole('button',{name:/Pay .*30/}).isDisabled())
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                await page.goto(base+'/fixture?private#'+'b'.repeat(36))
+                await page.getByText(/Request unavailable/).waitFor()
+                assert.equal(await page.getByText('THQ-0001').count(),0)
                 assert.deepEqual(errors,[])
             })
             await page.close()
