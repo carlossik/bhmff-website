@@ -5,7 +5,6 @@ import {
     type User,
 } from 'npm:@supabase/supabase-js@^2'
 export type ClubFinanceRole =
-    | 'platform_admin'
     | 'super_admin'
     | 'treasurer'
     | 'finance_admin'
@@ -365,7 +364,7 @@ function isFinanceRole(
     role: string,
 ): role is Exclude<
     ClubFinanceRole,
-    'platform_admin' | 'super_admin'
+    'super_admin'
 > {
     return (
         role === 'treasurer' ||

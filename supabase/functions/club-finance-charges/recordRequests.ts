@@ -3,7 +3,7 @@ import { ClubFinanceError, optionalDate, requiredNumber, requiredString, validat
 
 export async function recordRequests(context: ClubFinanceAccessContext, body: Record<string, unknown>) {
     const { organisationId, role } = context
-    if (body.organisationId !== organisationId || !['platform_admin','super_admin','treasurer','finance_admin'].includes(role)) {
+    if (body.organisationId !== organisationId || !['super_admin','treasurer','finance_admin'].includes(role)) {
         throw new ClubFinanceError(403, 'Full club finance access is required.')
     }
     const requestId = requiredString(body, 'requestId')

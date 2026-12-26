@@ -382,6 +382,7 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
   // Capture the real Edge entry point without opening an HTTP listener.
   const original = Deno.serve
   let charges!: (r: Request) => Promise<Response>
+  const endpoints = new Map<string,typeof charges>()
   try {
     Object.defineProperty(Deno, 'serve', {
       value: (fn: typeof charges) => {
@@ -389,7 +390,22 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
       },
       configurable: true,
     })
+    if (Deno.args.includes('--claims')) {
+      await import('../../supabase/functions/club-finance-dashboard/index.ts')
+      endpoints.set('dashboard',charges)
+      await import('../../supabase/functions/club-finance-expenses/index.ts')
+      endpoints.set('expenses',charges)
+      await import('../../supabase/functions/club-finance-income/index.ts')
+      endpoints.set('income',charges)
+      await import('../../supabase/functions/club-finance-ledger/index.ts')
+      endpoints.set('ledger',charges)
+      await import('../../supabase/functions/club-finance-payments/index.ts')
+      endpoints.set('payments',charges)
+      await import('../../supabase/functions/club-finance-reports/index.ts')
+      endpoints.set('reports',charges)
+    }
     await import('../../supabase/functions/club-finance-charges/index.ts')
+    endpoints.set('charges',charges)
   } finally {
     Object.defineProperty(Deno, 'serve', { value: original, configurable: true })
   }
@@ -502,7 +518,10 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
   })
   for(const client of [visitor.client,limited.client,guest])assert.ok((await claim(client)).error)
   for(const bad of [{p_currency:'USD'},{p_amount:6.123},{p_amount:11},{p_received:'2099-01-01'}])assert.ok((await claim(staff.client,bad)).error)
+  const platform=await user()
+  await insert('platform_admins',{user_id:platform.id,active:true})
   const rejected=ok(await claim(staff.client))
+  assert.ok((await review(platform.client,rejected)).error)
   assert.ok((await claim(staff.client)).error)
   assert.ok((await review(staff.client,rejected)).error)
   assert.ok((await review(visitor.client,rejected)).error)
@@ -529,5 +548,86 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
   assert.equal(audit.length,4)
   assert.equal(audit.filter(e=>e.user_id===finance.id && e.action==='update').length,2)
   assert.ok((await claim(staff.client,{p_amount:4,p_reference:'bank 2'})).error)
+  const edge=async (account:typeof staff, expected:number, names=[...endpoints.keys()], extra={})=>{
+    for(const name of names){
+      const res=await endpoints.get(name)!(request(account.token,{
+        organisationId:club,seasonId:season,playerId:one.player_id,action:'list',...extra
+      }))
+      assert.equal(res.status,expected,name+' expected '+expected+' got '+res.status)
+    }
+  }
+  const denyFinance=async(account:typeof staff)=>{
+    await edge(account,403)
+    const payment=await account.client.rpc('club_finance_record_payment',{
+      p_organisation_id:club,p_team_id:team,p_season_id:season,p_currency:'GBP',p_amount:1,
+      p_method:'cash',p_status:'recorded',p_player_id:one.player_id,p_account_id:null,p_payer_id:null,
+      p_gateway_provider:null,p_gateway_ref:null,p_payment_reference:null,p_notes:null,p_payment_date:'2026-01-01',
+      p_allocations:[{chargeId:charge,amount:1}]
+    })
+    assert.ok(payment.error)
+    assert.match(payment.error.message,/access|permission/i)
+    await submit(account.token,403,{requestId:uuid()})
+    assert.equal(ok(await account.client.rpc('club_finance_has_full_access',{p_organisation_id:club})),false)
+    assert.ok((await account.client.rpc('club_finance_dashboard_summary',{
+        p_organisation_id:club,p_season_id:season,p_team_id:team})).error)
+    for(const table of ['club_player_charges','club_finance_charge_balances','club_manual_claims',
+        'club_finance_payments','club_finance_payment_allocations','club_finance_audit_log']){
+      const data=ok(await account.client.from(table).select('organisation_id').eq('organisation_id',club))
+      assert.equal(data.length,0,table)
+    }
+    assert.ok((await account.client.from('club_finance_access').insert({
+      organisation_id:club,user_id:account.id,role:'finance_admin',active:true})).error)
+    assert.ok((await account.client.rpc('club_finance_waive_charge',{p_charge_id:charge,p_amount:1,p_reason:'Denied'})).error)
+    assert.ok((await claim(account.client,{p_amount:1,p_reference:uuid()})).error)
+  }
+  for(const client of [guest,platform.client,finance.client,visitor.client,limited.client]){
+    const denied=await client.rpc('club_finance_recalculate_charge',{p_charge_id:charge})
+    assert.ok(['42501','PGRST202'].includes(denied.error?.code??''),'internal reconciliation must not be exposed')
+  }
+  for(const account of [platform,visitor,limited])await denyFinance(account)
+  console.log('FCFS-13 platform-only, foreign, unassigned and direct RPC denials passed')
+  await edge(staff,200)
+  await edge(finance,200)
+  const change=async(active:boolean)=>ok(await root.from('organisation_memberships').update({active})
+    .eq('organisation_id',club).eq('user_id',finance.id).select('active').single())
+  await change(false)
+  await denyFinance(finance)
+  await change(true)
+  ok(await root.from('club_finance_access').update({role:'finance_admin'}).eq('organisation_id',club).eq('user_id',finance.id))
+  await edge(finance,200)
+  ok(await root.from('club_finance_access').update({active:false}).eq('organisation_id',club).eq('user_id',finance.id))
+  await denyFinance(finance)
+  await insert('club_finance_access',{organisation_id:club,user_id:limited.id,role:'team_manager',team_id:team,active:true})
+  await edge(limited,200,['dashboard','charges','payments'],{teamId:team})
+  await edge(limited,403,['dashboard','charges','payments'],{teamId:uuid()})
+  await edge(limited,403,['ledger','reports'])
+  await submit(limited.token,403,{requestId:uuid()})
+  console.log('FCFS-06 seven Edge handlers, active roles, revoked access and assigned-team checks passed')
+  const cash={organisationId:club,seasonId:season,teamId:team,playerId:one.player_id,
+      action:'record',gatewayProvider:'tournamenthq_manual',gatewayRef:uuid(),method:'cash',amount:1.25,currency:'GBP',paymentReference:'Synthetic cash',
+      allocations:[{chargeId:charge,amount:1.25}]}
+  await edge(platform,403,['payments'],cash)
+  const record=(body:object)=>endpoints.get('payments')!(request(staff.token,body))
+  const simultaneous=async (a:object,b:object)=>{
+    const responses=await Promise.all([record(a),record(b)])
+    assert.deepEqual(responses.map(r=>r.status).sort(),[201,400])
+    for(const res of responses)await res.text()
+  }
+  await simultaneous(cash,cash)
+  assert.equal(ok(await staff.client.from('club_finance_payments').select('id')
+    .eq('organisation_id',club).eq('gateway_ref',cash.gatewayRef)).length,1)
+  ok(await staff.client.rpc('club_finance_waive_charge',{p_charge_id:charge,p_amount:2.75,p_reason:'Synthetic waiver'}))
+  const settled=ok(await staff.client.from('club_player_charges').select('amount_paid,waived_amount,payment_status').eq('id',charge).single())
+  assert.deepEqual(settled,{amount_paid:7.25,waived_amount:2.75,payment_status:'waived'})
+  const balance=rows.find(r=>r.squad_member_id===one.id)!
+  const competing=()=>({...cash,gatewayRef:uuid(),amount:10,allocations:[{chargeId:balance.id,amount:10}]})
+  await simultaneous(competing(),competing())
+  assert.equal(ok(await staff.client.from('club_finance_payment_allocations').select('id')
+      .eq('charge_id',balance.id)).length,1)
+  const entries=ok(await staff.client.from('club_finance_payments').select('created_by')
+      .eq('organisation_id',club).eq('method','cash'))
+  assert.equal(entries.length,2)
+  assert.ok(entries.every(row=>row.created_by===staff.id))
+  console.log('FCFS-06 duplicate manual request, concurrent over-allocation, waiver and cash actor checks passed')
   console.log('FCFS-08 passed: individual and team fees, cash rejection, concurrent bank approval, balance and audit reconciliation')
 })

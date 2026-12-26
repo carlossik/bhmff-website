@@ -1,3 +1,4 @@
+import { loadFinanceReport } from './financeReport'
 import { ManualClaims } from './ManualClaims'
 import { PaymentRequestDraft } from './PaymentRequestDraft'
 import { formatCurrency as money } from '../../../../supabase/functions/_shared/currency'
@@ -7,6 +8,7 @@ import {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from 'react'
 import {
@@ -219,60 +221,6 @@ function classNames(
     return values.filter(Boolean).join(' ')
 }
 
-function exportReportCsv(report: ClubFinanceReport): void {
-    const rows: string[][] = [
-        ['TournamentHQ Club Finance Report'],
-        ['From', report.period.fromDate ?? ''],
-        ['To', report.period.toDate ?? ''],
-        ['Currency', report.currency],
-        [],
-        ['Income by category', 'Amount'],
-        ...report.incomeByCategory.map((item) => [
-            item.category,
-            item.amount.toFixed(2),
-        ]),
-        [],
-        ['Expenses by category', 'Amount'],
-        ...report.expensesByCategory.map((item) => [
-            item.category,
-            item.amount.toFixed(2),
-        ]),
-        [],
-        [
-            'Outstanding player',
-            'Fee type',
-            'Due date',
-            'Status',
-            'Outstanding',
-        ],
-        ...report.outstandingBalances.map((item) => [
-            item.playerName,
-            item.chargeType,
-            item.dueDate ?? '',
-            item.status,
-            item.outstandingAmount.toFixed(2),
-        ]),
-    ]
-
-    const csv = rows
-        .map((row) =>
-            row
-                .map((cell) => `"${cell.replace(/"/g, '""')}"`)
-                .join(','),
-        )
-        .join('\n')
-
-    const blob = new Blob([csv], {
-        type: 'text/csv;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `tournamenthq-club-finance-${today()}.csv`
-    anchor.click()
-    URL.revokeObjectURL(url)
-}
-
 export function ClubFinanceDashboard() {
     const { currentOrganisation } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
@@ -325,6 +273,7 @@ export function ClubFinanceDashboard() {
     const [paymentAmount, setPaymentAmount] = useState('')
     const [paymentMethod, setPaymentMethod] = useState('bank_transfer')
     const [paymentDate, setPaymentDate] = useState(today())
+    const [paymentRequestId, setPaymentRequestId] = useState('')
     const [paymentReference, setPaymentReference] = useState('')
     const [paymentOptionsLoading, setPaymentOptionsLoading] = useState(false)
     const [matchingPayment, setMatchingPayment] = useState<ClubFinancePayment | null>(null)
@@ -422,7 +371,6 @@ export function ClubFinanceDashboard() {
     }, [charges, search])
 
     const fullFinanceAccess =
-        dashboard?.access.role === 'platform_admin' ||
         dashboard?.access.role === 'super_admin' ||
         dashboard?.access.role === 'treasurer' ||
         dashboard?.access.role === 'finance_admin'
@@ -951,6 +899,7 @@ export function ClubFinanceDashboard() {
         setPaymentMethod('bank_transfer')
         setPaymentDate(today())
         setPaymentReference('')
+        setPaymentRequestId(crypto.randomUUID())
         setError(null)
         setModal('payment')
 
@@ -1287,6 +1236,7 @@ export function ClubFinanceDashboard() {
                     | 'standing_order'
                     | 'other',
                 status: 'cleared',
+                gatewayRef: paymentRequestId,
                 paymentReference: paymentReference.trim() || null,
                 notes,
                 allocations: allocationChargeId && allocationAmount > 0
@@ -1754,12 +1704,19 @@ export function ClubFinanceDashboard() {
         }
     }
 
-    async function runReport(): Promise<void> {
+    const reportSequence = useRef(0)
+    useEffect(() => {
+        setReport(null)
+        return () => { reportSequence.current++ }
+    }, [organisationId, selectedSeasonId, selectedTeamId, reportFromDate, reportToDate])
+
+    async function runReport(download = false): Promise<void> {
+        const request = ++reportSequence.current
         if (!organisationId) return
         try {
             setSaving(true)
             setError(null)
-            setReport(await clubFinanceService.getReport(
+            const latest = await loadFinanceReport(
                 organisationId,
                 {
                     seasonId: selectedSeasonId,
@@ -1767,8 +1724,12 @@ export function ClubFinanceDashboard() {
                     fromDate: reportFromDate || null,
                     toDate: reportToDate || null,
                 },
-            ))
+                download, () => request === reportSequence.current,
+            )
+            if (latest) setReport(latest)
         } catch (caughtError) {
+            if (request !== reportSequence.current) return
+            setReport(null)
             setError(
                 caughtError instanceof Error
                     ? caughtError.message
@@ -2583,7 +2544,7 @@ export function ClubFinanceDashboard() {
                 <section className="space-y-5 rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Finance reporting</p><h3 className="mt-1 text-xl font-black text-white">Income, expenses & outstanding balances</h3></div>
-                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" onClick={() => exportReportCsv(report)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
+                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
                     </div>
                     {report ? <div className="grid gap-5 lg:grid-cols-3"><ReportCard title="Income by category" rows={report.incomeByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Expenses by category" rows={report.expensesByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Outstanding balances" rows={report.outstandingBalances.slice(0, 10).map((item) => ({ label: item.playerName, value: money(item.outstandingAmount, report.currency) }))} /></div> : <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center"><FileText className="mx-auto h-8 w-8 text-slate-600" /><p className="mt-3 text-sm font-semibold text-slate-400">Generate a report for the selected club, season and team scope.</p></div>}
                 </section>

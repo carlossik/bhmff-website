@@ -53,7 +53,7 @@ Deno.test('REC-003 wrong club, inactive, duplicate players and limited roles den
         await assert.rejects(run())
         assert.equal(charges.length,0)
     }
-    for(const role of ['committee_viewer','team_manager','unknown']){
+    for(const role of ['platform_admin','committee_viewer','team_manager','unknown']){
         const {ctx,run}=setup()
         ctx.role=role
         await assert.rejects(run(),/Full club/)

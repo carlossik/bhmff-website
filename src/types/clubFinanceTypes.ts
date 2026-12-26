@@ -1,5 +1,4 @@
 export type ClubFinanceAccessRole =
-    | 'platform_admin'
     | 'super_admin'
     | 'treasurer'
     | 'finance_admin'
