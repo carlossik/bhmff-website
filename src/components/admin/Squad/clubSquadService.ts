@@ -223,13 +223,6 @@ export const clubSquadService = {
         throwSupabaseError(error, 'Failed to load guardian statuses')
         return (data ?? []) as { player_id: string; guardian_status: 'linked' | 'required' | 'contact_required' | 'direct'; guardian_name: string | null }[]
     },
-    async importReviewedPlayers(organisationId: string, seasonId: string, teamId: string, rows: (ClubSquadMemberFormValues & { sex?: string })[]): Promise<number> {
-        const { data, error } = await supabase.rpc('import_club_squad_players', {
-            p_org: organisationId, p_season: seasonId, p_team: teamId, p_rows: rows,
-        })
-        throwSupabaseError(error, 'Could not import the reviewed squad')
-        return Number(data ?? 0)
-    },
 
     async listGuardianMatches(organisationId: string, teamId: string, playerId?: string) {
         const { data, error } = await supabase.rpc('list_squad_guardian_matches', {

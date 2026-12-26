@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
+import { readFile } from 'node:fs/promises'
+import ExcelJS from 'exceljs'
 
 const fixtures = {
     OrganisationContext: `export const useOrganisation = () => {
@@ -19,8 +21,7 @@ const fixtures = {
             if (location.search.includes('failure')) throw new Error('Synthetic lookup failure')
             return [{ contact_id: 'guardian', display_name: 'Synthetic guardian', destination_hint: 'Mobile ending 0123', linked: Boolean(playerId) }]
         },
-        importReviewedPlayers: async (...args) => { window.reviewedImport = args; return args[3].length },
-        getSquad: async () => [{
+            getSquad: async () => [{
         id: 'member', squad_number: 7, active: true, registration_status: 'registered',
         sign_on_fee_amount: 0, sign_on_fee_status: 'not_due', subs_status: 'not_due',
         player: { id: 'player', first_name: 'Synthetic', last_name: 'Player',
@@ -30,6 +31,14 @@ const fixtures = {
         phone_e164: '+447400123456', whatsapp_e164: null, squad_contact_preference: 'none', operational_email_enabled: true, operational_whatsapp_enabled: false };
     export const supabase = {
         rpc: async (name, args) => {
+            if (name === 'preview_smart_squad_import') {
+                window.importPreview = args
+                return { data: args.p_rows.map((row,index) => ({ number:index+2, issues:row.first_name==='Synthetic'?['Possible existing player in this squad.']:[] })) }
+            }
+            if (name === 'commit_smart_squad_import') {
+                window.reviewedImport = args
+                return { data: args.p_rows.length }
+            }
             if (name === 'team_player_identifier_scheme') return {data:{code:'fa-fan',label:'FA Number (FAN)'}}
             if (name === 'save_squad_guardian_relationship') {
                 window.additionalGuardian = args.p_relationship;
@@ -101,23 +110,64 @@ async function exerciseSquadRegistration(identifierOnly = false, guardianSaveOnl
         if (importOnly) {
             const page = await browser.newPage({viewport:{width:390,height:844}})
             await page.goto('http://127.0.0.1:' + port + '/squad-registration-fixture?team=adult')
-            const upload = page.locator('input[type=file]')
-            const preview = page.getByRole('region',{name:'Review player import'})
-            const confirm = preview.getByRole('button',{name:'Import reviewed players'})
-            async function review(csv) {
-                await upload.setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv)})
-                await preview.waitFor()
-                assert.equal(await page.evaluate(() => window.reviewedImport),undefined)
-            }
-            await page.getByRole('button',{name:'Review CSV'}).waitFor()
-            await review('first_name,last_name\nSynthetic,Player')
-            await preview.getByText('Possible existing player in this squad.').waitFor()
+            await page.getByRole('button',{name:'Smart Squad Import',exact:true}).click()
+            const dialog = page.getByRole('dialog',{name:'Smart Squad Import'})
+            const workbook = page.waitForEvent('download')
+            await dialog.getByRole('button',{name:'Download TournamentHQ Excel template'}).click()
+            if (process.env.THQ_BROWSER_EVIDENCE) await dialog.screenshot({path:process.env.THQ_BROWSER_EVIDENCE+'/smart-import-mobile.png'})
+            const template=await workbook
+            assert.equal(template.suggestedFilename(),'tournamenthq-squad-template.xlsx')
+            const excel=new ExcelJS.Workbook()
+            await excel.xlsx.load(await readFile(await template.path()))
+            assert.equal(excel.getWorksheet('Club Settings').getCell('A2').text,'Adults')
+            assert.equal(excel.getWorksheet('Players').getCell('D2').dataValidation.type,'list')
+            assert.notEqual(excel.getWorksheet('Players').getCell('D2').dataValidation.allowBlank,true)
+            assert.equal(excel.getWorksheet('Players').getCell('G2').numFmt,'@')
+            assert.ok(excel.getWorksheet('Guardians'))
+            assert.ok(excel.getWorksheet('Relationships'))
+            const upload = dialog.getByLabel('Upload an existing Excel or CSV file')
+            excel.getWorksheet('Start Here').getCell('A1').value='THQ Squad Import 0'
+            await upload.setInputFiles({name:'outdated.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                buffer:Buffer.from(await excel.xlsx.writeBuffer())})
+            await dialog.getByRole('alert').getByText(/template version is outdated/).waitFor()
+            await upload.setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from('first_name,last_name,age,FAN\nSynthetic,Player,adult,00123456')})
+            await dialog.getByRole('button',{name:'Continue to field mapping'}).click()
+            await dialog.getByRole('button',{name:'Validate records'}).click()
+            await dialog.getByText('Possible existing player in this squad.').waitFor()
+            assert.equal(await dialog.getByRole('button',{name:'Review validated records'}).isDisabled(),true)
+            assert.equal(await page.evaluate(()=>window.reviewedImport),undefined)
+            await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+            await page.getByRole('button',{name:'Smart Squad Import',exact:true}).click()
+            await dialog.getByRole('button',{name:'Create CSV using Smart Import Assistant'}).click()
+            await dialog.getByLabel('Player first name · record 1').fill('New')
+            await dialog.getByLabel('Registration category · record 1').selectOption('adult')
+            await dialog.getByLabel('External player identifier (such as FA FAN) · record 1').fill('00123456')
+            const csvDownload=page.waitForEvent('download')
+            await dialog.getByRole('button',{name:'Save CSV draft'}).click()
+            const csv=await csvDownload
+            assert.match(await readFile(await csv.path(),'utf8'),/00123456/)
+            const draftDownload=page.waitForEvent('download')
+            await dialog.getByRole('button',{name:'Save Excel draft'}).click()
+            const draft=await draftDownload
+            await dialog.getByRole('button',{name:'Back to upload'}).click()
+            await upload.setInputFiles({name:'draft.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await readFile(await draft.path())})
+            await dialog.getByRole('button',{name:'Continue to field mapping'}).click()
+            await dialog.getByRole('button',{name:'Validate records'}).click()
+            await dialog.getByRole('button',{name:'Review validated records'}).click()
+            const confirm=dialog.getByRole('button',{name:'Import reviewed players'})
             assert.equal(await confirm.isDisabled(),true)
-            await preview.getByRole('button',{name:'Cancel'}).click()
-            await review('last_name,first_name\nExample,New')
+            await dialog.getByRole('checkbox').check()
             await confirm.click()
-            assert.deepEqual(await page.evaluate(() => window.reviewedImport.slice(0,3)),['club','season','team'])
-            assert.equal(await page.evaluate(() => window.reviewedImport[3][0].first_name),'New')
+            await dialog.getByText(/1 pending squad records imported/).waitFor()
+            if (process.env.THQ_BROWSER_EVIDENCE) {
+                await page.setViewportSize({width:1280,height:900})
+                await dialog.screenshot({path:process.env.THQ_BROWSER_EVIDENCE+'/smart-import-desktop-result.png'})
+            }
+            const imported=await page.evaluate(()=>window.reviewedImport)
+            assert.equal(imported.p_org,'club')
+            assert.equal(imported.p_season,'season')
+            assert.equal(imported.p_rows[0].team_id,'team')
+            assert.equal(imported.p_rows[0].external_identifier,'00123456')
             return
         }
         if (identifierOnly) {

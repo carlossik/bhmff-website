@@ -104,14 +104,26 @@ AfterAll(() => {
 
 When('staff review a synthetic squad CSV', function () {
     run(this,process.execPath,['--test','tests/quality/club-squad-import.test.mjs'])
+})
+
+When('staff use the template and online assistant to prepare and confirm a roster', function () {
     run(this,process.execPath,['--test','--test-name-pattern=CR-007','tests/quality/squad-registration.browser.test.mjs'])
 })
 
-Then('an authorised import is atomic and rejects unverified guardian records', function () {
-    const migration = readFileSync('supabase/migrations/20261220007100_club_squad_atomic_import.sql','utf8')
-    const fixture = readFileSync('tests/security/club_squad_atomic_import.sql','utf8')
-    const statements = [migration,fixture].map(sql => sql.replace(/^\s*(begin|commit|rollback);\s*$/gmi,'')).join('\n')
-    const guarded = "begin;\ndo $$ begin if current_database()<>'thq_sport_phase2' then raise exception 'Disposable database only'; end if; end $$;\n"
-    run(this,'docker',['exec','-i','supabase_db_thq-contest-060-uat','psql','-Xq','-v','ON_ERROR_STOP=1','-U','supabase_admin','-d','thq_sport_phase2'],
-        guarded + statements.replace('create function public.import_club_squad_players','create or replace function public.import_club_squad_players') + '\nrollback;')
+Then('the workbook and import browser assertions pass',function () {
+    assert.equal(this.assertionsPassed,true)
+})
+
+Then('authorised imports preserve sibling links and identifier values and reject invalid batches atomically', function () {
+    const paths = [
+        'supabase/migrations/20261220006800_player_external_identifiers.sql',
+        'supabase/migrations/20261220007100_club_squad_atomic_import.sql',
+        'tests/security/club_squad_atomic_import.sql',
+    ]
+    const args=['exec','-i','supabase_db_thq-academy-registration-uat','psql','-Xq','-v','ON_ERROR_STOP=1','-U','supabase_admin','-d','postgres']
+    const existing=spawnSync('docker',[...args,'-At','-c',"select to_regclass('public.player_external_identifiers') is not null"],{encoding:'utf8'})
+    assert.equal(existing.status,0,'The pinned disposable Academy stack is required')
+    const files=existing.stdout.trim()==='t'?paths.slice(1):paths
+    const statements=files.map(file=>readFileSync(file,'utf8').replace(/^\s*(begin|commit|rollback);\s*$/gmi,'')).join('\n')
+    run(this,'docker',args,'begin;\n'+statements+'\nrollback;')
 })

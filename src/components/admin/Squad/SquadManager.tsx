@@ -1,4 +1,4 @@
-import { reviewSquadImport, type ImportIdentity } from '../../../services/clubSquadImport'
+import { SmartSquadImport } from './SmartSquadImport'
 import { PlayerIdentifierField, type IdentifierScheme } from '../../common/PlayerIdentifier'
 import { usePendingRegistrations } from '../Registrations/usePendingRegistrations'
 import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
@@ -64,7 +64,6 @@ import {
 import type {
     ClubPaymentStatus,
     ClubPlayerRegistrationStatus,
-    ClubSquadCsvRow,
     ClubSquadMember,
     ClubSquadMemberFormValues,
 } from './squadTypes'
@@ -159,89 +158,6 @@ function csvEscape(
         .join('""')}"`
 }
 
-function parseCsvLine(
-    line: string,
-): string[] {
-    const values: string[] = []
-    let current = ''
-    let quoted = false
-
-    for (
-        let index = 0;
-        index < line.length;
-        index += 1
-    ) {
-        const character =
-            line[index]
-
-        if (character === '"') {
-            if (
-                quoted &&
-                line[index + 1] ===
-                    '"'
-            ) {
-                current += '"'
-                index += 1
-            } else {
-                quoted = !quoted
-            }
-        } else if (
-            character === ',' &&
-            !quoted
-        ) {
-            values.push(
-                current.trim(),
-            )
-            current = ''
-        } else {
-            current += character
-        }
-    }
-
-    values.push(current.trim())
-    return values
-}
-
-function normaliseRegistration(
-    value: string,
-): ClubPlayerRegistrationStatus {
-    const normalised =
-        value
-            .trim()
-            .toLowerCase()
-            .split(' ')
-            .join('_')
-
-    return registrationOptions.some(
-        option =>
-            option.value ===
-            normalised,
-    )
-        ? normalised as
-              ClubPlayerRegistrationStatus
-        : 'pending'
-}
-
-function normalisePayment(
-    value: string,
-): ClubPaymentStatus {
-    const normalised =
-        value
-            .trim()
-            .toLowerCase()
-            .split(' ')
-            .join('_')
-
-    return paymentOptions.some(
-        option =>
-            option.value ===
-            normalised,
-    )
-        ? normalised as
-              ClubPaymentStatus
-        : 'not_due'
-}
-
 function teamStorageKey(
     organisationId: string,
     seasonId: string,
@@ -288,11 +204,6 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
         currentOrganisation?.id ??
         null
 
-    const fileInputRef =
-        useRef<HTMLInputElement | null>(
-            null,
-        )
-
     const [seasons, setSeasons] =
         useState<ClubSeason[]>([])
 
@@ -310,10 +221,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
     const [teamId, setTeamId] =
         useState(initialSelection?.teamId ?? '')
 
-    const [importReview, setImportReview] = useState<{
-        organisationId: string; seasonId: string; teamId: string;
-        entries: ReturnType<typeof reviewSquadImport<ClubSquadCsvRow & ImportIdentity>>
-    } | null>(null)
+    const [showSmartImport,setShowSmartImport] = useState(false)
     const [identifierScheme, setIdentifierScheme] = useState<IdentifierScheme | null>(null)
     const [identifier, setIdentifier] = useState('')
     const [participantSex,setParticipantSex] = useState('not_specified')
@@ -1082,194 +990,6 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
         )
     }
 
-    async function previewCsv(
-        file: File,
-    ) {
-        if (
-            !organisationId ||
-            !seasonId ||
-            !teamId
-        ) {
-            setError(
-                'Select a season and team before importing players.',
-            )
-            return
-        }
-
-        try {
-            setSaving(true)
-            setError(null)
-
-            setImportReview(null)
-            if (file.size > 1024 * 1024) throw new Error('The CSV must be 1 MB or smaller.')
-            const text = (await file.text()).replace(/^\uFEFF/, '')
-
-            const lines =
-                text
-                    .split('\r\n')
-                    .join('\n')
-                    .split('\r')
-                    .join('\n')
-                    .split('\n')
-                    .filter(
-                        (line: string) =>
-                            Boolean(line.trim()),
-                    )
-
-            if (
-                lines.length < 2
-            ) {
-                throw new Error(
-                    'The CSV does not contain any player rows.',
-                )
-            }
-
-            const headers =
-                parseCsvLine(
-                    lines[0],
-                ).map(
-                    (header: string) =>
-                        header
-                            .trim()
-                            .toLowerCase(),
-                )
-
-            const required = [
-                'first_name',
-            ]
-
-            if (
-                required.some(
-                    header =>
-                        !headers.includes(
-                            header,
-                        ),
-                )
-            ) {
-                throw new Error(
-                    'CSV must include a first_name column. last_name is optional.',
-                )
-            }
-
-            if (new Set(headers).size !== headers.length) throw new Error('CSV column names must be unique.')
-            if (lines.length > 501) throw new Error('Review a maximum of 500 players per file.')
-            const rows =
-                lines
-                    .slice(1)
-                    .map(
-                        (line: string) => {
-                            const values =
-                                parseCsvLine(
-                                    line,
-                                )
-
-                            const value =
-                                (
-                                    name:
-                                        string,
-                                ) =>
-                                    values[
-                                        headers.indexOf(
-                                            name,
-                                        )
-                                    ] ??
-                                    ''
-
-                            if (values.length !== headers.length) throw new Error('A CSV row has a different number of fields than its header.')
-                            return {
-                                guardian_name: value('guardian_name'),
-                                guardian_email: value('guardian_email'),
-                                guardian_phone: value('guardian_phone'),
-                                first_name:
-                                    value(
-                                        'first_name',
-                                    ),
-                                last_name:
-                                    value(
-                                        'last_name',
-                                    ),
-                                email:
-                                    value(
-                                        'email',
-                                    ),
-                                phone:
-                                    value(
-                                        'phone',
-                                    ),
-                                squad_number:
-                                    value(
-                                        'squad_number',
-                                    ),
-                                sex: value('sex').trim().toLowerCase().replace(/\s+/g,'_'),
-                                position:
-                                    value(
-                                        'position',
-                                    ),
-                                registration_status:
-                                    value(
-                                        'registration_status',
-                                    ),
-                                sign_on_fee_amount:
-                                    value(
-                                        'sign_on_fee_amount',
-                                    ),
-                                sign_on_fee_status:
-                                    value(
-                                        'sign_on_fee_status',
-                                    ),
-                                notes:
-                                    value(
-                                        'notes',
-                                    ),
-                            }
-                        },
-                    )
-
-            setImportReview({ organisationId, seasonId, teamId, entries: reviewSquadImport(rows, members.map(member => member.player)).map(entry => {
-                    if (entry.row.sex && entry.row.sex !== 'not_specified' && !sexOptions.some(([option]) => option === entry.row.sex)) {
-                        entry.issues.push('Choose a supported value for the optional sex column.')
-                    }
-                    return entry
-                }) })
-        } catch (error) {
-            setError(error instanceof Error ? error.message : 'Unable to review CSV.')
-        } finally {
-            setSaving(false)
-        }
-    }
-
-    async function applyCsvReview() {
-        if (!importReview || !organisationId || !seasonId || !teamId || saving ||
-            importReview.organisationId !== organisationId || importReview.seasonId !== seasonId ||
-            importReview.teamId !== teamId || importReview.entries.some(entry => entry.issues.length)) return
-
-        const rows = importReview.entries.map(entry => entry.row)
-        setImportReview(null)
-        setSaving(true)
-        setError(null)
-        try {
-            const completed = await clubSquadService.importReviewedPlayers(organisationId, seasonId, teamId, rows.map(row => ({
-                first_name: row.first_name, last_name: row.last_name, photo_url: '', public_name_enabled: false,
-                email: row.email, phone: row.phone, squad_number: row.squad_number, position: row.position, sex: row.sex,
-                registration_status: normaliseRegistration(row.registration_status), sign_on_fee_amount: row.sign_on_fee_amount || '0',
-                sign_on_fee_status: normalisePayment(row.sign_on_fee_status), notes: row.notes, active: true,
-            })))
-            setNotice(completed + ' players imported.')
-            await loadSquad()
-        } catch {
-            setError('The import could not be confirmed. Refresh the squad and review the CSV again before retrying.')
-        } finally {
-            setSaving(false)
-
-            if (
-                fileInputRef.current
-            ) {
-                fileInputRef.current.value =
-                    ''
-            }
-        }
-    }
-
     if (!organisationId) {
         return (
             <div className="rounded-2xl border border-white/10 bg-[#0b1510] p-8 text-sm text-slate-400">
@@ -1280,23 +1000,12 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
 
     return (
         <div className="space-y-5">
-            {importReview && importReview.organisationId === organisationId && importReview.seasonId === seasonId && importReview.teamId === teamId &&
-                <section aria-label="Review player import" className="rounded-2xl border border-white/10 bg-[#0b1510] p-5">
-                    <h3 className="!text-xl font-bold text-white">Review player import</h3>
-                    <p className="mt-2 text-sm text-slate-300">{importReview.entries.length} rows · {importReview.entries.filter(entry => entry.issues.length).length} need attention. The review has made no changes.</p>
-                    <div className="my-4 max-h-72 overflow-auto">
-                        <table className="w-full text-left text-sm"><thead><tr><th scope="col">CSV row</th><th scope="col">Player</th><th scope="col">Review</th></tr></thead>
-                            <tbody>{importReview.entries.map(({row, rowNumber, issues}) => <tr key={rowNumber} className="border-t border-white/10">
-                                <td className="py-2">{rowNumber}</td><td>{row.first_name} {row.last_name}</td><td>{issues.join(' ') || 'Ready'}</td>
-                            </tr>)}</tbody>
-                        </table>
-                    </div>
-                    <div className="flex flex-wrap gap-3">
-                        <button type="button" className="rounded-xl border border-white/15 px-4 py-2" onClick={() => setImportReview(null)}>Cancel</button>
-                        <button type="button" className="rounded-xl bg-lime-300 px-4 py-2 font-bold text-black disabled:opacity-40"
-                            disabled={saving || importReview.entries.some(entry => entry.issues.length)} onClick={() => void applyCsvReview()}>Import reviewed players</button>
-                    </div>
-                </section>}
+            {showSmartImport && organisationId && seasonId &&
+                <SmartSquadImport key={organisationId + seasonId} organisationId={organisationId}
+                    organisationName={currentOrganisation?.name ?? 'Club'} seasonId={seasonId}
+                    seasonName={seasons.find(season=>season.id===seasonId)?.name ?? 'Selected season'} teamId={teamId}
+                    teams={teamSeasons.filter(item=>item.status!=='archived').map(item=>({id:item.team_id,name:item.team.name}))}
+                    onClose={()=>setShowSmartImport(false)} onImported={()=>void loadSquad()} />}
             <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[#0b1510] p-5 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8cf566]">
@@ -1313,43 +1022,10 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                    <input
-                        ref={
-                            fileInputRef
-                        }
-                        type="file"
-                        accept=".csv,text/csv"
-                        className="hidden"
-                        onChange={event => {
-                            const file =
-                                event
-                                    .target
-                                    .files?.[0]
-
-                            if (file) {
-                                void previewCsv(
-                                    file,
-                                )
-                                event.target.value = ''
-                            }
-                        }}
-                    />
-
-                    <button
-                        type="button"
-                        disabled={
-                            !seasonId ||
-                            !teamId ||
-                            saving
-                        }
-                        onClick={() =>
-                            fileInputRef.current
-                                ?.click()
-                        }
-                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white disabled:opacity-40"
-                    >
-                        <Upload className="h-4 w-4" />
-                        Review CSV
+                    <button type="button" disabled={!seasonId || !teamId || saving}
+                        onClick={()=>setShowSmartImport(true)}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white disabled:opacity-40">
+                        <Upload className="h-4 w-4" />Smart Squad Import
                     </button>
 
                     <button
