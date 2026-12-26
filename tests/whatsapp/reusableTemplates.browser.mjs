@@ -11,9 +11,12 @@ test('a separate host exercises keyboard navigation, preview, confirmed submissi
         await server.listen()
         const address = server.httpServer.address()
         assert.ok(address && typeof address !== 'string')
-        browser = await chromium.launch()
+        browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME})
         const makePage = async host => {
             const page = await browser.newPage({ viewport: { width: 390, height: 840 } })
+            // Synthetic host only. Block any attempts to reach a provider.
+            await page.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:'+address.port
+                ? route.continue():route.abort())
             await page.goto('http://127.0.0.1:' + address.port + '/tests/whatsapp/fixtures/template-host.html?host=' + host)
             return page
         }
@@ -35,13 +38,13 @@ test('a separate host exercises keyboard navigation, preview, confirmed submissi
         assert.equal(await confirmation.evaluate(element => element === document.activeElement), true)
         await page.getByRole('button', { name: 'Back to editing' }).click()
         await page.getByRole('button', { name: 'Approval dashboard' }).click()
-        await page.getByRole('cell', { name: 'draft', exact: true }).waitFor()
+        await page.getByRole('cell', { name: 'Draft', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Edit draft' }).click()
         await page.getByRole('button', { name: 'Review submission' }).click()
         await page.getByRole('button', { name: 'Submit to Meta' }).click()
-        await page.getByRole('cell', { name: 'pending', exact: true }).waitFor()
+        await page.getByRole('cell', { name: 'Pending', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Synchronise with Meta' }).click()
-        await page.getByRole('cell', { name: 'rejected', exact: true }).waitFor()
+        await page.getByRole('cell').getByText('Rejected', {exact:true}).waitFor()
         await page.getByRole('button', { name: 'Review history for booking_confirmation' }).click()
         await page.getByRole('region', { name: 'Template review history' }).getByText(/Meta rejected this template/).waitFor()
         await page.getByRole('button', { name: 'Revise rejected template' }).click()
@@ -50,7 +53,11 @@ test('a separate host exercises keyboard navigation, preview, confirmed submissi
         const second = await makePage('second')
         await second.getByRole('button', { name: 'Approval dashboard' }).click()
         await second.getByText('No matching templates.').waitFor()
-        const readiness = await makePage('second&readiness=1')
+        const unavailable = await makePage('second&readiness=1')
+        await unavailable.getByLabel('Approved template').selectOption('approved-fixture')
+        await unavailable.getByLabel('I authorise one WhatsApp service message to the synthetic recipient shown above.').check()
+        assert.ok(await unavailable.getByRole('button',{name:'Send one controlled test'}).isDisabled())
+        const readiness = await makePage('second&readiness=1&mockReady=1')
         await readiness.getByLabel('Approved template').selectOption('approved-fixture')
         const send = readiness.getByRole('button', { name: 'Send one controlled test' })
         assert.equal(await send.isDisabled(), true)

@@ -47,7 +47,7 @@ if (new URLSearchParams(window.location.search).has('readiness')) {
         providerId: '12', providerState: 'APPROVED', providerCategory: 'UTILITY', quality: 'GREEN', reason: null,
         needsSync: false, syncedAt: new Date().toISOString() }
     const service = { ...simulatedHost(host), async list() { return [approved] } }
-    createRoot(app).render(<WhatsAppConnectionReadiness accountLabel={host} connected ready service={service}
+    createRoot(app).render(<WhatsAppConnectionReadiness accountLabel={host} connected ready messagingReady={new URLSearchParams(location.search).get('mockReady')==='1'} service={service}
         getStatus={async () => {
             if (result.outcome === 'recorded') result = { ...result, delivery: 'delivered', reply: true, canActivate: !result.activated }
             return result

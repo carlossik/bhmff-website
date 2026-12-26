@@ -26,6 +26,8 @@ function harness(extras=[]) {
  const code=ts.transpileModule(fs.readFileSync('src/components/admin/Communications/TournamentCommunications.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  function Composer(){} function Panel(){}
  new Function('require','module','exports',code)(name=>{
+  if(name.endsWith('/lib/telephone'))return require('../../src/lib/telephone.ts');
+  if(name.endsWith('/common/InternationalTelephoneInput'))return {InternationalTelephoneInput:()=>null};
   if(name==='react')return react;
   if(name==='react/jsx-runtime')return {jsx,jsxs:jsx,Fragment:'fragment'};
   if(name.endsWith('OrganisationContext'))return {useOrganisation:()=>({currentOrganisation:{id:'org',name:'Festival'}})};

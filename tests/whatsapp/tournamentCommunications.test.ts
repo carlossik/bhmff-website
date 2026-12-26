@@ -52,6 +52,8 @@ async function fixture(work: (state: any) => Promise<void>) {
             : table === 'competitions' ? state.owned ? [{ id: competition, name: 'Autumn Cup' }] : []
             : table === 'competition_teams' ? [{ id: 'home', team: { name: 'Home' } }, { id: 'away', team: { name: 'Away' } }]
             : table === 'competition_team_official_assignments' ? state.assigned ? [{ user_id: official, competition_team_id: 'home' }, { user_id: official, competition_team_id: 'away' }] : []
+            : table === 'profiles' && url.searchParams.get('id')==='eq.'+manager
+                ? [{id:manager,active:true,full_name:'Synthetic manager'}]
             : table === 'profiles' ? state.active ? [{ id: official, full_name: 'Real Official', email: 'official@example.invalid' }] : []
             : table === 'competition_communication_contacts' ? [{ user_id: official, phone_e164: '+447700900001', whatsapp_opt_in: state.consent }]
             : table === 'communication_templates' && state.generalTemplate ? [{ id: manager, organisation_id: null, code: 'general_operational_message', name: 'General', category: 'operational', message_class: 'service', subject_template: 'Update from {{organisation_name}}', body_template: '{{message_body}}', variables: ['message_body'], provider_template_refs: {}, system_defined: true, active: true }]
@@ -82,7 +84,9 @@ Deno.test('directory merges team assignments and excludes inactive officials wit
         assert(q.params.get('organisation_id') === `eq.${org}` && q.params.get('competition_id') === `eq.${competition}`)
     }
     state.active = false
-    assert((await request('tournament_directory')).body.recipients.length === 0)
+    const inactive = await request('tournament_directory')
+    assert(inactive.status===200,'Expected directory response, received '+inactive.status+' '+Object.keys(inactive.body).join(','))
+    assert(inactive.body.recipients.length === 0)
 }))
 Deno.test('tournament email resolves authoritative recipient addresses and audits competition scope', () => fixture(async state => {
     const result = await request('send', { ...send, recipients: [send.recipients[0], send.recipients[0]] })
