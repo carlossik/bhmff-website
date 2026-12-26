@@ -8,8 +8,8 @@ import {withEvidence} from '../regression/evidence.mjs'
 
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
-    CommunicationComposerModal:"export const CommunicationComposerModal=()=>null",
-    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_request_preview')return {data:{issue:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
+    communicationsService:"export const communicationsService=new Proxy({},{get(){window.providerCalled=true;window.effects.provider++;throw Error('No provider calls')}})",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -80,11 +80,46 @@ test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operatio
                 await page.goto(base+'/fixture?mixed')
                 await page.getByText('Mixed currencies').waitFor()
                 assert.equal(await page.getByText('Net income').count(),0)
+                const external=[]
+                const outbound=request=>{
+                    if(!request.url().startsWith(base+'/') || request.method()!=='GET')external.push(request.method())
+                }
+                page.on('request',outbound)
                 await page.goto(base+'/fixture?preview')
+                await page.evaluate(()=>{window.effects={provider:0,otherRpc:0,direct:0,reads:0}})
                 await page.getByRole('button',{name:'Request details'}).click()
                 const frame=page.frameLocator('iframe')
                 await frame.getByText('Subscription').waitFor()
                 assert.equal(await frame.locator('[href]').count(),0)
+                const composer=page.getByRole('region',{name:'Finance email preview'})
+                await composer.getByRole('button',{name:'Plain text'}).click()
+                await composer.getByText(/Private sign-in link/).waitFor()
+                assert.doesNotMatch(await composer.innerText(),/aaaaaaaa-aaaa/)
+                assert.equal(await composer.getByRole('button',{name:/send/i}).count(),0)
+                for(const reason of ['revoked','stale','claim']){
+                    await page.evaluate(value=>window.block=value,reason)
+                    await composer.getByText('Refresh preview').click()
+                    await composer.getByText(/Preview unavailable/).waitFor()
+                    assert.equal(await composer.locator('iframe').count(),0)
+                }
+                assert.equal(await page.evaluate(()=>!!window.providerCalled),false)
+                await page.keyboard.press('Escape')
+                await composer.waitFor({state:'detached'})
+                const counters=await page.evaluate(()=>window.effects)
+                assert.deepEqual(counters,{provider:0,otherRpc:0,direct:0,reads:5})
+                assert.deepEqual(external,[])
+                console.log('FIN-008',width,'open, preview, refresh and close: 5 reads, zero other RPCs, direct table calls, provider calls or external requests')
+                page.off('request',outbound)
+                await page.evaluate(()=>{window.block='';window.effects=null})
+                await page.getByRole('button',{name:'Request details'}).click()
+                await frame.getByText('Subscription').waitFor()
+                const replace=page.getByRole('button',{name:'Reissue private link'})
+                assert.ok(await replace.isDisabled())
+                await page.getByLabel('Reason for reissue').fill('Verified replacement')
+                await replace.click()
+                await page.getByText(/New private link issued/).waitFor()
+                await page.getByText('Reissue history (1)').click()
+                await page.getByText(/Verified replacement/).waitFor()
                 await page.goto(base+'/fixture?private#'+'a'.repeat(36))
                 await page.getByText('THQ-0001').waitFor()
                 assert.ok(await page.getByRole('button',{name:/Pay .*30/}).isDisabled())

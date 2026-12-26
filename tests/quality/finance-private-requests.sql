@@ -6,6 +6,9 @@ declare
     guardian uuid;
     address text;
     contact uuid;
+    old_handle uuid;
+    ref text;
+    sid uuid:=gen_random_uuid();
     org uuid;
     charge uuid:=gen_random_uuid();
     issue uuid;
@@ -50,6 +53,62 @@ begin
     update public.club_player_charges set amount_paid=5,payment_status='part_paid' where id=charge;
     j:=public.private_finance_request(issue);
     if j->>'manual' is distinct from 'true' or (j->>'amount')::numeric<>30 then raise exception 'Unsafe partial'; end if;
+    old_handle:=issue;
+    ref:=j->>'reference';
+    insert into auth.sessions(id,user_id,created_at) values(sid,staff,now());
+    perform set_config('request.jwt.claims',jsonb_build_object('session_id',sid,'sub',staff)::text,true);
+    perform set_config('request.jwt.claim.sub',staff::text,true);
+    begin
+        perform public.reissue_finance_request(org,charge,issue,version,30,'Fixed mismatch');
+        raise exception 'Wrong fixed amount accepted';
+    exception when raise_exception then if sqlerrm<>'Stale or ineligible payment request' then raise; end if; end;
+    insert into public.finance_link_events(organisation_id,version_id,decision,actor,reason)
+        values(org,version,'suspended',staff,'Changed account');
+    insert into public.finance_verified_routes(organisation_id,provider,endpoint,currency,evidence_id,verified_by,valid_until)
+        values(org,'New bank','https://replacement.example/fixture','GBP','test',staff,now()+interval '1 day') returning id into route;
+    insert into public.finance_link_versions(organisation_id,route_id,label,expires_at,created_by)
+        values(org,route,'Replacement',now()+interval '1 day',staff) returning id into version;
+    insert into public.finance_link_events(organisation_id,version_id,decision,actor,reason)
+        values(org,version,'approved',guardian,'fixture');
+    set local role authenticated;
+    begin
+        perform public.reissue_finance_request(org,charge,issue,gen_random_uuid(),30,'Wrong destination');
+        raise exception 'Substitution accepted';
+    exception when raise_exception then if sqlerrm<>'Stale or ineligible payment request' then raise; end if; end;
+    begin
+        perform public.reissue_finance_request(org,charge,issue,version,35,'Old balance');
+        raise exception 'Stale amount accepted';
+    exception when raise_exception then if sqlerrm<>'Stale or ineligible payment request' then raise; end if; end;
+    begin
+        reset role;
+        insert into public.club_manual_claims(organisation_id,charge_id,team_id,season_id,player_id,submitted_by,method,reference,amount,currency,received_on)
+        values(org,charge,member.team_id,member.season_id,member.player_id,staff,'cash',gen_random_uuid()::text,10,'GBP',current_date);
+        set local role authenticated;
+        perform public.reissue_finance_request(org,charge,issue,version,30,'Claim pending');
+        raise exception 'Ignored pending claim';
+    exception when raise_exception then if sqlerrm<>'Stale or ineligible payment request' then raise; end if; end;
+    begin
+        perform public.reissue_finance_request(gen_random_uuid(),charge,issue,version,30,'Cross tenant');
+        raise exception 'Other club accepted';
+    exception when insufficient_privilege then null; end;
+    begin
+        perform 1 from public.finance_request_rotations;
+        raise exception 'History table leaked';
+    exception when insufficient_privilege then null; end;
+    j:=public.reissue_finance_request(org,charge,issue,version,30,'Confirmed account change');
+    issue:=(j->>'issue')::uuid;
+    if issue is null or old_handle=issue or j->>'reference' is distinct from ref or
+        j#>>'{history,0,actor}' is distinct from staff::text or j#>>'{history,0,reason}' is distinct from 'Confirmed account change'
+        then raise exception 'Missing audit history'; end if;
+    begin
+        perform public.reissue_finance_request(org,charge,old_handle,version,30,'Retry');
+        raise exception 'Replayed request accepted';
+    exception when raise_exception then if sqlerrm<>'Stale or ineligible payment request' then raise; end if; end;
+    perform set_config('request.jwt.claim.sub',guardian::text,true);
+    if public.private_finance_request(old_handle) is not null or
+        public.private_finance_request(issue)->>'host' is distinct from 'replacement.example' then raise exception 'Rotation failed'; end if;
+    reset role;
+    if (select amount_paid from public.club_player_charges where id=charge)<>5 then raise exception 'Balance changed'; end if;
     update public.club_calendar_guardians set revoked_at=now() where contact_id=contact;
     if public.private_finance_request(issue) is not null then raise exception 'Revoked guardian'; end if;
     update public.club_players set squad_age_classification='adult',email=address,squad_email_consent=true where id=member.player_id;
@@ -62,9 +121,9 @@ begin
         'due',jsonb_build_object('payment_request_id',charge),staff);
     issue:=(public.finance_request_preview(org,charge)->>'issue')::uuid;
     perform set_config('request.jwt.claim.sub',guardian::text,true);
-    if public.private_finance_request(issue)->>'manual' is distinct from 'true' then raise exception 'Adult amount mismatch'; end if;
+    if public.private_finance_request(issue)->>'host' is distinct from 'replacement.example' then raise exception 'Adult route mismatch'; end if;
     update public.club_players set squad_email_consent=false where id=member.player_id;
     if public.private_finance_request(issue) is not null then raise exception 'Adult consent withdrawal'; end if;
 end $$;
 rollback;
-select 'FIN-005/006 passed';
+select 'FIN-005/006/010 passed';

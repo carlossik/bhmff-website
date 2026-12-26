@@ -1,3 +1,4 @@
+import { FinanceComposerPreview, type FinancePreviewProps } from './FinanceComposerPreview'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
@@ -169,7 +170,12 @@ function templateDisplayName(
     return template.name
 }
 
-export function CommunicationComposerModal({
+export function CommunicationComposerModal(props: CommunicationComposerModalProps | FinancePreviewProps) {
+    if ('mode' in props) return <FinanceComposerPreview key={[props.organisationId,props.chargeId,props.issueId].join('/')} {...props}/>
+    return <DeliveryComposer {...props}/>
+}
+
+function DeliveryComposer({
     open,
     organisationId,
     competitionId,
