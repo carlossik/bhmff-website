@@ -1,18 +1,19 @@
-// One-shot acceptance on an empty, schema-restored local Supabase stack only.
+// One-shot acceptance on an empty sports fixture or the guarded synthetic FCFS stack only.
 // Use local CLI status values. No production URLs, service emails or live sends.
 const fs = require('fs'),
     assert = require('node:assert/strict'),
     { execFileSync } = require('node:child_process')
 const env = process.env
 const url = env.API_URL
-assert.equal(url, 'http://127.0.0.1:58321')
+const fcfs = process.argv.includes('--fcfs-local')
+assert.equal(url, fcfs ? 'http://127.0.0.1:59321' : 'http://127.0.0.1:58321')
 const sql = (input) =>
     execFileSync(
         'docker',
         [
             'exec',
             '-i',
-            'supabase_db_thq-contest-060-uat',
+            fcfs ? 'supabase_db_thq-rec-auth-080' : 'supabase_db_thq-contest-060-uat',
             'psql',
             '-qXAt',
             '-U',
@@ -50,7 +51,12 @@ const id = (s) =>
 
 ;(async () => {
     assert.ok(env.SERVICE_ROLE_KEY && env.ANON_KEY)
-    assert.equal(sql('select count(*) from auth.users'), '0', 'Requires empty disposable Auth')
+    if (fcfs) {
+        assert.equal(sql("select count(*) from auth.users where email is null or email !~ '@example[.](invalid|test)$' or email like 'sports%@example.test'"),'0')
+        assert.equal(sql("select count(*) from organisations where name not like 'Synthetic %'"),'0')
+        assert.equal(sql('select count(*) from competitions'),'0')
+        assert.equal(sql('select count(*) from sports'),'0')
+    } else assert.equal(sql('select count(*) from auth.users'), '0', 'Requires empty disposable Auth')
     const admin = client(env.SERVICE_ROLE_KEY)
     for (let i = 1; i <= 4; i++) {
         const { error } = await admin.auth.admin.createUser({
@@ -81,7 +87,7 @@ const id = (s) =>
     s += `
 update public.organisation_memberships set role='content_editor' where user_id=(select id from auth.users where email='sports4@example.test');
 insert into public.sports(id,name,slug) values(md5('football')::uuid,'Football','football');
-update public.organisations set public_site_enabled=true,subscription_status='active',enabled_modules=enabled_modules||array['Auto Fixture Generator','Match Centre','AI Tournament Director','Goals','Standings'];
+update public.organisations set public_site_enabled=true,subscription_status='active',enabled_modules=enabled_modules||array['Auto Fixture Generator','Match Centre','AI Tournament Director','Goals','Standings'] where id in ('c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('org2')::uuid);
 insert into public.club_seasons(id,organisation_id,name,season_label) values(md5('old')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,'Previous','2026');
 insert into public.club_team_seasons(organisation_id,season_id,team_id) values('c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('old')::uuid,md5('team1')::uuid);
 insert into public.club_squad_members(id,organisation_id,season_id,team_id,player_id,registration_status,squad_number) values(md5('wrong')::uuid,'c9dfebb2-b512-4f51-a635-68c1038f8a88'::uuid,md5('old')::uuid,md5('team1')::uuid,md5('player1')::uuid,'registered',99);
@@ -424,7 +430,14 @@ commit;notify pgrst,'reload schema';`
         '3',
     )
     console.log('audit actor and version count passed')
-    sql('update contest_private.basketball_pilot set enabled=false')
+    try {
+        if (process.argv.includes('--browser')) {
+            const { basketballJourney } = await import('./quality/basketball-journey.mjs')
+            await basketballJourney({url,anon:env.ANON_KEY,password,cid,manager,official})
+        }
+    } finally {
+        sql('update contest_private.basketball_pilot set enabled=false')
+    }
     assert.equal(ok(await manager.rpc('basketball_pilot_access',{org})),null)
     for (const op of ['generate','revise','advance','score','publish','move','public']) {
         await denied(rpc(manager,cup,op),'Basketball pilot unavailable')
