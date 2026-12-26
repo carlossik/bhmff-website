@@ -261,6 +261,75 @@ test('real disposable Auth and database with captured invitation delivery', { ti
             await page.getByRole('heading', { name: 'My assignments' }).waitFor()
             await page.getByText('Assigned participant', { exact: true }).waitFor()
             assert.equal(await page.getByRole('heading', { name: 'My assignments' }).count(), 1)
+
+            const financeClub = 'f2000000-0000-4000-8000-000000000030'
+            sql(`
+                BEGIN;
+                SET LOCAL request.jwt.claim.role = 'service_role';
+                INSERT INTO public.organisations(id,name,slug,status,organisation_type,subscription_plan,subscription_status)
+                VALUES ('${financeClub}','Release Finance Club','release-finance-club','active','club','enterprise','active');
+                INSERT INTO public.organisation_memberships(organisation_id,user_id,role,active)
+                VALUES ('${financeClub}','${ownerId}','super_admin',true);
+                INSERT INTO public.platform_admins(user_id,active) VALUES ('${ownerId}',true);
+                COMMIT;
+            `)
+            assert.equal(sql(`SELECT subscription_plan || ':' || subscription_status FROM public.organisations
+                WHERE id='${financeClub}';`), 'enterprise:active', 'Finance fixture needs a billing-authorised club plan')
+            const financePage = await instance.newPage()
+            await financePage.route('**/*', route => [origin, api].includes(new URL(route.request().url()).origin)
+                ? route.continue() : route.abort())
+            await financePage.addInitScript(id => {
+                if (!localStorage.getItem('tournamenthq-current-organisation')) {
+                    localStorage.setItem('tournamenthq-current-organisation', id)
+                }
+            }, financeClub)
+            await financePage.goto(origin + '/admin')
+            await financePage.getByRole('button', { name: 'Reject', exact: true }).click()
+            await financePage.locator('input[type="email"]').fill(owner)
+            await financePage.locator('input[type="password"]').fill(password)
+            await financePage.getByRole('button', { name: /^sign in$/i }).click()
+            const workspaces = financePage.getByLabel('Active workspace')
+            const finance = financePage.getByRole('button', { name: 'Club Finance', exact: true })
+            await finance.waitFor()
+            assert.equal(await workspaces.inputValue(), financeClub)
+            await finance.click()
+            await financePage.getByRole('heading', { name: 'Release Finance Club Finance' }).waitFor()
+            await workspaces.selectOption('platform')
+            await finance.waitFor({ state: 'hidden' })
+            await financePage.reload()
+            await workspaces.waitFor()
+            assert.equal(await workspaces.inputValue(), 'platform')
+            await workspaces.selectOption(organisation)
+            await financePage.getByText('Competition Administration', { exact: true }).waitFor()
+            assert.equal(await finance.count(), 0)
+            await workspaces.selectOption(financeClub)
+            await finance.waitFor()
+
+            await financePage.setViewportSize({ width: 390, height: 844 })
+            await finance.click()
+            await financePage.getByRole('heading', { name: 'Release Finance Club Finance' }).waitFor()
+            assert.ok(await financePage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+                'The club Finance viewport must not scroll horizontally')
+
+            sql(`
+                UPDATE public.organisation_memberships SET role='match_official'
+                WHERE organisation_id='${financeClub}' AND user_id='${ownerId}';
+            `)
+            await financePage.reload()
+            await workspaces.waitFor()
+            await financePage.getByText('Club Administration', { exact: true }).waitFor()
+            assert.equal(await finance.count(), 0, 'Platform role alone must not expose Club Finance navigation')
+
+            sql(`
+                UPDATE public.platform_admins SET active=false WHERE user_id='${ownerId}';
+                UPDATE public.organisation_memberships SET role='super_admin'
+                WHERE organisation_id='${financeClub}' AND user_id='${ownerId}';
+            `)
+            await financePage.reload()
+            await finance.waitFor()
+            assert.equal(await financePage.getByLabel('Active workspace').count(), 0)
+
+
         } finally {
             await instance.close()
         }

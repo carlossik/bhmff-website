@@ -1,4 +1,5 @@
 import { formatCurrency as money } from '../../../../supabase/functions/_shared/currency'
+import { StatusBadge } from '../../ui/StatusBadge'
 import {
     type ReactNode,
     useCallback,
@@ -214,35 +215,6 @@ function classNames(
     ...values: Array<string | false | null | undefined>
 ): string {
     return values.filter(Boolean).join(' ')
-}
-
-function statusBadge(status: string): string {
-    if (
-        status === 'paid' ||
-        status === 'cleared' ||
-        status === 'received' ||
-        status === 'approved'
-    ) {
-        return 'border-emerald-400/25 bg-emerald-400/10 text-emerald-200'
-    }
-
-    if (
-        status === 'overdue' ||
-        status === 'failed' ||
-        status === 'void'
-    ) {
-        return 'border-red-400/25 bg-red-400/10 text-red-200'
-    }
-
-    if (
-        status === 'part_paid' ||
-        status === 'pending' ||
-        status === 'pending_approval'
-    ) {
-        return 'border-amber-300/25 bg-amber-300/10 text-amber-200'
-    }
-
-    return 'border-white/10 bg-white/5 text-slate-300'
 }
 
 function exportReportCsv(report: ClubFinanceReport): void {
@@ -2403,7 +2375,7 @@ export function ClubFinanceDashboard() {
                                         <td className="py-3 pr-4 text-slate-300">{money(charge.amountDue, charge.currency)}</td>
                                         <td className="py-3 pr-4 text-emerald-300">{money(charge.amountPaid, charge.currency)}</td>
                                         <td className="py-3 pr-4 font-black text-white">{money(charge.outstandingAmount, charge.currency)}</td>
-                                        <td className="py-3 pr-4"><span className={classNames('rounded-full border px-2 py-1 text-xs font-black', statusBadge(charge.status))}>{label(charge.status)}</span></td>
+                                        <td className="py-3 pr-4"><StatusBadge status={charge.status} label={label(charge.status)} theme="dark" /></td>
                                         <td className="py-3 text-right">
                                             <div className="flex flex-wrap items-center justify-end gap-3">
                                                 {fullFinanceAccess && charge.outstandingAmount > 0 && (
@@ -2475,7 +2447,7 @@ export function ClubFinanceDashboard() {
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="py-3 pr-4"><span className={classNames('rounded-full border px-2 py-1 text-xs font-black', statusBadge(payment.status))}>{label(payment.status)}</span></td>
+                                        <td className="py-3 pr-4"><StatusBadge status={payment.status} label={label(payment.status)} theme="dark" /></td>
                                         <td className="py-3 text-right">
                                             {payment.unallocatedAmount > 0 && canCollectPayments ? (
                                                 <button
@@ -2501,14 +2473,14 @@ export function ClubFinanceDashboard() {
             {tab === 'income' && (
                 <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Non-member income</p><h3 className="mt-1 text-xl font-black text-white">Sponsorship, grants & fundraising</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('income')} className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Add income</button>}</div>
-                    {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide income is restricted to treasurers, finance administrators and club super administrators.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Source</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Expected</th><th className="pb-3 pr-4">Received</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{income.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.incomeDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.sourceName}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 text-slate-300">{money(item.amountExpected, item.currency)}</td><td className="py-3 pr-4 font-black text-emerald-300">{money(item.amountReceived, item.currency)}</td><td className="py-3"><span className={classNames('rounded-full border px-2 py-1 text-xs font-black', statusBadge(item.status))}>{label(item.status)}</span></td></tr>)}{income.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No other income recorded yet.</td></tr>}</tbody></table></div>}
+                    {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide income is restricted to treasurers, finance administrators and club super administrators.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Source</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Expected</th><th className="pb-3 pr-4">Received</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{income.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.incomeDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.sourceName}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 text-slate-300">{money(item.amountExpected, item.currency)}</td><td className="py-3 pr-4 font-black text-emerald-300">{money(item.amountReceived, item.currency)}</td><td className="py-3"><StatusBadge status={item.status} label={label(item.status)} theme="dark" /></td></tr>)}{income.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No other income recorded yet.</td></tr>}</tbody></table></div>}
                 </section>
             )}
 
             {tab === 'expenses' && (
                 <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Expenditure</p><h3 className="mt-1 text-xl font-black text-white">Club & team expenses</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('expense')} className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Log expense</button>}</div>
-                    {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide expenditure is private and restricted to full finance roles.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Description</th><th className="pb-3 pr-4">Supplier</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Amount</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{expenses.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.expenseDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.description}</td><td className="py-3 pr-4 text-slate-300">{item.supplierName ?? '—'}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 font-black text-white">{money(item.amount + item.taxAmount, item.currency)}</td><td className="py-3"><span className={classNames('rounded-full border px-2 py-1 text-xs font-black', statusBadge(item.status))}>{label(item.status)}</span></td></tr>)}{expenses.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No expenses recorded yet.</td></tr>}</tbody></table></div>}
+                    {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide expenditure is private and restricted to full finance roles.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Description</th><th className="pb-3 pr-4">Supplier</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Amount</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{expenses.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.expenseDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.description}</td><td className="py-3 pr-4 text-slate-300">{item.supplierName ?? '—'}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 font-black text-white">{money(item.amount + item.taxAmount, item.currency)}</td><td className="py-3"><StatusBadge status={item.status} label={label(item.status)} theme="dark" /></td></tr>)}{expenses.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No expenses recorded yet.</td></tr>}</tbody></table></div>}
                 </section>
             )}
 

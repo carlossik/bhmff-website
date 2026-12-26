@@ -1,9 +1,11 @@
+import { SentEmailContent } from './SentEmailContent'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import './communicationsCentre.css'
 import { supabase } from '../../../lib/supabaseClient'
 import { whatsAppConnectionService } from '../../../services/whatsAppConnectionService'
 import { ClubWhatsAppInbox } from './ClubWhatsAppInbox'
 import { ClubEmailSettings } from './ClubEmailSettings'
+import { ClubReceivedEmail } from './ClubReceivedEmail'
 import {
     useCallback,
     useEffect,
@@ -545,7 +547,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
 
     if (!currentOrganisation) {
         return (
-            <div className="rounded-3xl border border-white/10 bg-[#08120c] p-10 text-center text-slate-400">
+            <div className="rounded-3xl border border-white/10 bg-[var(--thq-admin-background)] p-10 text-center text-slate-400">
                 Select an organisation before using TournamentHQ Communications.
             </div>
         )
@@ -654,11 +656,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                     <nav aria-label="Email folders" className="flex flex-wrap content-start gap-1 md:flex-col">
                         {emailFolders.map(({ name, icon: Icon }) => <button key={name} type="button"
                             aria-pressed={name === emailFolder} onClick={() => openEmailFolder(name)}
-                            className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/5 aria-pressed:bg-[#203d24] aria-pressed:font-semibold aria-pressed:text-lime-200">
+                            className="flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-200 hover:bg-white/5 aria-pressed:bg-[var(--thq-admin-surface-elevated)] aria-pressed:font-semibold aria-pressed:text-lime-200">
                             <Icon className="h-4 w-4 shrink-0" /> {name}
                         </button>)}
                     </nav>
                     <div className="min-w-0 space-y-3">
+                        {isClub && organisationId && (emailFolder === 'Inbox' || emailFolder === 'Archive')
+                            ? <ClubReceivedEmail key={organisationId + emailFolder} organisationId={organisationId} archived={emailFolder === 'Archive'} />
+                            : <>
                         <input type="search" value={emailSearch} onChange={event => setEmailSearch(event.target.value)}
                             aria-label="Search emails" placeholder="Search emails…" disabled={Boolean(unavailableFolder)}
                             className="w-full rounded-lg border border-white/15 bg-[#142019] p-3 text-sm disabled:opacity-55" />
@@ -680,7 +685,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                         {emailRows.map(item => <li key={item.deliveryId}>
                                             <button type="button" aria-pressed={emailDetail?.deliveryId === item.deliveryId}
                                                 onClick={() => setEmailDeliveryId(item.deliveryId)}
-                                                className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[#203d24]">
+                                                className="block w-full min-w-0 px-4 py-3 text-left hover:bg-white/5 aria-pressed:bg-[var(--thq-admin-surface-elevated)]">
                                                 <span className="flex flex-wrap items-baseline justify-between gap-x-2">
                                                     <strong className="break-all text-sm text-white">{item.recipientName}</strong>
                                                     <time dateTime={statusTime(item)} className="text-xs text-slate-300">{shortDateTime(statusTime(item))}</time>
@@ -696,15 +701,18 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                     <h5 className="break-all text-lg font-bold text-white">{emailDetail.recipientName}</h5>
                                     <p className="mt-1 text-xs text-slate-300">{shortDateTime(statusTime(emailDetail))}</p>
                                     <p className="mt-4"><span className={`rounded-full border px-2 py-1 text-xs capitalize ${statusClasses(emailDetail)}`}>{statusLabel(emailDetail)}</span></p>
+                                    {organisationId && <SentEmailContent key={organisationId + ':' + emailDetail.deliveryId}
+                                        organisationId={organisationId} deliveryId={emailDetail.deliveryId} />}
                                 </> : <p className="text-sm text-slate-300">Select an email to see its delivery details.</p>}
                             </section>
                         </div>}
+                        </>}
                     </div>
                 </div>}
             </section>}
             {tab === 'Email' && emailComposeOpen && (
             <section className="min-w-0">
-                <div className="rounded-2xl border border-white/10 bg-[#08120c] p-5 sm:p-6">
+                <div className="rounded-2xl border border-white/10 bg-[var(--thq-admin-background)] p-5 sm:p-6">
                     <h3 className="text-xl font-black text-white">
                         New email
                     </h3>

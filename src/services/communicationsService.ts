@@ -128,6 +128,9 @@ export const communicationsService = {
     whatsAppAction<T = Record<string, unknown>>(organisationId: string, action: string, input: Record<string, unknown> = {}): Promise<T> {
         return invoke<T>({ ...input, action, organisationId })
     },
+    sentEmailDetail<T>(organisationId: string, deliveryId: string): Promise<T> {
+        return invoke<T>({ action:'sent_email_detail', organisationId, deliveryId })
+    },
     clubEmailSettings<T>(organisationId: string, action: 'club_email_settings' | 'club_email_request_reply' | 'club_email_confirm_reply',
         input: Record<string, unknown> = {}): Promise<T> {
         return invoke<T>({ ...input, action, organisationId })

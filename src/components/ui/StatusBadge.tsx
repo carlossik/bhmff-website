@@ -2,10 +2,10 @@ import './statusBadge.css'
 
 const palette = {
     blue: ['Draft', 'Scheduled', 'Invited'],
-    amber: ['Pending', 'Awaiting response', 'Awaiting Meta', 'Maybe', 'Unpaid', 'Unconfirmed'],
+    amber: ['Pending', 'Awaiting response', 'Awaiting Meta', 'Maybe', 'Unpaid', 'Unconfirmed', 'Part paid', 'Pending approval'],
     purple: ['Submitted', 'Queued'],
-    green: ['Approved', 'Delivered', 'Paid', 'Confirmed', 'Present', "I'm In", 'Completed', 'Resolved', 'Accepted'],
-    red: ['Rejected', 'Failed', 'Overdue', 'Absent', "I'm Out", 'Revoked', 'Declined'],
+    green: ['Approved', 'Delivered', 'Paid', 'Confirmed', 'Present', "I'm In", 'Completed', 'Resolved', 'Accepted', 'Cleared', 'Received'],
+    red: ['Rejected', 'Failed', 'Overdue', 'Absent', "I'm Out", 'Revoked', 'Declined', 'Void'],
     lime: ['Active', 'Live'],
     cyan: ['In progress', 'Processing', 'Sent', 'Submitting'],
     orange: ['Cancelled', 'Postponed', 'Late'],

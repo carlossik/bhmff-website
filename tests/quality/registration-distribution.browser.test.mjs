@@ -25,6 +25,8 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
           teams:[{id:'team',name:'Test Team A',enabled:null},{id:'adult-team',name:'Test Adult Team',enabled:null}]}
       export const supabase={
         rpc:async(name,args)=>{
+          if(name==='get_club_email_address') return {data:null}
+          if(name==='team_player_identifier_scheme') return {data:{label:'FA Number (FAN)'}}
           if(name==='player_identifier_settings') return {data:identifierSettings}
           if(name==='set_player_identifier_settings') {
             window.savedIdentifierSettings=args
@@ -95,7 +97,15 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
                 if(id==='\0inbox') return 'export const ClubWhatsAppInbox=()=>null'
                 if(id==='\0communications') return `
                     export const communicationsService={
-                        getHistory:async()=>[],getRecipientDirectory:async()=>[],getTemplates:async()=>[],
+                        getHistory:async()=>[{deliveryId:'fixture-email',recipientName:'Synthetic email recipient',channel:'email',
+                            status:'delivered',sourceType:'registration_outcome',queuedAt:'2026-01-02T12:00:00Z'}],
+                        sentEmailDetail:async(org,id)=>{
+                            if(org!=='synthetic'||id!=='fixture-email') throw new Error('Incorrect email scope')
+                            return {recipient:'recipient@example.invalid',sender:'Synthetic Academy FC <club@example.invalid>',
+                                subject:'Registration confirmed',text:'Original synthetic welcome text',
+                                html:'<h1>Original synthetic welcome</h1>',original:true}
+                        },
+                        getRecipientDirectory:async()=>[],getTemplates:async()=>[],
                         getProviderStatus:async()=>[{channel:'email',provider:'resend',configured:true,dryRun:false,
                             replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
                             configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
@@ -198,9 +208,12 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         await page.getByRole('button',{name:'Use a reusable team link'}).click()
         assert.equal(await page.getByRole('checkbox',{name:/Allow automatic enrolment/}).count(),0)
         await page.getByRole('button',{name:'Create link',exact:true}).last().click()
-        await page.getByRole('button',{name:'Send via Email'}).waitFor()
-        await page.getByRole('button',{name:'Copy Link',exact:true}).last().click()
-        await page.getByRole('button',{name:'Send via Email'}).click()
+        await page.getByText(/FA Number.*Enabled and optional for this team/).waitFor()
+        const newLink = page.getByRole('region',{name:'Registration link created'})
+        await newLink.getByRole('button',{name:'Send via Email'}).waitFor()
+        await newLink.getByRole('button',{name:'Send via WhatsApp'}).waitFor()
+        await newLink.getByRole('button',{name:'Copy link',exact:true}).click()
+        await newLink.getByRole('button',{name:'Send via Email'}).click()
         await page.getByRole('heading',{name:'Communications Centre'}).waitFor()
         const composer=page.getByRole('dialog',{name:'Registration invitation'})
         await composer.getByLabel('Subject').waitFor()
@@ -319,6 +332,15 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         assert.equal(correctionDelivery.sourceId,'correction')
         assert.equal(correctionDelivery.registrationLinkId,'correction-link')
         assert.equal(correctionDelivery.whatsappTemplate.parameters['body:4'],privateLink)
+        await page.getByRole('button',{name:'Email',exact:true}).first().click()
+        await page.getByRole('button',{name:'Sent',exact:true}).click()
+        await page.getByRole('button',{name:/Synthetic email recipient/}).click()
+        await page.getByText('Registration confirmed',{exact:true}).waitFor()
+        await page.getByText('Original synthetic welcome text',{exact:true}).waitFor()
+        await page.getByRole('button',{name:'View branded preview'}).click()
+        await page.frameLocator('iframe[title="Read-only branded email preview"]')
+            .getByRole('heading',{name:'Original synthetic welcome'}).waitFor()
+
         const fallback=await browser.newPage({locale:'en'})
         await fallback.route('**/.netlify/functions/telephone-region',route=>route.fulfill({status:503}))
         await fallback.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test?telephone')

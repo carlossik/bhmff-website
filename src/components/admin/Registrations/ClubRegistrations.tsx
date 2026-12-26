@@ -61,6 +61,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [correctionLink, setCorrectionLink] = useState<Omit<RegistrationCommunication, 'channel'> | null>(null)
     const [teamCategories,setTeamCategories] = useState<Record<string,string | null>>({})
     const [scopeIndex, setScopeIndex] = useState('')
+    const [identifierSetup, setIdentifierSetup] = useState<{ teamId: string; label?: string; unavailable?: boolean } | null>(null)
     const [linkSetup, setLinkSetup] = useState<LinkSetup | null>(null)
     const [individualInvitation, setIndividualInvitation] = useState(false)
     const [automatic, setAutomatic] = useState(false)
@@ -135,6 +136,14 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     useEffect(() => {
         let current = true
         setLinkSetup(null)
+        setIdentifierSetup(null)
+        if (selectedTeam && section === 'Registration links') void supabase.rpc('team_player_identifier_scheme', {
+            p_org: organisationId, p_team: selectedTeam,
+        }).then(({ data, error }) => {
+            if (current) setIdentifierSetup({ teamId: selectedTeam, label: data?.label, unavailable: Boolean(error) })
+        }, () => {
+            if (current) setIdentifierSetup({ teamId: selectedTeam, unavailable: true })
+        })
         if (selectedTeam) void supabase.rpc('registration_link_setup', { p_org: organisationId, p_team: selectedTeam })
             .then(({ data }) => {
                 if (current && data) {
@@ -144,6 +153,8 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
             })
         return () => { current = false }
     }, [organisationId, selectedTeam, section])
+
+    const issuedLink = issued && managed.find(link => link.id===issued.id && registrationLinkStatus(link)==='Active' && link.distributable)
 
     function issue(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -245,18 +256,18 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     return <section className="space-y-5 text-white">
         <header className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-2xl font-bold">Registrations</h2><p className="text-slate-300">Manage player applications and registration links.</p></div>
-            <button type="button" className={action + ' bg-lime-300 text-[#102017]'} onClick={() => { setSelected(''); setSection('Registration links') }}>Create link</button>
+            <button type="button" className={action + ' thq-action-primary'} onClick={() => { setSelected(''); setSection('Registration links') }}>Create link</button>
         </header>
         {error && <p role="alert" className="text-red-200">{error}</p>}
         {!workspace ? <p role="status">Loading registrations…</p> : <>
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Recent application counts">
-                {['Recent applications', 'Awaiting review', 'Approved', 'Correction required'].map(label => <div key={label} className="rounded-2xl bg-[#17291c] p-3">
+                {['Recent applications', 'Awaiting review', 'Approved', 'Correction required'].map(label => <div key={label} className="rounded-2xl bg-[var(--thq-admin-surface)] p-3">
                     <p className="text-sm text-slate-200">{label}</p>
                     <strong className="text-2xl">{label === 'Recent applications' ? submissions.length : submissions.filter(row => statusOf(row) === label).length}</strong>
                 </div>)}
             </div>
             <nav className="flex flex-wrap gap-2" aria-label="Registration sections">
-                {tabs.map(tab => <button type="button" key={tab} className={action + (section === tab ? ' bg-lime-300 text-[#102017]' : '')}
+                {tabs.map(tab => <button type="button" key={tab} className={action + (section === tab ? ' thq-action-primary' : '')}
                     aria-pressed={section === tab} onClick={() => { setSelected(''); setSection(tab) }}>{tab}</button>)}
             </nav>
             {section === 'Settings' && <form className="space-y-2 rounded-xl border border-white/20 p-4" onSubmit={event => {
@@ -317,6 +328,12 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         ? <p>Club declaration: {linkSetup.declarationVersion}</p>
                         : <button type="button" className="underline" onClick={() => setSection('Declarations')}>Configure the active club declaration</button>}
                 </div>}
+                {selectedTeam && <p role="status" className="text-sm">
+                    {identifierSetup?.teamId !== selectedTeam ? 'Checking external identifier settings...'
+                        : identifierSetup.unavailable ? 'External identifier settings are unavailable.'
+                        : identifierSetup.label ? identifierSetup.label + ' · Enabled and optional for this team.'
+                        : 'External player identifier · Disabled for this team.'}
+                </p>}
                 {individualInvitation && <label>Recipient email<input className={input} required type="email" value={email} onChange={e => setEmail(e.target.value)} /></label>}
                 {individualInvitation && mode === 'youth' && approvalDefault === 'verified_individual' &&
                     <label className="flex gap-2"><input type="checkbox" checked={automatic} onChange={e => setAutomatic(e.target.checked)} />
@@ -324,12 +341,16 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     </label>}
                 <p className="text-sm text-slate-300">{individualInvitation ? 'The applicant must use the invited email address.' : 'Reusable team links always require club review.'}</p>
                 <div className="flex flex-wrap gap-2">
-                    <button className={action + ' bg-lime-300 text-[#102017]'} disabled={busy || !linkSetup?.declaration}>Create link</button>
+                    <button className={action + ' thq-action-primary'} disabled={busy || !linkSetup?.declaration}>Create link</button>
                     <button type="button" className={action} onClick={() => { setAutomatic(false); setIndividualInvitation(value => !value) }}>
                         {individualInvitation ? 'Use a reusable team link' : 'Prepare an individual invitation'}
                     </button>
                 </div>
-                {issued && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description} />}
+                {issued && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description}
+                    sharing={issuedLink && onCompose && <RegistrationLinkActions
+                        draft={{ organisationId, linkId:issuedLink.id, url:issued.url, club:issuedLink.club, team:issuedLink.team,
+                            season:issuedLink.season, recipient:issuedLink.recipient }}
+                        onCompose={onCompose} disabled={busy} hideCopy />} />}
             </form>
             <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -343,7 +364,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 {managed.filter(link=>linkFilter==='All' || registrationLinkStatus(link)===linkFilter).map(link=>{
                     const status=registrationLinkStatus(link)
                     const current=issued?.id===link.id ? issued : registrationDraft?.linkId===link.id ? registrationDraft : null
-                    return <section key={link.id} className="space-y-3 rounded-xl border border-white/15 bg-[#17291c] p-4">
+                    return <section key={link.id} className="space-y-3 rounded-xl border border-white/15 bg-[var(--thq-admin-surface)] p-4">
                         <div className="flex flex-wrap justify-between gap-2">
                             <h4 className="font-semibold">{link.team} · {link.season}</h4><span>{status}</span>
                         </div>
@@ -351,7 +372,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-slate-300">Created {new Date(link.created_at).toLocaleString('en-GB')} · Expires {new Date(link.expires_at).toLocaleString('en-GB')}</p>
                         <div className="flex flex-wrap gap-2">
                             {status==='Active' && <>
-                                {link.distributable && (current ? <RegistrationLinkActions
+                                {link.distributable && issuedLink?.id!==link.id && (current ? <RegistrationLinkActions
                                     draft={{ organisationId, linkId:link.id, url:current.url, club:link.club, team:link.team,
                                         season:link.season, recipient:link.recipient }} onCompose={onCompose} disabled={busy}
                                     onCopyFallback={() => document.querySelector<HTMLInputElement>('[aria-label="Complete registration URL"]')?.focus()} />
@@ -426,12 +447,12 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             </li>
                         })}
                     </ol>
-                    {application.approved_at && <div className="rounded-xl bg-[#17291c] p-4 text-[#86efac]" role="status">
+                    {application.approved_at && <div className="rounded-xl bg-[var(--thq-admin-surface)] p-4 text-[#86efac]" role="status">
                         <strong>Player successfully registered</strong>
                         <p>{application.player_first_name} {application.player_last_name} has been added to the Squad.</p>
 
                     </div>}
-                    <header className="flex items-center gap-4 rounded-xl bg-[#17291c] p-4">
+                    <header className="flex items-center gap-4 rounded-xl bg-[var(--thq-admin-surface)] p-4">
                         {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
                         <div className="min-w-0">
                             <h4 className="text-lg font-bold">{application.player_first_name} {application.player_last_name}</h4>
@@ -439,7 +460,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             <p className="text-sm">{application.date_of_birth ? 'Date of birth ' + application.date_of_birth : 'Date of birth not provided'}</p>
                         </div>
                     </header>
-                    <section className="space-y-1 rounded-xl bg-[#17291c] p-4">
+                    <section className="space-y-1 rounded-xl bg-[var(--thq-admin-surface)] p-4">
                         <h5 className="font-bold">{selfRegistration ? 'Player contact details' : 'Parent / guardian'}</h5>
                         <p>{application.guardian_name}{!selfRegistration && ' · ' + application.relationship_type}</p>
                         <p className="break-words">{application.applicant_email || application.verified_email} · {application.guardian_mobile}</p>
@@ -449,7 +470,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     <ApplicationPlayerIdentifier organisationId={organisationId} submissionId={application.id} />
                     <RegistrationConfirmationStatus key={application.id+':'+(application.approved_at ?? application.review_state ?? '')}
                         organisationId={organisationId} submissionId={application.id} />
-                    <details className="space-y-1 rounded-xl bg-[#17291c] p-4">
+                    <details className="space-y-1 rounded-xl bg-[var(--thq-admin-surface)] p-4">
                         <summary className="cursor-pointer font-bold">Signed declaration</summary>
                         <p>Signed by {application.signature_name} · Declaration {application.version}</p>
                         <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
@@ -508,7 +529,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                 {application.guardian_matches?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                             </select>
                         </label>}
-                        {manualReview && requiresResolution && <section className="space-y-4 rounded-2xl border border-[#304335] bg-[#17291c] p-4">
+                        {manualReview && requiresResolution && <section className="space-y-4 rounded-2xl border border-[#304335] bg-[var(--thq-admin-surface)] p-4">
                             <div><h5 className="font-bold text-[#fde68a]">Possible family match</h5>
                             <p>Confirm guardian identity and authority using the details available to the club.</p></div>
                             <div className="grid gap-3 sm:grid-cols-2">
@@ -541,7 +562,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                 <textarea className={input} maxLength={500} value={resolutionReason} onChange={event => setResolutionReason(event.target.value)} />
                             </label>
                         </section>}
-                        <section className="space-y-3 rounded-2xl border border-[#304335] bg-[#17291c] p-4">
+                        <section className="space-y-3 rounded-2xl border border-[#304335] bg-[var(--thq-admin-surface)] p-4">
                             <h5 className="font-bold">{approvalBlocker ? 'Registration readiness' : 'Ready to register player'}</h5>
                             <ul className="space-y-1 text-sm">
                                 <li className="text-[#86efac]">✓ Player information submitted</li>
@@ -619,7 +640,7 @@ function RegistrationAddressReview({ organisationId, submissionId }: { organisat
             setReview(data)
         } finally { setLoading(false) }
     }
-    return <section className="space-y-2 rounded-xl bg-[#17291c] p-3">
+    return <section className="space-y-2 rounded-xl bg-[var(--thq-admin-surface)] p-3">
         <button type="button" disabled={loading} className="font-semibold text-lime-300" aria-expanded={Boolean(review)} onClick={() => void open()}>
             {review ? 'Close residential address review' : 'Review residential addresses'}
         </button>

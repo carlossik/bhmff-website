@@ -2,9 +2,9 @@ name: TournamentHQ local Supabase validation
 on:
   workflow_dispatch:
   pull_request:
-    branches: [staging]
+    branches: [main, staging]
   push:
-    branches: [staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre]
+    branches: [staging, codex/native-communications-centre, codex/communications-authorization, codex/customer-support-centre, codex/finance-navigation-hotfix, codex/p0-functional-recovery]
 permissions:
   contents: read
 jobs:

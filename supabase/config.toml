@@ -469,3 +469,6 @@ verify_jwt = false
 
 [functions.platform-resend-inbound]
 verify_jwt = false
+
+[functions.club-resend-inbound]
+verify_jwt = false

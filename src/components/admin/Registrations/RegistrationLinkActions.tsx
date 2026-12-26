@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import type { RegistrationCommunication } from './registrationCommunication'
 
-export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFallback }: {
+export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFallback, hideCopy }: {
     draft: Omit<RegistrationCommunication, 'channel'>
     onCompose?: (draft: RegistrationCommunication) => void
     disabled?: boolean
-    onCopyFallback: () => void
+    onCopyFallback?: () => void
+    hideCopy?: boolean
 }) {
     const [notice, setNotice] = useState('')
     const button = 'btn secondary min-h-11 justify-center disabled:opacity-50'
@@ -16,7 +17,7 @@ export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFall
             await navigator.clipboard.writeText(draft.url)
             setNotice('Link copied.')
         } catch {
-            onCopyFallback()
+            onCopyFallback?.()
             setNotice('Copy the selected link using your device controls.')
         }
     }
@@ -27,8 +28,10 @@ export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFall
                 onClick={() => onCompose({ ...draft, channel: 'email' })}>Send via Email</button>}
             {onCompose && <button type="button" className={button} disabled={disabled || whatsappUnavailable}
                 onClick={() => onCompose({ ...draft, channel: 'whatsapp' })}>Send via WhatsApp</button>}
-            <button type="button" className={button} disabled={disabled} onClick={() => void copy()}>Copy Link</button>
+            {!hideCopy && <button type="button" className={button} disabled={disabled} onClick={() => void copy()}>Copy Link</button>}
         </div>
+        {hideCopy && <p className="text-sm">Communications checks channel availability and recipient permission before sending.</p>}
+        {!draft.correction && whatsappUnavailable && <p className="text-sm">This invitation is bound to the recipient email address.</p>}
         {draft.correction && whatsappUnavailable && <p className="text-sm">The original applicant has no authorised WhatsApp number on this application.</p>}
         {draft.correction && emailUnavailable && <p className="text-sm">The original application has no authorised email address.</p>}
         {notice && <p className="text-sm" role="status">{notice}</p>}
