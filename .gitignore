@@ -21,3 +21,6 @@ dist/
 
 # Synthetic registration acceptance artifacts
 /test-results/registration-*/
+
+# Private synthetic acceptance evidence
+/test-results/regression/

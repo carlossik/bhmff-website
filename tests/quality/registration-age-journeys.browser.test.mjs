@@ -29,6 +29,11 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                         if (name === 'registration_player_identifier_scheme') return {data:{
                             code:'fa-fan', label:'FA Number (FAN)', guidance_url:'https://myaccount.thefa.com',
                         }}
+                        if (name === 'registration_receipt_mailbox_verified') {
+                            window.receiptCheck = data
+                            return { data:false }
+                        }
+                        if (name !== 'submit_public_registration_with_external_identifier') throw Error('Unexpected RPC '+name)
                         window.submittedApplication = data
                         return { data: 'SYNTHETIC-REF' }
                     } }
@@ -303,6 +308,11 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.getByText(/Thank you for applying to Synthetic Academy FC/).waitFor()
             await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             const submitted = await page.evaluate(() => window.submittedApplication)
+            const receiptCheck = await page.evaluate(() => window.receiptCheck)
+            assert.equal(receiptCheck.p_submission,'SYNTHETIC-REF')
+            assert.ok(receiptCheck.p_request)
+            assert.equal(receiptCheck.p_request,submitted.p_request)
+            assert.equal(receiptCheck.p_email,submitted.p_applicant_email)
             assert.equal(submitted.p_details.playerAddress.country,'GB')
             assert.equal(submitted.p_identifier, youth ? '001234' : journey === 'veterans' ? '000765' : null)
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
