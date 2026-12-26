@@ -1,0 +1,108 @@
+import {execFileSync,spawnSync} from 'node:child_process'
+import {mkdirSync,readFileSync,existsSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {createRequire} from 'node:module'
+import {chromium} from 'playwright'
+import checks from './catalogue.mjs'
+import {report} from './report.mjs'
+const args=process.argv.slice(2)
+const run=args.includes('--run')
+if(run&&args.includes('--plan'))throw Error('Choose plan or run')
+const only=args.find(x=>x.startsWith('--only='))?.slice(7).split(',')
+if(args.some(x=>!['--plan','--run'].includes(x)&&!x.startsWith('--only='))||only?.some(id=>!checks.some(c=>c.id===id)))throw Error('Unknown flag or check')
+if(process.env.THQ_ACCEPTANCE_PRODUCTION)throw Error('Production excluded')
+const git=(...a)=>execFileSync('git',a,{encoding:'utf8'}).trim()
+const base=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(PATH|PATHEXT|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR|SYSTEMROOT|WINDIR|COMSPEC|LANG|PLAYWRIGHT_CHROME|PLAYWRIGHT_BROWSERS_PATH|DENO_DIR)$/i.test(k)))
+const started=new Date().toISOString()
+const root=resolve('test-results/regression',started.replace(/[:.]/g,'-'))
+const meta={commit:git('rev-parse','HEAD'),tree:git('status','--porcelain')?'modified':'clean',environment:'synthetic-local',mode:run?'execution':'plan',started,node:process.version,platform:process.platform+'-'+process.arch,playwright:createRequire(import.meta.url)('playwright/package.json').version,browser:'chromium'}
+if(run&&checks.some(c=>(!only||only.includes(c.id))&&(c.type==='basketball'||c.type==='cucumber'||String(c.target).includes('.browser.')))){
+    // Capture the installed version without starting a test or opening the network.
+    const manifest=resolve(createRequire(import.meta.url).resolve('playwright-core/package.json'),'..','browsers.json')
+    if(existsSync(manifest))meta.chromiumBuild=JSON.parse(readFileSync(manifest,'utf8')).browsers.find(b=>b.name==='chromium')?.browserVersion??'unknown'
+    meta.browserSource=base.PLAYWRIGHT_CHROME?'configured executable where supported':'Playwright default'
+}
+const results=[]
+mkdirSync(root,{recursive:true})
+const save=()=>report(root,meta,checks,results)
+const read=f=>existsSync(f)?readFileSync(f,'utf8'):''
+const shell=(exe,argv,env=base)=>spawnSync(exe,argv,{env,encoding:'utf8',timeout:240000,maxBuffer:12*1024*1024})
+function execute(c){
+    const dir=resolve(root,c.id)
+    const env={...base,THQ_ACCEPTANCE_ARTIFACTS:dir,THQ_SYNTHETIC_EVIDENCE:dir,THQ_ACCEPTANCE_BROWSER:'chromium'}
+    const block=reason=>({status:'blocked',reason})
+    if(c.gate==='season'&&!read('tests/acceptance/club-parity.feature').includes('@club-setup'))return block('Awaiting 0967d9f')
+    if(c.gate==='fcfs'){
+        const src=read('tests/security/rec-staff-auth.test.ts')
+        if(!src.includes('--'+c.target)||(c.target==='claims'&&!src.includes('club_finance_recalculate_charge')))return block('Pending '+(c.target==='claims'?'14bb865':'FCFS integration'))
+    }
+    if(c.gate==='sport'&&!read(c.target).includes('--browser'))return block('Awaiting 9edf38f')
+    if(c.gate && c.gate!=='season'){
+        if(process.env.THQ_DISPOSABLE_READY!=='1')return block('Disposable fixtures require explicit readiness')
+        const [stack,port]=c.gate==='fcfs'?['thq-rec-auth-080',59321]:c.gate==='sport'?['thq-contest-060-uat',58321]:['thq-academy-registration-uat',57321]
+        if(shell('docker',['inspect','--format','{{.State.Running}}','supabase_db_'+stack]).stdout?.trim()!=='true')return block('Missing local '+stack)
+        if(c.gate!=='academy'){
+            const prefix='THQ_'+(c.gate==='academy-api'?'ACADEMY':c.gate.toUpperCase())+'_'
+            const url='http://127.0.0.1:'+port
+            const anon=process.env[prefix+'ANON_KEY'], service=process.env[prefix+'SERVICE_ROLE_KEY']
+            if(!anon||!service||process.env[prefix+'URL']!==url)return block('Check local '+prefix+' inputs')
+            delete env.THQ_SYNTHETIC_EVIDENCE
+            if(c.gate==='academy-api')Object.assign(env,{VITE_SUPABASE_URL:url,VITE_REGISTRATION_PREVIEW_BACKEND_ORIGIN:url,VITE_SUPABASE_ANON_KEY:anon,THQ_LOCAL_TEST_SERVICE_KEY:service,THQ_LOCAL_FULL_STACK:'1'})
+            else if(c.gate==='sport')Object.assign(env,{API_URL:url,ANON_KEY:anon,SERVICE_ROLE_KEY:service})
+            else Object.assign(env,{SUPABASE_URL:url,SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service})
+        }
+    }
+    if(c.type==='auth'){
+        const marker={claims:"to_regprocedure('public.reconcile_club_waiver()')",seasons:"to_regprocedure('public.check_new_season_link()')",officials:"to_regprocedure('public.club_staff_reference_check()')",calendar:"to_regprocedure('public.training_attendance_summary(uuid,uuid,uuid)')"}[c.target]
+        const sql='select '+marker+' is not null'
+        const present=shell('docker',['exec','supabase_db_thq-rec-auth-080','psql','-XqAt','-U','supabase_admin','-d','postgres','-c',sql])
+        if(present.stdout?.trim()!=='t')return block('Missing disposable schema prerequisite for '+c.target)
+    }
+    if(c.type==='cucumber'&&c.target==='@local-squad-import')env.THQ_LOCAL_SQUAD_IMPORT='1'
+    const browser=c.type==='basketball'||(c.type==='node'&&c.target.includes('.browser.'))||(c.type==='cucumber'&&!['registration-db','communications'].includes(c.id))
+    if(browser&&!existsSync(env.PLAYWRIGHT_CHROME||chromium.executablePath()))return block('Chromium unavailable')
+    mkdirSync(dir,{recursive:true})
+    let r
+    if(c.type==='cucumber'){
+        env.THQ_ACCEPTANCE_TAGS=c.target
+        r=shell(process.execPath,['node_modules/@cucumber/cucumber/bin/cucumber.js'],env)
+        const json=read(resolve(dir,'cucumber.json'))
+        if(json){
+            const steps=JSON.parse(json).flatMap(f=>f.elements??[]).flatMap(e=>e.steps??[]).map(s=>s.result?.status)
+            if(!steps.length)return block('No matching scenarios')
+            if(r.status===0&&steps.every(v=>v==='passed'))return {status:'passed'}
+            if(r.status===0&&steps.every(v=>['passed','skipped'].includes(v)))return {status:'skipped',reason:'Cucumber skipped steps'}
+            return {status:'failed',reason:'See local Cucumber report'}
+        }
+        return block('No Cucumber result file')
+    }
+    if(c.type==='node'){
+        if(!existsSync(c.target))return block('Missing test module')
+        r=shell(process.execPath,['--test','--test-reporter=tap',...(c.id==='squads'?['--test-skip-pattern=CR-007']:[]),c.target],env)
+        if(r.status===0&&/# (skipped|todo) [1-9]/.test(r.stdout))return {status:'skipped',reason:'Partial Node run'}
+        if(r.status===0&&!/# pass [1-9]/.test(r.stdout))return block('No passing Node assertions')
+    }else if(c.type==='basketball'){
+        r=shell(process.execPath,[c.target,'--browser'],env)
+        if(r.status===0&&(![390,1366].every(w=>r.stdout.includes('Local basketball browser passed '+w))||!r.stdout.includes('Pilot off, unpublished and history preserved')))return block('Incomplete sports evidence')
+    }else{
+        const local=c.type==='auth'
+        r=shell('deno',['test','--no-lock','--node-modules-dir=manual','--allow-env',...(local?['--allow-net=127.0.0.1:59321','tests/security/rec-staff-auth.test.ts','--','--'+c.target]:c.target)],env)
+        if(r.status===0&&!/[1-9]\d* passed/.test(r.stdout.replace(/\x1b\[[0-9;]*m/g,'')))return block('No Deno results')
+    }
+    if(r.error)return block(r.error.code||'Runner unavailable')
+    return r.status===0?{status:'passed'}:{status:'failed',reason:'Exit '+r.status+' · repeat only '+c.id+' locally'}
+}
+console.log(root)
+save()
+if(run)for(const c of checks){
+    if(only&&!only.includes(c.id))continue
+    const t=Date.now()
+    let result
+    try{result=execute(c)}catch{result={status:'blocked',reason:'Runner or evidence error'}}
+    results.push({id:c.id,...result,ms:Date.now()-t})
+    console.log(c.id,result.status,result.reason||'')
+    save()
+}
+const counts=save()
+console.log(counts)
+if(run&&(counts.blocked||counts.failed||counts.skipped||(!only&&counts.unexecuted)))process.exitCode=1

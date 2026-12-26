@@ -21,3 +21,4 @@ dist/
 
 # Synthetic registration acceptance artifacts
 /test-results/registration-*/
+/test-results/regression/

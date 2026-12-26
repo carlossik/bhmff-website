@@ -1,0 +1,37 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,readFileSync,statSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {chromium} from 'playwright'
+import {report} from './report.mjs'
+import {withEvidence} from './evidence.mjs'
+import catalogue from './catalogue.mjs'
+
+test('partial runs never imply release acceptance and JUnit preserves blocked vs skipped',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'thq-report-'))
+    const state=['passed','failed','skipped','blocked']
+    const summary=report(dir,{commit:'synthetic',environment:'local'},catalogue,state.map((status,i)=>({id:catalogue[i].id,status})))
+    assert.equal(summary.unexecuted,catalogue.length-4)
+    const xml=readFileSync(join(dir,'junit.xml'),'utf8')
+    for(const tag of ['failure type="failed"','skipped type="skipped"','error type="blocked"','skipped type="unexecuted"'])assert.ok(xml.includes(tag))
+    assert.equal(JSON.parse(readFileSync(join(dir,'matrix.json'),'utf8')).readiness,'blocked')
+})
+test('synthetic failure retains a screenshot and trace before page close',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'thq-evidence-'))
+    const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME})
+    const original=process.env.THQ_SYNTHETIC_EVIDENCE
+    try{
+        const page=await browser.newPage()
+        process.env.THQ_SYNTHETIC_EVIDENCE=dir
+        await assert.rejects(withEvidence(page,'failure',async()=>{
+            await page.setContent('<h1>Local fixture</h1>')
+            throw Error('Synthetic assertion')
+        }),/Synthetic assertion/)
+        for(const ext of ['png','zip'])assert.ok(statSync(join(dir,'failure.'+ext)).size>0)
+    }finally{
+        if(original===undefined)delete process.env.THQ_SYNTHETIC_EVIDENCE
+        else process.env.THQ_SYNTHETIC_EVIDENCE=original
+        await browser.close()
+    }
+})

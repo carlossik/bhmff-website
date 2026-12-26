@@ -1,3 +1,4 @@
+import {withEvidence} from '../regression/evidence.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
@@ -64,6 +65,7 @@ test('REC-001 and REC-003 desktop and mobile staff actions use selected subjects
         browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME})
         for(const width of [390,1366]){
             const page=await browser.newPage({viewport:{width,height:844}})
+            await withEvidence(page,'staff-'+width,async()=>{
             page.setDefaultTimeout(10000)
             const errors=[]
             page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
@@ -111,6 +113,7 @@ test('REC-001 and REC-003 desktop and mobile staff actions use selected subjects
                 assert.equal(await page.evaluate(()=>Boolean(window.refreshed)),approve)
             }
             assert.deepEqual(errors,[])
+            })
             await page.close()
         }
     } finally {await browser?.close();await server.close()}
