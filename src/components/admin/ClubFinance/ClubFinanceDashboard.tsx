@@ -1,3 +1,4 @@
+import { FinanceTrend } from './FinanceTrend'
 import { loadFinanceReport } from './financeReport'
 import { ManualClaims } from './ManualClaims'
 import { PaymentRequestDraft } from './PaymentRequestDraft'
@@ -13,14 +14,12 @@ import {
 } from 'react'
 import {
     Banknote,
-    BarChart3,
     BrainCircuit,
     CircleAlert,
     CircleCheck,
     CreditCard,
     Download,
     FileText,
-    HandCoins,
     LoaderCircle,
     BellRing,
     MessageSquareText,
@@ -28,10 +27,7 @@ import {
     ReceiptText,
     RefreshCw,
     Search,
-    TrendingDown,
-    TrendingUp,
     Trash2,
-    WalletCards,
     X,
 } from 'lucide-react'
 
@@ -1833,14 +1829,6 @@ export function ClubFinanceDashboard() {
     }
 
     const summary = dashboard?.summary
-    const maxTrend = Math.max(
-        1,
-        ...(dashboard?.trend ?? []).flatMap((point) => [
-            point.total_income,
-            point.expenses,
-        ]),
-    )
-
     const intelligence = summary
         ? [
             summary.overdueTotal > 0
@@ -1875,7 +1863,7 @@ export function ClubFinanceDashboard() {
                                 {currentOrganisation.name} Finance
                             </h2>
                             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                                Track player fees, payments, income, expenses and member balances across your club and teams.
+                                Fees, payments and balances
                             </p>
                         </div>
 
@@ -1884,7 +1872,7 @@ export function ClubFinanceDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => void openPayment(null)}
-                                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008]"
+                                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]"
                                 >
                                     <CreditCard className="h-4 w-4" />
                                     Record payment
@@ -1951,10 +1939,10 @@ export function ClubFinanceDashboard() {
 
                 </div>
 
-                <nav className="flex gap-1 overflow-x-auto px-3 py-3 lg:px-5">
+                <nav aria-label="Finance" className="grid grid-cols-3 gap-1 p-2 sm:grid-cols-4 xl:flex xl:flex-wrap">
                     {([
                         ['overview', 'Overview'],
-                        ['charges', 'Fees & Dues'],
+                        ['charges', 'Fees & approvals'],
                         ['payments', 'Payments'],
                         ['income', 'Income'],
                         ['expenses', 'Expenses'],
@@ -1968,18 +1956,18 @@ export function ClubFinanceDashboard() {
                                 value === 'income' ||
                                 value === 'expenses' ||
                                 value === 'receipts' ||
-                                value === 'reports'
+                                value === 'reports' || value === 'intelligence'
                             ),
                         )
                         .map(([value, title]) => (
                         <button
                             key={value}
                             type="button"
-                            onClick={() => setTab(value)}
+                            aria-current={tab === value ? "page" : undefined} onClick={() => setTab(value)}
                             className={classNames(
-                                'whitespace-nowrap rounded-xl px-4 py-2 text-sm font-black transition',
+                                'min-h-11 rounded-2xl px-2 py-2 text-xs font-bold transition sm:text-sm',
                                 tab === value
-                                    ? 'bg-[#8cf566] text-[#061008]'
+                                    ? 'bg-[#d6fa69] text-[#061008]'
                                     : 'text-slate-400 hover:bg-white/5 hover:text-white',
                             )}
                         >
@@ -2011,10 +1999,13 @@ export function ClubFinanceDashboard() {
             {tab === 'overview' && dashboard?.currencyWarning && (
                 <div className="space-y-4">
                     <p role="status">{dashboard.currencyWarning}</p>
-                    <RecentFinanceExpenses expenses={dashboard.recentExpenses} />
+                    {fullFinanceAccess && <RecentFinanceExpenses expenses={dashboard.recentExpenses} />}
                 </div>
             )}
 
+            {tab === 'overview' && summary && dashboard && (fullFinanceAccess
+                ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={setTab} />
+                : <p className="rounded-2xl border border-white/15 p-4">Outstanding fees {money(summary.outstandingTotal,currency)} · Overdue {money(summary.overdueTotal,currency)}</p>)}
             {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
                 <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
                     organisationName={currentOrganisation.name} currency={currency}
@@ -2044,51 +2035,6 @@ export function ClubFinanceDashboard() {
             )}
             {tab === 'overview' && summary && (
                 <div className="space-y-5">
-                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                        {[
-                            {
-                                title: 'Fees collected',
-                                value: money(summary.totalCollected, currency),
-                                detail: selectedTeamId
-                                    ? 'Player fees collected for this team'
-                                    : 'Player fees collected in the selected season',
-                                icon: WalletCards,
-                            },
-                            {
-                                title: 'Income this month',
-                                value: money(summary.incomeThisMonth, currency),
-                                detail: `Collection rate ${summary.collectionRate.toFixed(1)}%`,
-                                icon: TrendingUp,
-                            },
-                            {
-                                title: 'Expenses this month',
-                                value: money(summary.expensesThisMonth, currency),
-                                detail: 'Club and team expenditure',
-                                icon: TrendingDown,
-                            },
-                            {
-                                title: 'Outstanding',
-                                value: money(summary.outstandingTotal, currency),
-                                detail: `${summary.membersOwing} member${summary.membersOwing === 1 ? '' : 's'} owing`,
-                                icon: HandCoins,
-                            },
-                        ].map((card) => (
-                            <article key={card.title} className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                        {card.title}
-                                    </span>
-                                    <card.icon className="h-5 w-5 text-[#8cf566]" />
-                                </div>
-                                <div className="mt-3 text-2xl font-black text-white">
-                                    {card.value}
-                                </div>
-                                <p className="mt-2 text-xs text-slate-400">
-                                    {card.detail}
-                                </p>
-                            </article>
-                        ))}
-                    </div>
 
                     <div className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
                         <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
@@ -2118,7 +2064,7 @@ export function ClubFinanceDashboard() {
                                             type="button"
                                             onClick={openAllOverdueReminders}
                                             disabled={overdueCommunicationStats.contactable === 0}
-                                            className="inline-flex items-center gap-2 rounded-lg border border-[#8cf566]/25 bg-[#8cf566]/10 px-3 py-1.5 text-xs font-black text-[#8cf566] transition hover:bg-[#8cf566]/15 disabled:cursor-not-allowed disabled:opacity-45"
+                                            className="inline-flex items-center gap-2 rounded-lg border border-[#8cf566]/25 bg-[#d6fa69]/10 px-3 py-1.5 text-xs font-black text-[#8cf566] transition hover:bg-[#d6fa69]/15 disabled:cursor-not-allowed disabled:opacity-45"
                                         >
                                             <BellRing className="h-3.5 w-3.5" />
                                             Remind all overdue ({overdueCommunicationStats.total})
@@ -2200,7 +2146,7 @@ export function ClubFinanceDashboard() {
                                                                     currency,
                                                                     createdAt: '',
                                                                 })}
-                                                                className="rounded-lg border border-[#8cf566]/20 bg-[#8cf566]/10 px-3 py-1.5 text-xs font-black text-[#8cf566]"
+                                                                className="rounded-lg border border-[#8cf566]/20 bg-[#d6fa69]/10 px-3 py-1.5 text-xs font-black text-[#8cf566]"
                                                             >
                                                                 Record payment
                                                             </button>
@@ -2221,42 +2167,9 @@ export function ClubFinanceDashboard() {
                             </div>
                         </section>
 
-                        <RecentFinanceExpenses expenses={dashboard.recentExpenses} />
+                        {fullFinanceAccess && <RecentFinanceExpenses expenses={dashboard.recentExpenses} />}
                     </div>
 
-                    <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                        <div className="flex items-center gap-2">
-                            <BarChart3 className="h-5 w-5 text-[#8cf566]" />
-                            <h3 className="text-lg font-black text-white">
-                                Income vs expenses — last 6 months
-                            </h3>
-                        </div>
-                        <div className="mt-6 grid grid-cols-6 gap-3">
-                            {(dashboard.trend ?? []).map((point) => (
-                                <div key={point.month_start} className="min-w-0">
-                                    <div className="flex h-44 items-end justify-center gap-1 rounded-xl bg-black/20 px-2 py-3">
-                                        <div
-                                            title={`Income ${money(point.total_income, currency)}`}
-                                            className="w-3 rounded-t bg-[#8cf566]"
-                                            style={{ height: `${Math.max(3, (point.total_income / maxTrend) * 100)}%` }}
-                                        />
-                                        <div
-                                            title={`Expenses ${money(point.expenses, currency)}`}
-                                            className="w-3 rounded-t bg-amber-300"
-                                            style={{ height: `${Math.max(3, (point.expenses / maxTrend) * 100)}%` }}
-                                        />
-                                    </div>
-                                    <p className="mt-2 truncate text-center text-xs font-bold text-slate-500">
-                                        {new Date(`${point.month_start}T12:00:00`).toLocaleDateString('en-GB', { month: 'short' })}
-                                    </p>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="mt-3 flex gap-4 text-xs font-bold text-slate-400">
-                            <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-[#8cf566]" /> Income</span>
-                            <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-sm bg-amber-300" /> Expenses</span>
-                        </div>
-                    </section>
                 </div>
             )}
 
@@ -2281,7 +2194,7 @@ export function ClubFinanceDashboard() {
                                 <button
                                     type="button"
                                     onClick={() => openFeeRule()}
-                                    className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008]"
+                                    className="inline-flex items-center gap-2 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]"
                                 >
                                     <Plus className="h-4 w-4" /> Add
                                 </button>
@@ -2408,7 +2321,7 @@ export function ClubFinanceDashboard() {
                 <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex items-center justify-between gap-4">
                         <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Collections</p><h3 className="mt-1 text-xl font-black text-white">Payments received</h3></div>
-                        {canCollectPayments && <button type="button" onClick={() => void openPayment(null)} className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Record payment</button>}
+                        {canCollectPayments && <button type="button" onClick={() => void openPayment(null)} className="inline-flex items-center gap-2 rounded-xl bg-[#d6fa69] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Record payment</button>}
                     </div>
                     <div className="mt-5 overflow-x-auto">
                         <table className="min-w-full text-left text-sm">
@@ -2449,7 +2362,7 @@ export function ClubFinanceDashboard() {
                                                 <button
                                                     type="button"
                                                     onClick={() => void openMatchPayment(payment)}
-                                                    className="rounded-lg border border-[#8cf566]/30 px-3 py-2 text-xs font-black text-[#8cf566] hover:bg-[#8cf566]/10"
+                                                    className="rounded-lg border border-[#8cf566]/30 px-3 py-2 text-xs font-black text-[#8cf566] hover:bg-[#d6fa69]/10"
                                                 >
                                                     Match payment
                                                 </button>
@@ -2468,14 +2381,14 @@ export function ClubFinanceDashboard() {
 
             {tab === 'income' && (
                 <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Non-member income</p><h3 className="mt-1 text-xl font-black text-white">Sponsorship, grants & fundraising</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('income')} className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Add income</button>}</div>
+                    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Non-member income</p><h3 className="mt-1 text-xl font-black text-white">Sponsorship, grants & fundraising</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('income')} className="inline-flex items-center gap-2 rounded-xl bg-[#d6fa69] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Add income</button>}</div>
                     {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide income is restricted to treasurers, finance administrators and club super administrators.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Source</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Expected</th><th className="pb-3 pr-4">Received</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{income.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.incomeDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.sourceName}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 text-slate-300">{money(item.amountExpected, item.currency)}</td><td className="py-3 pr-4 font-black text-emerald-300">{money(item.amountReceived, item.currency)}</td><td className="py-3"><StatusBadge status={item.status} label={label(item.status)} theme="dark" /></td></tr>)}{income.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No other income recorded yet.</td></tr>}</tbody></table></div>}
                 </section>
             )}
 
             {tab === 'expenses' && (
                 <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Expenditure</p><h3 className="mt-1 text-xl font-black text-white">Club & team expenses</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('expense')} className="inline-flex items-center gap-2 rounded-xl bg-[#8cf566] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Log expense</button>}</div>
+                    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Expenditure</p><h3 className="mt-1 text-xl font-black text-white">Club & team expenses</h3></div>{fullFinanceAccess && <button type="button" onClick={() => setModal('expense')} className="inline-flex items-center gap-2 rounded-xl bg-[#d6fa69] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Log expense</button>}</div>
                     {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide expenditure is private and restricted to full finance roles.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Description</th><th className="pb-3 pr-4">Supplier</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Amount</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{expenses.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.expenseDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.description}</td><td className="py-3 pr-4 text-slate-300">{item.supplierName ?? '—'}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 font-black text-white">{money(item.amount + item.taxAmount, item.currency)}</td><td className="py-3"><StatusBadge status={item.status} label={label(item.status)} theme="dark" /></td></tr>)}{expenses.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No expenses recorded yet.</td></tr>}</tbody></table></div>}
                 </section>
             )}
@@ -2544,22 +2457,23 @@ export function ClubFinanceDashboard() {
                 <section className="space-y-5 rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Finance reporting</p><h3 className="mt-1 text-xl font-black text-white">Income, expenses & outstanding balances</h3></div>
-                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
+                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
                     </div>
-                    {report ? <div className="grid gap-5 lg:grid-cols-3"><ReportCard title="Income by category" rows={report.incomeByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Expenses by category" rows={report.expensesByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Outstanding balances" rows={report.outstandingBalances.slice(0, 10).map((item) => ({ label: item.playerName, value: money(item.outstandingAmount, report.currency) }))} /></div> : <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center"><FileText className="mx-auto h-8 w-8 text-slate-600" /><p className="mt-3 text-sm font-semibold text-slate-400">Generate a report for the selected club, season and team scope.</p></div>}
+                    {report && <><FinanceTrend points={report.trend} currency={report.currency} /><p className="text-sm text-slate-300">Date filters apply to categories. The chart shows recent months and balances are current.</p></>}
+                    {report ? <div className="grid gap-5 lg:grid-cols-3"><ReportCard title="Other income by category" rows={report.incomeByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Expenses by category" rows={report.expensesByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Outstanding balances" rows={report.outstandingBalances.slice(0, 10).map((item) => ({ label: item.playerName, value: money(item.outstandingAmount, report.currency) }))} /></div> : <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center"><FileText className="mx-auto h-8 w-8 text-slate-600" /><p className="mt-3 text-sm font-semibold text-slate-400">Generate a report for the selected club, season and team scope.</p></div>}
                 </section>
             )}
 
-            {tab === 'intelligence' && summary && (
+            {tab === 'intelligence' && fullFinanceAccess && summary && (
                 <section className="overflow-hidden rounded-3xl border border-[#8cf566]/20 bg-[radial-gradient(circle_at_top_right,rgba(140,245,102,0.12),transparent_40%),#08120c]">
                     <div className="border-b border-white/10 p-6 lg:p-7">
                         <div className="flex items-start gap-4">
-                            <div className="rounded-2xl bg-[#8cf566] p-3 text-[#061008]"><BrainCircuit className="h-6 w-6" /></div>
+                            <div className="rounded-2xl bg-[#d6fa69] p-3 text-[#061008]"><BrainCircuit className="h-6 w-6" /></div>
                             <div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#8cf566]">AI Finance briefing</p><h3 className="mt-1 text-2xl font-black text-white">Your finance snapshot</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">A quick summary of member payments, money coming in and club spending, highlighting anything that may need your attention.</p></div>
                         </div>
                     </div>
                     <div className="grid gap-4 p-6 lg:grid-cols-2 lg:p-7">
-                        {intelligence.map((item, index) => <article key={item} className="rounded-2xl border border-white/10 bg-black/20 p-5"><div className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#8cf566]/10 text-xs font-black text-[#8cf566]">{index + 1}</span><p className="text-sm font-semibold leading-6 text-slate-200">{item}</p></div></article>)}
+                        {intelligence.map((item, index) => <article key={item} className="rounded-2xl border border-white/10 bg-black/20 p-5"><div className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#d6fa69]/10 text-xs font-black text-[#8cf566]">{index + 1}</span><p className="text-sm font-semibold leading-6 text-slate-200">{item}</p></div></article>)}
                     </div>
                 </section>
             )}
@@ -2724,7 +2638,7 @@ export function ClubFinanceDashboard() {
                                             ))
                                         }
                                         onClick={submitModal}
-                                        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-black disabled:cursor-not-allowed disabled:opacity-50 ${modal === 'remove_rule' ? 'bg-red-400 text-[#160606] hover:bg-red-300' : 'bg-[#8cf566] text-[#061008]'}`}
+                                        className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-black disabled:cursor-not-allowed disabled:opacity-50 ${modal === 'remove_rule' ? 'bg-red-400 text-[#160606] hover:bg-red-300' : 'bg-[#d6fa69] text-[#061008]'}`}
                                     >
                                         {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
                                         {saving ? 'Saving...' : modalPrimaryTitle}
@@ -3102,7 +3016,7 @@ function ExpenseForm(props: { referenceData: ClubFinanceReferenceData; categoryI
         </div>
         <Field title="Description"><input value={props.description} onChange={(event) => props.setDescription(event.target.value)} className={inputClass} /></Field>
         <Field title="Amount"><input type="number" min="0" step="0.01" value={props.amount} onChange={(event) => props.setAmount(event.target.value)} className={inputClass} /></Field>
-        <Field title="Receipt (optional)"><input type="file" accept="image/*,application/pdf" onChange={(event) => props.setReceiptFile(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-white/10 bg-[#050d08] px-3 py-3 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-[#8cf566] file:px-3 file:py-2 file:text-xs file:font-black file:text-[#061008]" />{props.receiptFile && <p className="mt-2 text-xs text-slate-500">Selected: {props.receiptFile.name}</p>}</Field>
+        <Field title="Receipt (optional)"><input type="file" accept="image/*,application/pdf" onChange={(event) => props.setReceiptFile(event.target.files?.[0] ?? null)} className="block w-full rounded-xl border border-white/10 bg-[#050d08] px-3 py-3 text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-[#d6fa69] file:px-3 file:py-2 file:text-xs file:font-black file:text-[#061008]" />{props.receiptFile && <p className="mt-2 text-xs text-slate-500">Selected: {props.receiptFile.name}</p>}</Field>
         <p className="text-xs leading-5 text-slate-500">Any receipt you upload will be saved with this expense and available in the Receipts section.</p>
     </>
 }
@@ -3168,7 +3082,7 @@ function ChargeForm(props: {
                         className={classNames(
                             'rounded-2xl border p-4 text-left transition',
                             props.kind === 'dues'
-                                ? 'border-[#8cf566]/60 bg-[#8cf566]/10'
+                                ? 'border-[#8cf566]/60 bg-[#d6fa69]/10'
                                 : 'border-white/10 bg-black/15 hover:border-white/20',
                             props.editing && 'cursor-not-allowed opacity-70',
                         )}
@@ -3183,7 +3097,7 @@ function ChargeForm(props: {
                         className={classNames(
                             'rounded-2xl border p-4 text-left transition',
                             props.kind === 'match_sub'
-                                ? 'border-[#8cf566]/60 bg-[#8cf566]/10'
+                                ? 'border-[#8cf566]/60 bg-[#d6fa69]/10'
                                 : 'border-white/10 bg-black/15 hover:border-white/20',
                             props.editing && 'cursor-not-allowed opacity-70',
                         )}
@@ -3309,12 +3223,12 @@ function ChargeForm(props: {
             )}
 
             {props.kind === 'dues' && (
-                <div className="rounded-xl border border-[#8cf566]/15 bg-[#8cf566]/5 p-4 text-xs leading-5 text-slate-300">
+                <div className="rounded-xl border border-[#8cf566]/15 bg-[#d6fa69]/5 p-4 text-xs leading-5 text-slate-300">
                     Saving this rule applies it to the team, not to one selected player. Current member balances are created automatically and new payments are matched to the appropriate member afterwards.
                 </div>
             )}
             {props.kind === 'match_sub' && (
-                <div className="rounded-xl border border-[#8cf566]/15 bg-[#8cf566]/5 p-4 text-xs leading-5 text-slate-300">
+                <div className="rounded-xl border border-[#8cf566]/15 bg-[#d6fa69]/5 p-4 text-xs leading-5 text-slate-300">
                     The rule sets the normal match contribution for this team. A specific fixture and player are linked when a payment or matchday obligation is recorded.
                 </div>
             )}
