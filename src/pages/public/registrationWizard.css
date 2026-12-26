@@ -207,6 +207,11 @@
     border-color: var(--registration-pending);
 }
 
+.registration-wizard .registration-address-heading {
+    padding-inline-start: 0.625rem;
+    border-inline-start: 0.25rem solid var(--registration-accent);
+}
+
 .registration-wizard { accent-color: var(--registration-accent); }
 .registration-wizard :is(input:not([type=radio],[type=checkbox]),select,textarea) {
     background-color: var(--registration-input);

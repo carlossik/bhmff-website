@@ -164,6 +164,18 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             const under18 = new Date()
             under18.setUTCFullYear(under18.getUTCFullYear() - 14)
             const youthDob = under18.toISOString().slice(0,10)
+            const address = page.getByRole('group', { name:youth ? 'Player residential address' : 'Your residential address' })
+            const heading = await address.locator('legend').evaluate(legend => {
+                const card = legend.closest('.registration-address-fields').getBoundingClientRect()
+                const title = legend.getBoundingClientRect()
+                return { inset:title.top-card.top, width:title.right-card.left, cardWidth:card.width,
+                    accent:getComputedStyle(legend).borderInlineStartColor }
+            })
+            assert.ok(heading.inset >= 12 && heading.width <= heading.cardWidth)
+            assert.equal(heading.accent,'rgb(163, 230, 53)')
+            if (screenshots && journey !== 'veterans') {
+                await address.locator('..').screenshot({ path:resolve(screenshots,journey+'-address.png') })
+            }
             await page.getByLabel('Postcode',{exact:true}).fill('SW1A 1AA')
             await page.getByLabel('Address line 1').fill('1 Example Street')
             await page.getByLabel('Town or city').fill('London')
