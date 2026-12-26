@@ -131,7 +131,7 @@ jobs:
           grant select, insert on public.communication_contacts to authenticated;
           grant select, insert, update on public.competitions, public.fixtures, public.results to authenticated;
           grant select, insert on public.competition_teams, public.venues to authenticated;
-          grant select on public.fixtures, public.public_results to anon;
+          grant select on public.competitions, public.fixtures, public.public_results to anon;
           grant select on public.public_results to authenticated;
           do $$ begin
             if not exists (select from pg_policies where schemaname='public' and tablename='fixtures'
