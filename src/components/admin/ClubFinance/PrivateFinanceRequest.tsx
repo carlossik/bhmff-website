@@ -56,27 +56,71 @@ export function PrivateFinanceRequest(){
     </main>
 }
 
-export function RequestPreview({charge,club,team}:{charge:ClubFinanceCharge;club:string;team?:string}){
+type Preview = Parameters<typeof financeRequestMessage>[0] & {
+    eligible:number
+    pending:boolean
+    current:string|null
+    replacement:{version:string|null; label:string; provider:string; host:string; route:string}|null
+    history:{at:string;reason:string;actor:string;balance:number;version:string}[]
+}
+
+export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
     const [open,show]=useState(false)
-    const [preview,setPreview]=useState<{issue:string;reference:string;eligible:number}|null>()
+    const [preview,setPreview]=useState<Preview|null>()
+    const [busy,setBusy]=useState(false)
+    const [notice,setNotice]=useState('')
+    const [reason,setReason]=useState('')
+    async function load(reissue=false) {
+        if(busy) return
+        const scope={p_org:charge.organisationId,p_charge:charge.id}
+        setBusy(true)
+        show(true)
+        setNotice('')
+        if(!reissue) setPreview(undefined)
+        try {
+            const result=reissue && preview
+                ? await supabase.rpc('reissue_finance_request',{...scope,p_previous:preview.issue,
+                    p_version:preview.replacement?.version,p_balance:preview.amount,p_reason:reason.trim()})
+                : await supabase.rpc('finance_request_preview',scope)
+            if(result.error) throw result.error
+            setPreview(result.data)
+            if(reissue) setNotice('New private link issued. The previous link is disabled. No message was sent.')
+        } catch {
+            setPreview(null)
+            setNotice('Could not confirm this request. Check the history, balance and approval. Sign in again if your session is over 15 minutes old.')
+        } finally {
+            setReason('')
+            setBusy(false)
+        }
+    }
+    const target=preview?.replacement
     return <>
-        <button className="text-xs font-bold text-lime-200" onClick={async()=>{
-            show(true)
-            setPreview(undefined)
-            try {
-                const result=await supabase.rpc('finance_request_preview',{p_org:charge.organisationId,p_charge:charge.id})
-                setPreview(result.error?null:result.data)
-            } catch {setPreview(null)}
-        }}>Request details</button>
-        {open && <Modal title="Payment request" onClose={()=>show(false)}>
+        <button className="text-xs font-bold text-lime-200" onClick={()=>load()}>Request details</button>
+        {open && <Modal title="Payment request" onClose={()=>{if(!busy){show(false);setReason('')}}}>
+            {notice && <p role="status" className="mb-3 text-lime-200">{notice}</p>}
             {preview===undefined?'Loading…':!preview?'No private issue available.':<>
                 <p className="mb-3">Verified recipients · {preview.eligible}. Dispatch disabled.</p>
-                {preview.eligible>0 && <iframe title="Private email preview" sandbox="" referrerPolicy="no-referrer"
-                    className="h-[60vh] w-full rounded-2xl border-0" tabIndex={-1}
-                    srcDoc={financeRequestMessage({club,team,issue:preview.issue,title:charge.description||'Payment request',
-                        due:charge.dueDate!,currency:charge.currency,amount:charge.outstandingAmount,
-                        player:charge.playerName,reference:preview.reference}).html.replace(/ href="[^"]*"/,'')}/>}
-                <p className="mt-2 break-all">{preview.reference} · Email preview only</p>
+                <p className="mb-2 break-all">{preview.reference} · {formatCurrency(preview.amount,preview.currency)}</p>
+                {preview.pending ? <p>Awaiting independent payment verification. Reissue and reminders paused.</p> :
+                    preview.eligible>0 && <>
+                        {target?.version ? <form className="mb-3 space-y-2 rounded-xl border border-white/20 p-3" onSubmit={e=>{e.preventDefault();void load(true)}}>
+                            <h3 className="font-bold">Replace private link</h3>
+                            <p>{preview.current===target.version?'Same approved destination':'New approved destination'} · {target.label} · {target.provider} · {target.host} · {target.route.slice(-8)}</p>
+                            <p>The old link will stop working. The payment reference, charge and verified audience stay unchanged.</p>
+                            <label className="block">Reason for reissue
+                                <input required minLength={3} maxLength={160} value={reason} disabled={busy}
+                                    className="block w-full rounded-xl border border-white/20 bg-black/30 p-2"
+                                    onChange={e=>setReason(e.target.value)}/>
+                            </label>
+                            <button disabled={busy || reason.trim().length<3} className="rounded-full bg-lime-300 px-4 py-2 text-black disabled:opacity-50">Reissue private link</button>
+                        </form>:<p>No compatible approved destination. Manual collection remains available.</p>}
+                        <iframe title="Private email preview" sandbox="" referrerPolicy="no-referrer"
+                            className="h-[60vh] w-full rounded-2xl border-0" tabIndex={-1}
+                            srcDoc={financeRequestMessage(preview).html.replace(/ href="[^"]*"/,'')}/>
+                    </>}
+                <details><summary>Reissue history ({preview.history.length})</summary>
+                    {preview.history.map(h=><p key={h.at} className="break-words">{new Date(h.at).toLocaleString()} · {h.reason} · {formatCurrency(h.balance,preview.currency)} · Issued by {h.actor.slice(-8)} · Version {h.version.slice(-8)}</p>)}
+                </details>
             </>}
         </Modal>}
     </>

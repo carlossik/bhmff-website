@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     CommunicationComposerModal:"export const CommunicationComposerModal=()=>null",
-    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_request_preview')return {data:{issue:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -85,6 +85,13 @@ test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operatio
                 const frame=page.frameLocator('iframe')
                 await frame.getByText('Subscription').waitFor()
                 assert.equal(await frame.locator('[href]').count(),0)
+                const replace=page.getByRole('button',{name:'Reissue private link'})
+                assert.ok(await replace.isDisabled())
+                await page.getByLabel('Reason for reissue').fill('Verified replacement')
+                await replace.click()
+                await page.getByText(/New private link issued/).waitFor()
+                await page.getByText('Reissue history (1)').click()
+                await page.getByText(/Verified replacement/).waitFor()
                 await page.goto(base+'/fixture?private#'+'a'.repeat(36))
                 await page.getByText('THQ-0001').waitFor()
                 assert.ok(await page.getByRole('button',{name:/Pay .*30/}).isDisabled())
