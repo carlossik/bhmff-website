@@ -662,6 +662,22 @@ export const clubFinanceService = {
         return response.charges
     },
 
+    async createPaymentRequests(input: {
+        organisationId: string
+        requestId: string
+        currency: string
+        squadMemberIds: string[]
+        description: string
+        amountDue: number
+        dueDate: string
+    }): Promise<string[]> {
+        const response = await invoke<{ chargeIds: string[] }>('club-finance-charges', {
+            action: 'create_requests',
+            ...input,
+        })
+        return response.chargeIds
+    },
+
     async createCharge(
         input: CreateClubFinanceChargeInput,
     ): Promise<string> {
