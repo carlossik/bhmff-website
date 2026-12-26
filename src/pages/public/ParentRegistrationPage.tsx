@@ -1,3 +1,4 @@
+import { RegistrationSignature, type SignatureImage, type SignatureMethod } from './RegistrationSignature'
 import { PlayerIdentifierField, usePlayerIdentifierScheme } from '../../components/common/PlayerIdentifier'
 import { ReviewFields, ReviewSection } from './RegistrationReviewSummary'
 import { RelationshipSelect } from '../../components/common/RelationshipSelect'
@@ -156,9 +157,24 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         goTo(destination)
     }
 
+    const [signatureImage,setSignatureImage] = useState<SignatureImage | null>(null)
+    const [signatureMethod,setSignatureMethod] = useState<SignatureMethod>('type')
+    const signatureSubject = JSON.stringify([context?.declarationId,context?.declarationText,draft.first,draft.last,
+        draft.dob,draft.guardian,draft.mobile,draft.relationship,draft.email,draft.whatsapp,draft.publicity,
+        sex,identifier,applicantEmail,whatsappNumber,sharedMobile,preference])
+    useEffect(()=>{
+        if (editSnapshot) return
+        setDraft(current=>current.authority || current.signature ? {...current,authority:false,signature:''} : current)
+        setSignatureImage(null)
+        setSignatureMethod('type')
+    },[signatureSubject,photo])
     function returnToReview(save: boolean) {
         if (!save) editSnapshot?.()
-        else setDraft(current => ({ ...current, authority:false, signature:'' }))
+        else {
+            setDraft(current => ({ ...current, authority:false, signature:'' }))
+            setSignatureImage(null)
+            setSignatureMethod('type')
+        }
         setEditSnapshot(null)
         goTo(3)
     }
@@ -224,7 +240,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
         }
         if (editSnapshot) { returnToReview(true); return }
         if (step < steps.length - 1) { goTo(step + 1); return }
-        if (!draft.signature.trim()) { setError('Enter your full name as your signature.'); return }
+        if (!draft.signature.trim() || (signatureMethod!=='type' && !signatureImage)) { setError('Enter your full name as your signature.'); return }
         submitting.current = true
         setBusy(true)
         setError('')
@@ -239,8 +255,9 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 }
                 setPhotoUploaded(true)
             }
-            const { data, error: failure } = await supabase.rpc(identifierScheme ? 'submit_individual_registration_with_external_identifier' : 'submit_individual_registration_with_participant_sex', {
+            const { data, error: failure } = await supabase.rpc(signatureImage ? 'submit_individual_registration_with_signature_image' : identifierScheme ? 'submit_individual_registration_with_external_identifier' : 'submit_individual_registration_with_participant_sex', {
                 ...(identifierScheme && { p_identifier: identifier.trim() || null }),
+                ...(signatureImage && { p_signature_image: signatureImage }),
                 p_sex: sex,
                 p_applicant_email: applicantEmail,
                 p_secret: secret, p_request: request, p_declaration: context.declarationId,
@@ -417,7 +434,9 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                         <p className="mt-2 text-sm text-[var(--registration-progress-muted)]">The submission time is recorded when you sign.</p>
                     </section>
                     <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> {adult ? 'I am at least 18, am registering myself and confirm these details are accurate.' : 'I am authorised to register this child and confirm the details are accurate.'}</label>
-                    <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
+                    <RegistrationSignature label="Type your full name to sign" field={field} name={draft.signature}
+                        onName={name=>change('signature',name)} image={signatureImage} onImage={setSignatureImage}
+                        method={signatureMethod} onMethod={setSignatureMethod} />
                 </div>}
                 <footer className="flex justify-between gap-3 border-t border-[var(--registration-pending)] pt-4">
                     {(step > 0 || editSnapshot) && <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => editSnapshot ? returnToReview(false) : goTo(step - 1)}>{editSnapshot ? 'Cancel and return to review' : 'Back'}</button>}

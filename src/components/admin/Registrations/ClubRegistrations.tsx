@@ -13,6 +13,7 @@ import { StaffRegistrationCorrection } from './StaffRegistrationCorrection'
 import { Check } from 'lucide-react'
 import '../../../pages/public/registrationWizard.css'
 import { PublicRegistrationReview } from './PublicRegistrationReview'
+import { RegistrationSignatureEvidence } from './RegistrationSignatureEvidence'
 import { useEffect, useState, type FormEvent } from 'react'
 import { PrivateRegistrationPhoto } from './PrivateRegistrationPhoto'
 import { StatusBadge } from '../../ui/StatusBadge'
@@ -453,6 +454,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             }), () => setSelected(''))
                         }} />}
                     <h4 className="text-xl font-bold">Application review</h4>
+                    <RegistrationSignatureEvidence key={application.id} organisationId={organisationId} submissionId={application.id} />
                     {eligibility?.discrepant && <div role="status" className="rounded-xl border border-amber-700 p-4">
                         <p className="font-semibold">Age eligibility requires review</p>
                         <p>{eligibility.description}</p>
