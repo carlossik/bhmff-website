@@ -5,15 +5,16 @@ const fs = require('fs'),
     { execFileSync } = require('node:child_process')
 const env = process.env
 const url = env.API_URL
-const fcfs = process.argv.includes('--fcfs-local')
-assert.equal(url, fcfs ? 'http://127.0.0.1:59321' : 'http://127.0.0.1:58321')
+const isolated = process.argv.includes('--isolated-local')
+const fcfs = isolated || process.argv.includes('--fcfs-local')
+assert.equal(url, isolated ? 'http://127.0.0.1:60321' : fcfs ? 'http://127.0.0.1:59321' : 'http://127.0.0.1:58321')
 const sql = (input) =>
     execFileSync(
         'docker',
         [
             'exec',
             '-i',
-            fcfs ? 'supabase_db_thq-rec-auth-080' : 'supabase_db_thq-contest-060-uat',
+            isolated ? 'supabase_db_thq-basketball-regression-uat' : fcfs ? 'supabase_db_thq-rec-auth-080' : 'supabase_db_thq-contest-060-uat',
             'psql',
             '-qXAt',
             '-U',

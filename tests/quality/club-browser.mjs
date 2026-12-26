@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 
 export async function journey(mocks,run,local=null){
-    if(local)assert.ok(['http://127.0.0.1:59321','http://127.0.0.1:58321'].includes(local.url))
+    if(local)assert.ok(['http://127.0.0.1:60321','http://127.0.0.1:59321','http://127.0.0.1:58321'].includes(local.url))
     const server=await createServer({configFile:false,envFile:false,define:local?{
             'import.meta.env.VITE_SUPABASE_URL':JSON.stringify(local.url),
             'import.meta.env.VITE_SUPABASE_ANON_KEY':JSON.stringify(local.anon)
