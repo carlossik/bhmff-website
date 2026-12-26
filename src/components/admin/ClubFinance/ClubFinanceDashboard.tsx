@@ -1,3 +1,4 @@
+import { PaymentLinks } from './PaymentLinks'
 import { FinanceTrend } from './FinanceTrend'
 import { loadFinanceReport } from './financeReport'
 import { ManualClaims } from './ManualClaims'
@@ -59,6 +60,7 @@ type FinanceTab =
     | 'expenses'
     | 'receipts'
     | 'reports'
+    | 'links'
     | 'intelligence'
 
 type PaymentPurpose =
@@ -1944,6 +1946,7 @@ export function ClubFinanceDashboard() {
                         ['overview', 'Overview'],
                         ['charges', 'Fees & approvals'],
                         ['payments', 'Payments'],
+                        ['links','Payment links'],
                         ['income', 'Income'],
                         ['expenses', 'Expenses'],
                         ['receipts', 'Receipts'],
@@ -1956,7 +1959,7 @@ export function ClubFinanceDashboard() {
                                 value === 'income' ||
                                 value === 'expenses' ||
                                 value === 'receipts' ||
-                                value === 'reports' || value === 'intelligence'
+                                value === 'links' || value === 'reports' || value === 'intelligence'
                             ),
                         )
                         .map(([value, title]) => (
@@ -1996,6 +1999,7 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
+            {tab === 'links' && fullFinanceAccess && organisationId && <PaymentLinks key={organisationId} org={organisationId} refs={referenceData} />}
             {tab === 'overview' && dashboard?.currencyWarning && (
                 <div className="space-y-4">
                     <p role="status">{dashboard.currencyWarning}</p>

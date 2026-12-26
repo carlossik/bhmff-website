@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     CommunicationComposerModal:"export const CommunicationComposerModal=()=>null",
-    supabaseClient:"export const supabase={from:()=>{throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={rpc:async(n,p)=>{if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');return {data:{routes:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -65,10 +65,17 @@ test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operatio
                 }
                 assert.match(await page.locator('body').innerText(),/12,450/)
                 await page.getByRole('button',{name:/new payment request/i}).first().waitFor()
+                await page.getByRole('button',{name:'Payment links'}).click()
+                await page.getByRole('button',{name:'+ Add link'}).click()
+                await page.getByLabel('Link name').fill('Season fees')
+                await page.getByRole('button',{name:'Submit for review'}).click()
+                await page.getByText('Waiting for another reviewer').waitFor()
+                assert.equal(await page.getByRole('button',{name:'Approve',exact:true}).count(),0)
                 await page.goto(base+'/fixture?team_manager')
                 await page.getByText(/Outstanding fees.*2,340/).waitFor()
                 assert.equal(await page.getByText('Net income').count(),0)
                 assert.equal(await page.getByRole('button',{name:/new payment request/i}).count(),0)
+                assert.equal(await page.getByRole('button',{name:'Payment links'}).count(),0)
                 assert.deepEqual(errors,[])
             })
             await page.close()
