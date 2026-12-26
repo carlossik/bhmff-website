@@ -33,7 +33,8 @@ export async function recordRequests(context: ClubFinanceAccessContext, body: Re
     const { currency, user } = context
     const { data, error } = await context.client.from('club_player_charges').insert(members.map((member, index) => ({
         // One statement, one stable primary key. A retried batch conflicts atomically.
-        ...(index === 0 ? { id: requestId } : {}),
+        // PostgREST inserts null for missing keys in a heterogeneous batch.
+        id: index === 0 ? requestId : crypto.randomUUID(),
         metadata: { payment_request_id: requestId },
         organisation_id: organisationId,
         season_id: member.season_id,
