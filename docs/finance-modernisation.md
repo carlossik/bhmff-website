@@ -1,6 +1,6 @@
 # Finance candidate · implementation status
 
-Design baseline [45e20a7](https://github.com/carlossik/bhmff-website/tree/45e20a7df2196f4a3e46e7524df2df1ca6b4042d/docs/finance-proposal). No activation or production change. Codex 1 reported 110 and 111 live at 9619822. This follow-up requires separate approval for 112 and 113.
+Design baseline [45e20a7](https://github.com/carlossik/bhmff-website/tree/45e20a7df2196f4a3e46e7524df2df1ca6b4042d/docs/finance-proposal). No activation or production change. Codex 1 reported 110 and 111 live at 9619822. The latest read-only ledger check also found 112 and 113. This does not attest to frontend or function deployment.
 
 | Item | Candidate | Outstanding |
 | --- | --- | --- |
@@ -19,6 +19,6 @@ Design baseline [45e20a7](https://github.com/carlossik/bhmff-website/tree/45e20a
 
 ## Coordination
 
-Apply 112 then 113 only after approval and before the new frontend. Do not replay 110 or 111. No route seeds or Edge deployment needed for this increment. Keep 054 and 059 excluded. To roll back, revert the UI and retain the current read filters and rotation history. Restoring the 111 reader would reactivate superseded links. Suspend suspect destinations and never replay historical batches.
+Do not replay 110 through 113. Review 114 manual payment origin with the matching payments function and 115 notification permissions separately. No route seeds or Edge deployment needed for this increment. Keep 054 and 059 excluded. To roll back, revert the UI and retain the current read filters and rotation history. Restoring the 111 reader would reactivate superseded links. Suspend suspect destinations and never replay historical batches.
 
 Use tests/security/finance-approval-race.py on the synthetic 080 stack only. It creates two teams and retains synthetic audit fixtures. Run tests/quality/finance-destinations.sql and tests/quality/finance-private-requests.sql in that disposable fixture with authenticated staff, a reviewer and a squad. Both SQL tests roll back. The overview browser test covers Finance preview suppression and reissue. The registration-distribution browser test exercises ordinary email against mocked providers.

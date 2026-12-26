@@ -51,3 +51,12 @@ test('Every outline row maps once and missing or non-passing steps block accepta
     assert.equal(cucumberResult(output('passed'),example,1).status,'failed')
     assert.equal(cucumberResult(output('passed'),example,0).status,'passed')
 })
+
+import {coverage} from './coverage.mjs'
+test('owner report IDs are unique and check groups resolve without counting indirect coverage',()=>{
+    const scope=coverage(catalogue)
+    for(let i=1;i<=10;i++) assert.ok(scope.linked['CR-'+String(i).padStart(3,'0')].length)
+    assert.ok(scope.linked['FIN-005'].includes('finance-db'))
+    assert.ok(!scope.review.includes('tests/quality/parent-registration.browser.test.mjs'))
+    assert.throws(()=>coverage([{id:'broken',requirement:'CR-999'}]),/Unknown requirement/)
+})
