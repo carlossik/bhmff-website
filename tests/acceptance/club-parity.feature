@@ -5,3 +5,9 @@ Feature: Club management parity
     Given the synthetic acceptance environment is ready
     When staff select a team, refine recipients and review cash claims
     Then the scoped club workflow completes without external delivery
+
+  @FCFS-03 @FCFS-04
+  Scenario: FCFS-04 Training records distinguish responses and attendance
+    Given the synthetic acceptance environment is ready
+    When staff schedule recurring training and reconcile availability with attendance
+    Then the scoped club workflow completes without external delivery

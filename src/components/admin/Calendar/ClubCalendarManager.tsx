@@ -1,3 +1,4 @@
+import { AvailabilityRecord, TrainingReport } from "./TrainingRecords";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { CalendarContacts } from "./CalendarContacts";
 import {
@@ -65,7 +66,6 @@ export function ClubCalendarManager() {
   const { currentOrganisation, currentRole, profile } = useOrganisation();
   const org = currentOrganisation.id;
   const admin =
-    profile.isPlatformAdmin ||
     ["super_admin", "competition_manager"].includes(currentRole);
   const [teams, setTeams] = useState<Team[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
@@ -172,6 +172,7 @@ export function ClubCalendarManager() {
     }
   }, [org, start, end]);
   useEffect(() => {
+    detailRequest.current++;
     setSelected(null);
     setForm(null);
     setEditing(null);
@@ -292,6 +293,7 @@ export function ClubCalendarManager() {
       notes: e.notes,
       repeat: "none",
       until: "",
+      cutoff: e.rsvp_cutoff_minutes ?? 0,
       reminder: e.reminder_minutes?.toString() ?? "",
       email: e.reminder_channels.includes("email"),
       whatsapp: e.reminder_channels.includes("whatsapp"),
@@ -303,6 +305,7 @@ export function ClubCalendarManager() {
     setBusy(true);
     setError("");
     try {
+      if (form.end <= form.start) throw new Error("End time must be after the start.");
       if (editing) {
         await clubCalendarService.edit(editing, form);
         setNotice(
@@ -670,6 +673,7 @@ export function ClubCalendarManager() {
           </button>
         ))}
       </section>
+      <TrainingReport key={org} org={org} teams={teams} seasons={seasons}/>
       {admin && <CalendarContacts organisationId={org} teams={teams} />}
       {admin && (
         <details className="rounded-xl border border-white/10 p-4">
@@ -918,6 +922,14 @@ export function ClubCalendarManager() {
               </>
             )}
             <label className="text-sm">
+              RSVP closes before start
+              <select className={input} value={form.cutoff ?? 0}
+                onChange={e=>setForm({...form,cutoff:Number(e.target.value)})}>
+                {[...new Set([0,30,60,120,720,1440,2880,10080,form.cutoff ?? 0])].map(minutes=>
+                  <option key={minutes} value={minutes}>{!minutes?'At session start':minutes%60?minutes+' minutes':minutes/60+' hours'}</option>)}
+              </select>
+            </label>
+            <label className="text-sm">
               Reminder
               <select
                 className={input}
@@ -1141,6 +1153,8 @@ export function ClubCalendarManager() {
             <button type="button" className={button} aria-pressed={eventTab === "attendance"} onClick={() => setEventTab("attendance")}>Attendance ({recorded})</button>
           </nav>
           {eventTab === "participants" && <>
+          <AvailabilityRecord key={selected.id} event={selected} admin={admin}
+            people={savedParticipants ?? []} refresh={()=>open(selected,true)}/>
           <section className="mb-4 rounded-lg border border-white/10 p-3" aria-label="Saved participant roster">
             <h4 className="text-sm font-semibold">Selected participants</h4>
             {savedParticipants && savedParticipants.length > 0

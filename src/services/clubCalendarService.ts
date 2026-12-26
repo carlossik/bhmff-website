@@ -13,6 +13,7 @@ export type CalendarEvent = {
   venue: string;
   notes: string;
   status: "scheduled" | "cancelled";
+  rsvp_cutoff_minutes?: number;
   reminder_minutes: number | null;
   reminder_channels: string[];
 };
@@ -28,6 +29,7 @@ export type CalendarDraft = {
   notes: string;
   repeat: "none" | "weekly" | "fortnightly";
   until: string;
+  cutoff?: number;
   reminder: string;
   email: boolean;
   whatsapp: boolean;
@@ -70,7 +72,8 @@ export const clubCalendarService = {
   },
   async create(org: string, d: CalendarDraft) {
     return checked(
-      await supabase.rpc("create_calendar_series", {
+      await supabase.rpc("create_calendar_series_with_rsvp_deadline", {
+        p_rsvp_cutoff_minutes: d.cutoff ?? 0,
         p_org: org,
         p_team: d.teamId,
         p_season: d.seasonId,
@@ -102,6 +105,7 @@ export const clubCalendarService = {
           ends_at: localToInstant(d.end, d.timezone),
           venue: d.venue,
           notes: d.notes,
+          rsvp_cutoff_minutes: d.cutoff ?? event.rsvp_cutoff_minutes ?? 0,
           reminder_minutes: d.reminder ? Number(d.reminder) : null,
           reminder_channels: [
             ...(d.email ? ["email"] : []),
@@ -184,6 +188,21 @@ export const clubCalendarService = {
   },
   async queueOutstandingReminders(eventId: string) {
     return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
+  },
+  async trainingReport(org: string, team: string, season: string) {
+    return checked(await supabase.rpc("training_attendance_summary", {
+      p_org: org, p_team: team, p_season: season
+    })) as {member_id:string; player_name:string; present:number; late:number; absent:number; excused:number}[];
+  },
+  async correct(eventId:string, member:string, response:string, reason:string) {
+    return checked(await supabase.rpc("override_calendar_participant_rsvp",{
+      p_event:eventId, p_member:member, p_response:response, p_reason:reason
+    })) as boolean;
+  },
+  async history(eventId:string) {
+    return checked(await supabase.rpc("get_calendar_rsvp_history",{p_event:eventId})) as {
+      id:string; recordedAt:string; previousResponse:string|null; response:string; playerName:string|null; contactName:string|null;
+    }[];
   },
   async responses(eventId: string) {
     return checked(
