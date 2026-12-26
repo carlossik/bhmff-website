@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailOnly = false) {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '') {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -201,7 +201,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
             await youth.waitFor()
             return
         }
-        if (ordinaryEmailOnly) {
+        if (ordinaryEmailResult) {
             await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
             await page.getByRole('button',{name:'Email',exact:true}).first().click()
             await page.getByRole('button',{name:'Compose email',exact:true}).click()
@@ -210,9 +210,14 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
             await page.getByRole('button',{name:'Continue to email'}).click()
             const composer = page.getByRole('dialog')
             await composer.getByPlaceholder('Write your message…').fill('Synthetic operational email')
-            await page.evaluate(()=>{window.rejectEmailDelivery=true})
+            await page.evaluate(reject=>{window.rejectEmailDelivery=reject},ordinaryEmailResult==='failed')
             await composer.getByRole('button',{name:'Send email',exact:true}).click()
-            await composer.getByText('No message was accepted for delivery.',{exact:false}).waitFor()
+            if (ordinaryEmailResult==='failed') {
+                await composer.getByText('No message was accepted for delivery.',{exact:false}).waitFor()
+            } else {
+                await composer.waitFor({state:'hidden'})
+                await page.getByRole('button',{name:'Sent',exact:true}).waitFor()
+            }
             const request = await page.evaluate(()=>window.testDelivery)
             assert.equal(request.sourceType,'manual_message')
             assert.deepEqual(request.channels,['email'])
@@ -427,4 +432,5 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
 test('manages Academy invitations without exposing saved link secrets or using native confirmation', () => exerciseRegistrationDistribution())
 test('REG-016 manages club identifier defaults and Academy team overrides', () => exerciseRegistrationDistribution(true))
 test('UAT-010 archives and restores a pending application across folders', () => exerciseRegistrationDistribution(false, true))
-test('ordinary Other contact email shows when the provider accepted no delivery', () => exerciseRegistrationDistribution(false, false, true))
+test('ordinary Other contact email shows when the provider accepted no delivery', () => exerciseRegistrationDistribution(false, false, 'failed'))
+test('ordinary Other contact email returns to Sent on provider acceptance', () => exerciseRegistrationDistribution(false, false, 'accepted'))
