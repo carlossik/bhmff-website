@@ -68,6 +68,17 @@ export const trialistService = {
         fail(error, 'Failed to save trial assessment')
         await this.setStatus(input.trialist_id, 'under_review', input.recommendation)
     },
+    async setGuardianVerification(organisationId: string, row: Trialist, verified: boolean): Promise<void> {
+        const { error } = await supabase.functions.invoke('trialist-admin', {
+            body: { action: verified ? 'verify_guardian' : 'revoke_guardian', organisationId, trialistId: row.id, confirmed: verified,
+                updatedAt: row.updated_at, guardianEmail: row.guardian_email?.trim().toLowerCase(), teamId: row.team_id },
+        })
+        if (error) {
+            const context = 'context' in error ? error.context : null
+            const payload = context instanceof Response ? await context.json().catch(() => null) : null
+            throw new Error(payload?.error ?? error.message)
+        }
+    },
     async sendInvitation(organisationId: string, trialistId: string): Promise<void> {
         const { data, error } = await supabase.functions.invoke<{ error?: string }>('trialist-admin', { body: { action: 'send_invitation', organisationId, trialistId } })
         if (error) throw new Error(error.message)
