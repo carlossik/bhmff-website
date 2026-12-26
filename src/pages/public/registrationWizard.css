@@ -1,17 +1,17 @@
 .registration-wizard {
     --registration-accent: #a3e635;
     --registration-action-text: #000000;
-    --registration-page: #eef2f6;
+    --registration-page: var(--registration-light-page, #f2f4f2);
     --registration-surface: #ffffff;
-    --registration-card: #f3f6fa;
+    --registration-card: var(--registration-light-card, #f1f5f2);
     --registration-input: #ffffff;
-    --registration-control-border: #697a8d;
+    --registration-control-border: color-mix(in srgb, var(--registration-text) 48%, var(--registration-input));
     --registration-current-card: color-mix(in srgb, var(--registration-accent) 10%, var(--registration-card));
     --registration-progress-accent: var(--registration-accent);
     --registration-completed: #166534;
-    --registration-pending: #c7d2df;
-    --registration-text: #152333;
-    --registration-progress-muted: #425366;
+    --registration-pending: var(--registration-light-line, #cbd5cb);
+    --registration-text: var(--registration-light-ink, #142018);
+    --registration-progress-muted: var(--registration-light-muted, #475569);
     --registration-progress-ink: var(--registration-action-text);
     --registration-success-fill: #166534;
     --registration-success-ink: #ffffff;
@@ -24,15 +24,14 @@
 
 @media (prefers-color-scheme: dark) {
     .registration-wizard {
-        --registration-page: #101923;
-        --registration-surface: #131e29;
-        --registration-card: #192632;
-        --registration-input: #111b25;
-        --registration-control-border: #687c90;
+        --registration-page: var(--registration-dark-page, #0b140e);
+        --registration-surface: #0b140e;
+        --registration-card: var(--registration-dark-card, #17291c);
+        --registration-input: #14241a;
         --registration-completed: #86efac;
-        --registration-pending: #46586a;
-        --registration-text: #f2f6fb;
-        --registration-progress-muted: #bac9d8;
+        --registration-pending: var(--registration-dark-line, #304335);
+        --registration-text: var(--registration-dark-ink, #f5f7f5);
+        --registration-progress-muted: var(--registration-dark-muted, #aabcaf);
         --registration-error: #fecaca;
         --registration-warning: #fde68a;
         color-scheme: dark;
