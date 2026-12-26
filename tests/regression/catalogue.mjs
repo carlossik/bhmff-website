@@ -45,7 +45,10 @@ for(const name of ['bhmff-finalists','bhmff-semi-final-publication','fixture-dat
     spec(name,name,name.startsWith('bhmff')?'FOOTBALL-01':'FCFS-14',name+'.test.cjs')
 }
 add('acl-080','Notification, shared template and representative ACLs','CR-008','acl','tests/security/finance-acl-080.py','finance')
+spec('individual-draft','Individual invitation draft and receipt state','CR-003','parent-registration.browser.test.mjs')
 add('template-fixture','Offline status badge contract','CR-002','node','tests/whatsapp/reusableTemplates.browser.mjs')
 add('tournament-ui','Tournament staff selection','CR-006','node','tests/whatsapp/tournamentCommunicationsUi.test.cjs')
 add('tournament-directory','Directory inactive officials','CR-006','deno',['tests/whatsapp/tournamentCommunications.test.ts'])
+add('signed-handler','Signed inbound handler with synthetic requests','CR-001','deno',['supabase/functions/platform-resend-inbound/handler_test.ts'])
+add('signed-contract','Inbound and platform provider type contract','CR-001','typecheck',['supabase/functions/platform-resend-inbound/index.ts','supabase/functions/platform-customer-communications/index.ts'])
 export default checks

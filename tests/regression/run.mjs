@@ -74,6 +74,10 @@ function execute(c){
         if(!json)return r.status===0||r.error?block('Missing Cucumber output'):{status:'failed',reason:'Cucumber process failed'}
         return cucumberResult(JSON.parse(json),plan.scenarios.filter(s=>s.groups.includes(c.id)),r.status)
     }
+    if(c.type==='typecheck'){
+        const r=shell('deno',['check','--no-lock','--node-modules-dir=none',...c.target],env)
+        return r.status===0?{status:'passed'}:{status:'failed',reason:'Run deno check --no-lock --node-modules-dir=none '+c.target.join(' ')}
+    }
     if(c.type==='acl'){
         const response=shell('python',[c.target],env)
         if(response.error)return block('Disposable ACL runner unavailable')
@@ -96,7 +100,7 @@ function execute(c){
         if(r.status===0&&!/# pass [1-9]/.test(r.stdout))return block('No passing Node assertions')
     }else{
         const local=c.type==='auth'
-        r=shell('deno',['test','--no-lock','--node-modules-dir=manual','--allow-env',...(local?['--allow-net=127.0.0.1:59321','tests/security/rec-staff-auth.test.ts','--','--'+c.target,...(c.target==='claims'?['--private-requests','--manual-origin']:[])]:c.target)],env)
+        r=shell('deno',['test','--no-lock',c.id==='signed-handler'?'--node-modules-dir=none':'--node-modules-dir=manual','--allow-env',...(local?['--allow-net=127.0.0.1:59321','tests/security/rec-staff-auth.test.ts','--','--'+c.target,...(c.target==='claims'?['--private-requests','--manual-origin']:[])]:c.target)],env)
         const clean=(r.stdout??'').replace(/\x1b\[[0-9;]*m/g,'')
         const count=label=>Number(clean.match(new RegExp('([0-9]+) '+label))?.[1]??0)
         tests={passed:count('passed'),failed:count('failed'),skipped:count('ignored')+count('filtered out')}

@@ -1,6 +1,6 @@
 # TournamentHQ regression readiness
 
-Run from the repository root. The catalogue maps 51 check groups to existing tests. Each row is a suite or journey, not a claim that the whole requirement passed. This is a manual entry point. No scheduler, production checks, dispatch or provider activation.
+Run from the repository root. The catalogue maps requirement-linked check groups to existing tests. Each row is a suite or journey, not a claim that the whole requirement passed. This is a manual entry point. No scheduler, production checks, dispatch or provider activation.
 
 | Requirement | Runner IDs | What is exercised | Remaining evidence |
 |---|---|---|---|
