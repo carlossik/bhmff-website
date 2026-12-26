@@ -1,3 +1,4 @@
+import { retrieveArchivedSentEmail } from '../_shared/archivedSentEmail.ts'
 import { publicClubEmailLogo } from '../_shared/clubEmail.ts'
 import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, outcomeContent } from '../_shared/registrationOutcomes.ts'
 import { workerSecretMatches } from '../_shared/calendarReminders.ts'
@@ -50,6 +51,7 @@ type CommunicationAction =
     | 'list_templates'
     | 'recipient_directory'
     | 'history'
+    | 'sent_email_detail'
     | 'send'
     | 'whatsapp_status'
     | 'whatsapp_begin'
@@ -292,7 +294,7 @@ function actionValue(value: string): CommunicationAction {
         value === 'club_email_settings' || value === 'club_email_request_reply' || value === 'club_email_confirm_reply' ||
         value === 'list_templates' ||
         value === 'recipient_directory' ||
-        value === 'history' ||
+        value === 'history' || value === 'sent_email_detail' ||
         value === 'send' ||
         [...workspaceTemplateActions, 'whatsapp_controlled_test_status', 'whatsapp_controlled_test_send', 'whatsapp_controlled_test_activate', 'whatsapp_status', 'whatsapp_begin', 'whatsapp_connect', 'whatsapp_refresh_token', 'whatsapp_disconnect', 'whatsapp_templates', 'whatsapp_customer_readiness', 'whatsapp_confirm_customer_billing', 'whatsapp_club_inbox', 'whatsapp_club_media', 'whatsapp_club_reply'].includes(value)
     ) {
@@ -1598,6 +1600,38 @@ async function syncPendingResendDeliveries(
     }))
 }
 
+async function handleSentEmailDetail(context: AccessContext, body: JsonRecord): Promise<Response> {
+    if (context.organisationType !== 'club' || context.competitionId)
+        throw new CommunicationsError(403, 'Club administrator access is required.')
+    const id = stringValue(body, 'deliveryId')
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) throw new CommunicationsError(400, 'Choose an email delivery.')
+    const scoped = await context.admin.from('communication_deliveries')
+        .select('id,provider,provider_message_id,communication_messages!inner(organisation_id,competition_id,source_type,subject_template,body_template),communication_recipients!inner(organisation_id,email)')
+        .eq('id', id).eq('organisation_id', context.organisationId).eq('channel', 'email')
+        .eq('communication_messages.organisation_id', context.organisationId)
+        .is('communication_messages.competition_id', null)
+        .eq('communication_recipients.organisation_id', context.organisationId).maybeSingle()
+    if (scoped.error) throw new CommunicationsError(503, 'Unable to read the email.')
+    if (!scoped.data) throw new CommunicationsError(404, 'Email not found.')
+    const row = scoped.data as unknown as { provider:string; provider_message_id:string | null;
+        communication_messages:{ source_type:string; subject_template:string | null; body_template:string | null };
+        communication_recipients:{ email:string | null } }
+    const message = row.communication_messages
+    const recipient = row.communication_recipients.email
+    const subject = message.subject_template
+    const apiKey = Deno.env.get('RESEND_API_KEY')
+    // Only the two outcome types that never contain secure action links are eligible
+    // for original provider rendering. Other messages retain their audited local text.
+    const mayRetrieveOriginal = message.source_type === 'registration_outcome' &&
+        (subject?.startsWith('Registration outcome') || subject?.startsWith('Registration confirmed'))
+    const original = mayRetrieveOriginal && row.provider === 'resend' && row.provider_message_id && apiKey && recipient && subject
+        ? await retrieveArchivedSentEmail(apiKey, row.provider_message_id, recipient, subject) : null
+    const response = jsonResponse({ recipient, subject: original?.subject ?? subject, sender: original?.sender ?? null,
+        text: original?.text ?? message.body_template, html: original?.html ?? null, original: Boolean(original) })
+    response.headers.set('Cache-Control', 'private, no-store')
+    return response
+}
+
 async function handleHistory(
     context: AccessContext,
     body: JsonRecord,
@@ -2788,14 +2822,14 @@ Deno.serve(async (request: Request) => {
         if (action === 'recipient_directory') {
             return await handleRecipientDirectory(context)
         }
-        if (action === 'history') {
+        if (action === 'history' || action === 'sent_email_detail') {
             if (!context.canSendGeneral) {
                 throw new CommunicationsError(
                     403,
                     'Organisation administrator access is required to view the communications history.',
                 )
             }
-            return await handleHistory(context, body)
+            return action === 'history' ? await handleHistory(context, body) : await handleSentEmailDetail(context, body)
         }
         return await handleSend(context, body)
     } catch (error) {
