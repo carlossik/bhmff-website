@@ -11,6 +11,7 @@ import {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from 'react'
 import type { LucideIcon } from 'lucide-react'
@@ -900,6 +901,7 @@ function OperationalAdminPortal({
 
     const reviewOrganisation = visibleTabs.includes('Registrations') ? effectiveProfile.currentOrganisation.id : undefined
     const pendingRegistrations = usePendingRegistrations(reviewOrganisation)
+    const registrationReturnScroll = useRef(0)
     const [registrationCommunication, setRegistrationCommunication] = useState<RegistrationCommunication>()
     const registrationDraft = registrationCommunication?.organisationId === currentOrganisation?.id ? registrationCommunication : undefined
     const openRegistrationReview = () => setActiveTab('Registrations')
@@ -2465,11 +2467,7 @@ function OperationalAdminPortal({
                 return <ClubSeasonsManager />
 
             case 'Registrations':
-                return <ClubRegistrations key={currentOrganisation.id} organisationId={currentOrganisation.id}
-                    registrationDraft={registrationDraft} onCompose={visibleTabs.includes('Communications') ? draft => {
-                        setRegistrationCommunication(draft)
-                        setActiveTab('Communications')
-                    } : undefined} />
+                return null
 
             case 'Squad':
                 return <SquadManager key={currentOrganisation.id} reviewOrganisation={reviewOrganisation} onReviewApplications={(seasonId, teamId) => {
@@ -2547,8 +2545,12 @@ function OperationalAdminPortal({
 
             case 'Communications':
                 return currentOrganisation?.organisation_type === 'club' ? <CommunicationsManager key={currentOrganisation.id}
-                    registrationDraft={registrationDraft} onRegistrationChannel={channel => setRegistrationCommunication(current =>
-                        current ? { ...current, channel } : undefined)}
+                    registrationDraft={registrationDraft} onRegistrationReturn={() => {
+                        const scroll=registrationReturnScroll.current
+                        setActiveTab('Registrations')
+                        setRegistrationCommunication(undefined)
+                        requestAnimationFrame(()=>window.scrollTo(0,scroll))
+                    }}
                     notificationRevision={notifications.revision} onWhatsAppSetup={visibleTabs.includes('WhatsApp Setup') ? () => {
                         setNotificationTarget(null)
                         setActiveTab('WhatsApp Setup')
@@ -2891,6 +2893,16 @@ function OperationalAdminPortal({
                     <main className={['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? 'order-first min-w-0 lg:order-none' : 'min-w-0'}>
                         {['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? renderActiveModule() : (
                             <CompetitionRulesGate profile={effectiveProfile}>
+                                {currentOrganisation && visibleTabs.includes('Registrations') &&
+                                    (activeTab==='Registrations' || Boolean(registrationDraft)) &&
+                                    <div key={currentOrganisation.id} hidden={activeTab!=='Registrations'}>
+                                        <ClubRegistrations organisationId={currentOrganisation.id} registrationDraft={registrationDraft}
+                                            onCompose={visibleTabs.includes('Communications') ? draft => {
+                                                registrationReturnScroll.current=window.scrollY
+                                                setRegistrationCommunication(draft)
+                                                setActiveTab('Communications')
+                                            } : undefined} />
+                                    </div>}
                                 {renderActiveModule()}
                             </CompetitionRulesGate>
                         )}

@@ -9,7 +9,7 @@ export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFall
     hideCopy?: boolean
 }) {
     const [notice, setNotice] = useState('')
-    const button = 'btn secondary min-h-11 justify-center disabled:opacity-50'
+    const button = hideCopy ? 'thq-action-primary inline-flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 font-semibold disabled:opacity-50' : 'btn secondary min-h-11 justify-center disabled:opacity-50'
     const emailUnavailable = draft.correction ? !draft.recipient : false
     const whatsappUnavailable = draft.correction ? !draft.correction.whatsapp : Boolean(draft.recipient)
     async function copy() {

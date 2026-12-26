@@ -34,6 +34,9 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
               teams:identifierSettings.teams.map(team=>({...team,enabled:args.p_overrides.find(row=>row.id===team.id)?.enabled??null}))}
             return {data:null}
           }
+          if(name==='list_archived_club_registration_applications'||name==='list_registration_member_candidates') return {data:[]}
+          if(name==='can_delete_synthetic_club_application') return {data:false}
+          if(name==='read_registration_signature_image') return {data:null}
           if(name==='list_club_registration_workspace') return {data:{scopes,declarations:[],links:[],submissions}}
           if(name==='list_registration_outcome_deliveries') return {data:args.p_submission==='adult'
             ? [{id:'historical-delivery',outcome:'submitted',channel:'email',status:'delivered'}]
@@ -69,7 +72,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
           }
           throw new Error('Unexpected fixture RPC')
         },
-        from:()=>{const query={select:()=>query,eq:()=>query,is:()=>query,in:()=>query,
+        from:()=>{const query={select:()=>query,eq:()=>query,is:()=>query,in:()=>query,maybeSingle:async()=>({data:null}),
             then:resolve=>resolve({data:[],count:0})};return query},
         functions:{invoke:async(name,options)=>{
           if(name==='communications'&&options?.body?.action==='provider_status') return {data:{providers:[
@@ -132,13 +135,14 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
                     function Workspace() {
                         const [draft,setDraft]=React.useState()
                         const [communications,setCommunications]=React.useState(false)
-                        return communications
-                            ? React.createElement(React.Fragment,null,
-                                React.createElement('button',{onClick:()=>setCommunications(false)},'Back to registrations'),
-                                React.createElement(CommunicationsManager,{registrationDraft:draft,onRegistrationChannel:channel=>setDraft({...draft,channel})}))
-                            : React.createElement(ClubRegistrations,{organisationId:'synthetic',registrationDraft:draft,onCompose:next=>{
-                                setDraft(next);setCommunications(true)
-                            }})
+                        return React.createElement(React.Fragment,null,
+                            React.createElement('div',{hidden:communications},
+                                React.createElement('button',{onClick:()=>setCommunications(true)},'Open Communications Centre'),
+                                React.createElement(ClubRegistrations,{organisationId:'synthetic',onCompose:next=>{
+                                    setDraft(next);setCommunications(true)
+                                }})),
+                            communications && React.createElement(CommunicationsManager,{registrationDraft:draft,
+                                onRegistrationReturn:()=>{setCommunications(false);setDraft(undefined)}}))
                     }
                     createRoot(document.getElementById('root')).render(location.search
                         ? React.createElement(TelephoneFixture) : React.createElement(Workspace))
@@ -166,7 +170,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         page.on('dialog',async dialog=>{dialogs.push(dialog.type());await dialog.dismiss()})
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
-        await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test')
+        await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test',{waitUntil:'domcontentloaded',timeout:30000})
         if (settingsOnly) {
             await page.getByRole('button',{name:'Settings',exact:true}).click()
             const clubDefault=page.getByLabel('Enable for teams by default')
@@ -226,14 +230,20 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         await screenshot('registration-email-mobile')
         await page.setViewportSize({width:1280,height:950})
         await screenshot('registration-email-desktop')
-        await composer.getByRole('button',{name:'WhatsApp',exact:true}).click()
+        assert.equal(await composer.getByRole('button',{name:'WhatsApp',exact:true}).count(),0)
+        await composer.getByRole('button',{name:'Close',exact:true}).last().click()
+        await page.getByRole('button',{name:'Discard and return'}).click()
+        await newLink.getByRole('button',{name:'Send via WhatsApp'}).click()
         await composer.getByLabel('Recipient mobile number').fill('+234 802 123 4567')
         await composer.getByText(/Connect and activate/).waitFor()
         assert.equal(await composer.getByRole('button',{name:'Send message'}).isDisabled(),true)
         await screenshot('registration-whatsapp-unavailable-desktop')
         await page.setViewportSize({width:390,height:880})
         await screenshot('registration-whatsapp-unavailable-mobile')
-        await composer.getByRole('button',{name:'Email',exact:true}).click()
+        assert.equal(await composer.getByRole('button',{name:'Email',exact:true}).count(),0)
+        await composer.getByRole('button',{name:'Close',exact:true}).last().click()
+        await page.getByRole('button',{name:'Discard and return'}).click()
+        await newLink.getByRole('button',{name:'Send via Email'}).click()
         assert.match(await message.inputValue(),new RegExp(generatedLink.split('#')[1]))
         await composer.getByLabel('Recipient email').fill('new-parent@example.invalid')
         await composer.getByLabel('The recipient agreed to receive this invitation.').check()
@@ -242,7 +252,6 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         assert.equal(delivery.recipients[0].email,'new-parent@example.invalid')
         assert.equal(delivery.registrationUrl,generatedLink)
         assert.deepEqual(delivery.channels,['email'])
-        await page.getByRole('button',{name:'Back to registrations'}).click()
         await page.getByRole('button',{name:'Registration links',exact:true}).click()
         await page.evaluate(()=>{window.mockWhatsApp=true})
         await page.getByRole('button',{name:'Send via WhatsApp'}).click()
@@ -253,7 +262,6 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         assert.deepEqual(sentWhatsApp.channels,['whatsapp'])
         assert.equal(sentWhatsApp.recipients[0].whatsappPhone,'+2348021234567')
         assert.equal(sentWhatsApp.whatsappTemplate.parameters['body:4'],generatedLink)
-        await page.getByRole('button',{name:'Back to registrations'}).click()
         await page.getByRole('button',{name:'Registration links',exact:true}).click()
         assert.equal(await page.getByRole('button',{name:'Invitation history'}).count(),0)
         assert.equal(await page.getByRole('link',{name:/Open in WhatsApp|Open email composer/}).count(),0)
@@ -320,7 +328,9 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         assert.ok(!correctionBody.includes('Sensitive internal fixture note'))
         await screenshot('correction-email-desktop')
         await page.setViewportSize({width:390,height:880})
-        await correctionComposer.getByRole('button',{name:'WhatsApp',exact:true}).click()
+        assert.equal(await correctionComposer.getByRole('button',{name:'WhatsApp',exact:true}).count(),0)
+        await correctionComposer.getByRole('button',{name:'Close',exact:true}).last().click()
+        await page.getByRole('button',{name:'Send via WhatsApp'}).click()
         const boundPhone=correctionComposer.getByLabel('Recipient mobile number')
         assert.equal(await boundPhone.inputValue(),'+233241234567')
         assert.equal(await boundPhone.isDisabled(),true)
@@ -332,6 +342,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false) {
         assert.equal(correctionDelivery.sourceId,'correction')
         assert.equal(correctionDelivery.registrationLinkId,'correction-link')
         assert.equal(correctionDelivery.whatsappTemplate.parameters['body:4'],privateLink)
+        await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
         await page.getByRole('button',{name:'Email',exact:true}).first().click()
         await page.getByRole('button',{name:'Sent',exact:true}).click()
         await page.getByRole('button',{name:/Synthetic email recipient/}).click()

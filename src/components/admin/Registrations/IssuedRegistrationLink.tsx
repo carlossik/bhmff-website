@@ -29,7 +29,7 @@ export function IssuedRegistrationLink({ url, description, sharing }: { url: str
             <input aria-label="Complete registration URL" ref={field} readOnly value={url} spellCheck={false}
                 className="min-h-11 min-w-0 flex-1 truncate rounded-lg border border-[var(--thq-admin-border,currentColor)] bg-[var(--thq-admin-input,transparent)] px-3 text-sm"
                 onFocus={event=>event.currentTarget.select()} />
-            <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 font-semibold thq-action-primary"
+            <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 font-semibold thq-action-primary"
                 onClick={()=>void copy()}><Copy size={16} aria-hidden="true" />{status==='copied'?'Copied!':'Copy link'}</button>
         </div>
         <p className="text-sm text-[var(--thq-admin-accent,currentColor)]" role="status">{status==='copied'?'Registration link copied.':status==='manual'

@@ -223,7 +223,7 @@ function savedCentreTab(organisationId: string | null): CentreTab {
     return centreTabs.find(tab => tab === saved) ?? 'Overview'
 }
 
-export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup, registrationDraft, onRegistrationChannel }: { registrationDraft?: RegistrationCommunication; onRegistrationChannel?: (channel: RegistrationCommunication["channel"]) => void; notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
+export function CommunicationsManager({ notificationRevision = 0, sourceKey, onWhatsAppSetup, registrationDraft, onRegistrationReturn }: { registrationDraft?: RegistrationCommunication; onRegistrationReturn?: () => void; notificationRevision?: number; sourceKey?: string; onWhatsAppSetup?: () => void }) {
     const { currentOrganisation, currentRole } = useOrganisation()
     const organisationId = currentOrganisation?.id ?? null
     const isClub =
@@ -943,13 +943,14 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 title={registrationDraft.correction ? "Registration correction request" : "Registration invitation"}
                 fixedChannel={registrationDraft.channel}
                 registrationDraft={registrationDraft}
-                onRegistrationChannel={onRegistrationChannel}
+
                 sourceType={registrationDraft.correction ? "registration_correction" : "registration_invitation"}
                 sourceId={registrationDraft.correction?.applicationId ?? registrationDraft.linkId}
-                onClose={() => setRegistrationComposerOpen(false)}
+                onClose={() => { setRegistrationComposerOpen(false); onRegistrationReturn?.() }}
                 onSent={() => {
                     setRegistrationComposerOpen(false)
-                    if (registrationDraft.channel === 'email') openEmailFolder('Sent')
+                    if (onRegistrationReturn) onRegistrationReturn()
+                    else if (registrationDraft.channel === 'email') openEmailFolder('Sent')
                     void load(true)
                 }}
             />}

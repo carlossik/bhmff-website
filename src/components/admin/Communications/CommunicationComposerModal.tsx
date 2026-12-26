@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { parseTelephone } from '../../../lib/telephone'
@@ -38,7 +39,6 @@ export type CommunicationComposerModalProps = {
     sourceId?: string | null
     title?: string
     registrationDraft?: RegistrationCommunication
-    onRegistrationChannel?: (channel: RegistrationCommunication["channel"]) => void
     initialMessageBody?: string
     fixedChannel?: CommunicationChannel
     onClose: () => void
@@ -173,7 +173,6 @@ export function CommunicationComposerModal({
     organisationName,
     recipients: suppliedRecipients,
     registrationDraft,
-    onRegistrationChannel,
     defaultTemplateCode = null,
     sourceType = null,
     sourceId = null,
@@ -197,6 +196,7 @@ export function CommunicationComposerModal({
         : null, [registrationDraft])
     const [recipientAddress, setRecipientAddress] = useState((fixedChannel === 'whatsapp' ? registrationDraft?.correction?.whatsapp : registrationDraft?.recipient) ?? '')
     const [registrationConsent, setRegistrationConsent] = useState(false)
+    const [discard, setDiscard] = useState(false)
     const [emailSubject, setEmailSubject] = useState(invitation?.subject ?? '')
     const registrationPhone = parseTelephone(recipientAddress)?.number
     const registrationEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipientAddress.trim()) ? recipientAddress.trim() : null
@@ -335,7 +335,7 @@ export function CommunicationComposerModal({
     )
 
     const previewBody = usesClubWhatsApp
-        ? selectedWhatsAppTemplate ? previewWhatsAppTemplate(selectedWhatsAppTemplate, whatsAppParameters) : 'Select a fixture to preview its update.'
+        ? selectedWhatsAppTemplate ? previewWhatsAppTemplate(selectedWhatsAppTemplate, whatsAppParameters) : registrationDraft ? messageBody.trim() : 'Select a fixture to preview its update.'
         : selectedTemplate
         ? renderTemplate(
             selectedTemplate.bodyTemplate,
@@ -415,7 +415,7 @@ export function CommunicationComposerModal({
         (registrationDraft.channel === 'email' && registrationProvider.provider !== 'resend'))
         ? (registrationDraft.channel === 'whatsapp' ? 'Connect and activate this club’s WhatsApp sender to send registration invitations.' : 'Configure a live club email sender before sending invitations.')
         : registrationDraft && registrationProvider?.registrationInvitationsEnabled !== true
-            ? 'Direct invitation sending is disabled for this release.'
+            ? 'Manual registration invitations are not enabled for this club and channel.'
             : registrationDraft?.channel === 'whatsapp' && !selectedWhatsAppTemplate && !whatsAppLoading
                 ? 'The approved registration invitation template is unavailable for this club.' : null
 
@@ -531,6 +531,14 @@ export function CommunicationComposerModal({
         }
     }
 
+    function closeComposer() {
+        const initialRecipient=(fixedChannel==='whatsapp'?registrationDraft?.correction?.whatsapp:registrationDraft?.recipient) ?? ''
+        if (registrationDraft && (recipientAddress!==initialRecipient || registrationConsent ||
+            emailSubject!==(invitation?.subject ?? '') || messageBody!==(invitation?.text ?? initialMessageBody))) {
+            setDiscard(true)
+        } else onClose()
+    }
+
     if (!open) return null
 
     return (
@@ -561,7 +569,7 @@ export function CommunicationComposerModal({
 
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={closeComposer}
                         disabled={sending}
                         className="rounded-xl border border-white/10 p-2 text-slate-400 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
                         aria-label="Close"
@@ -621,16 +629,12 @@ export function CommunicationComposerModal({
                                 Email replies may bounce until your club has a verified reply address. If you need a response, include a club contact address you know can receive email.
                             </p>}
                             {registrationDraft && <section className="space-y-3">
-                                <div className="flex gap-2">
-                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'email' || Boolean(registrationDraft.correction && !registrationDraft.recipient)} onClick={() => onRegistrationChannel?.('email')}>Email</button>
-                                    <button type="button" className="btn secondary" disabled={sending || fixedChannel === 'whatsapp' || (registrationDraft.correction ? !registrationDraft.correction.whatsapp : Boolean(registrationDraft.recipient))} onClick={() => onRegistrationChannel?.('whatsapp')}>WhatsApp</button>
-                                </div>
                                 {fixedChannel === 'email' ? <label className="block">Recipient email
                                     <input type="email" readOnly={Boolean(registrationDraft.recipient)} disabled={sending} value={recipientAddress}
                                         className="mt-2 w-full rounded-lg border border-white/10 bg-[#0b1710] p-3" onChange={event => setRecipientAddress(event.target.value)} />
                                 </label> : <InternationalTelephoneInput label="Recipient mobile number" value={recipientAddress}
                                     onChange={setRecipientAddress} fieldClassName="mt-2 rounded-lg border border-white/10 bg-[#0b1710] p-3" disabled={sending || Boolean(registrationDraft.correction)} />}
-                                <label className="flex gap-2"><input type="checkbox" checked={registrationConsent}
+                                <label className="flex gap-2"><input type="checkbox" className="accent-[var(--thq-admin-accent)]" checked={registrationConsent}
                                     disabled={sending} onChange={event => setRegistrationConsent(event.target.checked)} />
                                     The recipient agreed to receive this invitation.
                                 </label>
@@ -767,7 +771,7 @@ export function CommunicationComposerModal({
                 <footer className="flex flex-col-reverse gap-3 border-t border-white/10 p-5 sm:flex-row sm:items-center sm:justify-end sm:p-6">
                     <button
                         type="button"
-                        onClick={onClose}
+                        onClick={closeComposer}
                         disabled={sending}
                         className="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-black text-slate-300 transition hover:bg-white/5 disabled:opacity-50"
                     >
@@ -798,6 +802,10 @@ export function CommunicationComposerModal({
                         {sending ? 'Sending…' : fixedChannel === 'email' ? 'Send email' : 'Send message'}
                     </button>
                 </footer>
+                {discard && <ConfirmDialog title="Discard this invitation draft?"
+                    message="The registration link stays available. Changes made in this composer will be discarded."
+                    confirmText="Discard and return" onCancel={()=>setDiscard(false)}
+                    onConfirm={()=>{setDiscard(false);onClose()}} />}
             </div>
         </div>
     )
