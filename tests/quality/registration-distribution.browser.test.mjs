@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false) {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -121,7 +121,10 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                             replyVerified:true,registrationInvitationsEnabled:true},{channel:'whatsapp',provider:window.mockWhatsApp?'meta':'unconfigured',
                             configured:Boolean(window.mockWhatsApp),dryRun:false,registrationInvitationsEnabled:true}],
                         whatsAppAction:async()=>({templates:[${JSON.stringify(registrationInvitationTemplate)},${JSON.stringify(registrationCorrectionTemplate)}]}),
-                        send:async input=>{window.testDelivery=input;return {accepted:1,failed:0,skipped:0}}
+                        send:async input=>{
+                            window.testDelivery=input
+                            return window.rejectEmailDelivery ? {accepted:0,failed:1,skipped:0} : {accepted:1,failed:0,skipped:0}
+                        }
                     }`
                 if(id==='\0distribution-fixture') return `
                     import '/src/styles.css'
@@ -196,6 +199,25 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
             await youth.waitFor({state:'hidden'})
             await folder.selectOption('active')
             await youth.waitFor()
+            return
+        }
+        if (ordinaryEmailOnly) {
+            await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
+            await page.getByRole('button',{name:'Email',exact:true}).first().click()
+            await page.getByRole('button',{name:'Compose email',exact:true}).click()
+            await page.getByRole('button',{name:'Other contact',exact:true}).click()
+            await page.getByPlaceholder('name@example.com').fill('synthetic@example.invalid')
+            await page.getByRole('button',{name:'Continue to email'}).click()
+            const composer = page.getByRole('dialog')
+            await composer.getByPlaceholder('Write your message…').fill('Synthetic operational email')
+            await page.evaluate(()=>{window.rejectEmailDelivery=true})
+            await composer.getByRole('button',{name:'Send email',exact:true}).click()
+            await composer.getByText('No message was accepted for delivery.',{exact:false}).waitFor()
+            const request = await page.evaluate(()=>window.testDelivery)
+            assert.equal(request.sourceType,'manual_message')
+            assert.deepEqual(request.channels,['email'])
+            assert.equal(request.recipients[0].email,'synthetic@example.invalid')
+            assert.equal(request.body,'Synthetic operational email')
             return
         }
         if (settingsOnly) {
@@ -405,3 +427,4 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
 test('manages Academy invitations without exposing saved link secrets or using native confirmation', () => exerciseRegistrationDistribution())
 test('REG-016 manages club identifier defaults and Academy team overrides', () => exerciseRegistrationDistribution(true))
 test('UAT-010 archives and restores a pending application across folders', () => exerciseRegistrationDistribution(false, true))
+test('ordinary Other contact email shows when the provider accepted no delivery', () => exerciseRegistrationDistribution(false, false, true))

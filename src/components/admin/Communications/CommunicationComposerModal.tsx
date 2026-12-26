@@ -511,6 +511,11 @@ export function CommunicationComposerModal({
             const unsuccessful =
                 result.skipped + result.failed
 
+            if (result.accepted === 0) {
+                setError('No message was accepted for delivery. Check Message history for the recorded delivery status.')
+                return
+            }
+
             setSuccess(
                 providerFor(selectedChannel)?.dryRun
                     ? `Workflow checked: ${result.accepted} accepted, ${result.skipped} skipped, ${result.failed} failed. No message was delivered. Check the test entry in Message history.`
