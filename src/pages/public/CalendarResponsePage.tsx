@@ -1,3 +1,4 @@
+import { useRsvpDeadline } from "../../services/useRsvpDeadline";
 import { useEffect, useState } from "react";
 import { CalendarDays, Check, CircleHelp, Clock3, MapPin, X } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
@@ -7,6 +8,7 @@ type Details = {
   title: string;
   organisation: string;
   startsAt: string;
+  responseDeadline?: string;
   endsAt: string;
   timezone: string;
   venue: string;
@@ -44,10 +46,11 @@ export function CalendarResponsePage() {
     return () => { active = false; };
   }, [token]);
 
-  const closed = !details || Date.parse(details.startsAt) <= Date.now();
+  const deadline = Date.parse(details?.responseDeadline ?? details?.startsAt ?? "");
+  const { closed, label } = useRsvpDeadline(deadline, details?.timezone);
   const saved = choices.find(choice => choice.value === details?.response);
   async function confirm() {
-    if (busy || closed || details?.alreadyResponded || !answer || answer === details?.response) return;
+    if (busy || closed || deadline <= Date.now() || details?.alreadyResponded || !answer || answer === details?.response) return;
     setBusy(true);
     setError("");
     try {
@@ -73,7 +76,7 @@ export function CalendarResponsePage() {
         <header className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-bold text-lime-300">TournamentHQ</p>
           {details && <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${closed ? "bg-white/10 text-slate-300" : "bg-green-950 text-emerald-300"}`}>
-            {closed ? "RSVP closed" : "RSVP open"}
+            {details.response ? "RSVP recorded" : closed ? "RSVP closed" : "RSVP open"}
           </span>}
         </header>
         <h1 className="text-xl font-bold">Event invitation</h1>
@@ -87,6 +90,7 @@ export function CalendarResponsePage() {
               <li className="flex gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-lime-300" />{date}</li>
               <li className="flex gap-2"><Clock3 className="h-4 w-4 shrink-0 text-lime-300" />
                 {times.format(new Date(details.startsAt))} – {times.format(new Date(details.endsAt))}</li>
+              {label && <li>RSVP deadline: {label}</li>}
               <li className="flex gap-2"><MapPin className="h-4 w-4 shrink-0 text-lime-300" />{details.venue || "Venue to be confirmed"}</li>
             </ul>
           </section>

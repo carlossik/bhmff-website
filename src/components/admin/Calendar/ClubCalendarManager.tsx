@@ -1,3 +1,4 @@
+import { useRsvpDeadline } from "../../../services/useRsvpDeadline";
 import { ClubStaffDirectory } from "./ClubStaffDirectory";
 import { AvailabilityRecord, TrainingReport } from "./TrainingRecords";
 import { StatusBadge } from "../../ui/StatusBadge";
@@ -82,6 +83,8 @@ export function ClubCalendarManager() {
   const [form, setForm] = useState<CalendarDraft | null>(null);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  const deadline = Date.parse(selected?.starts_at ?? "") - (selected?.rsvp_cutoff_minutes ?? 0) * 60000;
+  const { closed, label: deadlineLabel } = useRsvpDeadline(deadline, selected?.timezone);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [roster, setRoster] = useState<
     { id: string; name: string; attendance: string }[]
@@ -142,6 +145,34 @@ export function ClubCalendarManager() {
   const [coaches, setCoaches] = useState<
     { team_id: string; user_id: string; duty: string }[]
   >([]);
+  useEffect(() => {
+    if (!selected || selected.organisation_id !== org || selected.status !== "scheduled" ||
+        closed || detailsLoading || eventTab !== "participants") return;
+    let active = true;
+    let pending = false;
+    const request = detailRequest.current;
+    const refresh = async () => {
+      if (pending || document.hidden || request !== detailRequest.current) return;
+      pending = true;
+      try {
+        const latest = await clubCalendarService.responses(selected.id);
+        if (active && request === detailRequest.current) setResponses(latest ?? []);
+      } catch {
+        if (active && request === detailRequest.current) {
+          setResponses([]);
+          setError("Unable to refresh replies. Check calendar access and refresh responses.");
+        }
+      } finally { pending = false; }
+    };
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [selected, org, closed, detailsLoading, eventTab]);
+
   const start = `${month}-01T00:00:00Z`;
   const end = new Date(
     Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1),
@@ -434,7 +465,7 @@ export function ClubCalendarManager() {
   }
 
   async function queueRosterEmail(eventId: string) {
-    if (busy || !emailConfirmed || !emailRecipients.length) return;
+    if (busy || closed || deadline <= Date.now() || !emailConfirmed || !emailRecipients.length) return;
     const request = detailRequest.current;
     setBusy(true);
     setEmailConfirmed(false);
@@ -454,6 +485,7 @@ export function ClubCalendarManager() {
   }
 
   async function remindOutstanding(event: CalendarEvent) {
+    if (busy || closed || deadline <= Date.now() || !window.confirm("Queue email reminders for eligible participants who have not replied?")) return;
     setBusy(true);
     setNotice("");
     setError("");
@@ -1052,16 +1084,17 @@ export function ClubCalendarManager() {
             <div>
               <h3 className="text-lg font-bold">Participants and attendance</h3>
               <p className="mt-1 text-sm text-slate-300">Track replies and record actual attendance separately.</p>
+              {selected.status === "scheduled" && <p className="text-sm text-lime-200">{closed ? "RSVP closed" : "RSVP deadline"}: {deadlineLabel}</p>}
             </div>
             {selected.status === "scheduled" && Date.parse(selected.starts_at) > Date.now() && <button type="button"
               className="rounded-xl bg-lime-400 px-4 py-2 text-sm font-bold text-[#142008] disabled:opacity-50"
               disabled={busy || detailsLoading} onClick={() => void loadParticipantSelection(selected.id)}>Add Participants</button>}
-            {selected.status === "scheduled" && (savedParticipantCount ?? 0) > 0 && <button type="button" className={button}
+            {selected.status === "scheduled" && !closed && (savedParticipantCount ?? 0) > 0 && <button type="button" className={button}
               disabled={busy || detailsLoading} onClick={() => void reviewRosterEmail(selected.id)}>Review email invitations</button>}
             <button type="button" className={button} disabled={detailsLoading} onClick={() => void open(selected, true)}>
               {detailsLoading ? "Refreshing…" : "Refresh responses"}
             </button>
-            {selected.status === "scheduled" && <div className="flex flex-wrap gap-2">
+            {selected.status === "scheduled" && !closed && <div className="flex flex-wrap gap-2">
               <button type="button" className={button} disabled={busy || !counts.some(item => item.key === "outstanding" && item.count)} onClick={() => void remindOutstanding(selected)}>Remind outstanding</button>
               <a className={button} target="_blank" rel="noopener noreferrer"
                 href={`https://wa.me/?text=${encodeURIComponent(shareSessionNotice)}`}>Share to WhatsApp</a>
@@ -1070,7 +1103,7 @@ export function ClubCalendarManager() {
                 .catch(() => setError("The clipboard is unavailable. Use Share to WhatsApp."))}>Copy invitation</button>
             </div>}
           </div>
-          {emailAudience && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Review email invitations">
+          {!closed && emailAudience && <section className="mt-4 space-y-3 rounded-xl border border-white/15 p-3" aria-label="Review email invitations">
             <h4 className="font-semibold">Email invitation recipients</h4>
             <ul className="max-h-64 overflow-y-auto">
               {emailAudience.map(row => <li key={row.id} className="border-b border-white/10 py-2 text-sm">
