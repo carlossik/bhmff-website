@@ -4,6 +4,7 @@ import { InternationalTelephoneInput } from '../../common/InternationalTelephone
 import { parseTelephone } from '../../../lib/telephone'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationMessage, registrationInvitationTemplate } from '../../../../supabase/functions/_shared/registrationInvitation'
 import {
+    type ReactNode,
     useEffect,
     useMemo,
     useState,
@@ -39,6 +40,8 @@ export type CommunicationComposerModalProps = {
     sourceId?: string | null
     title?: string
     registrationDraft?: RegistrationCommunication
+    inline?: boolean
+    recipientControls?: ReactNode
     initialMessageBody?: string
     fixedChannel?: CommunicationChannel
     onClose: () => void
@@ -173,6 +176,8 @@ export function CommunicationComposerModal({
     organisationName,
     recipients: suppliedRecipients,
     registrationDraft,
+    inline = false,
+    recipientControls,
     defaultTemplateCode = null,
     sourceType = null,
     sourceId = null,
@@ -538,7 +543,8 @@ export function CommunicationComposerModal({
 
     function closeComposer() {
         const initialRecipient=(fixedChannel==='whatsapp'?registrationDraft?.correction?.whatsapp:registrationDraft?.recipient) ?? ''
-        if (registrationDraft && (recipientAddress!==initialRecipient || registrationConsent ||
+        if ((registrationDraft || inline) && (recipientAddress!==initialRecipient || registrationConsent ||
+            Boolean(inline && !registrationDraft && suppliedRecipients.length) ||
             emailSubject!==(invitation?.subject ?? '') || messageBody!==(invitation?.text ?? initialMessageBody))) {
             setDiscard(true)
         } else onClose()
@@ -547,12 +553,13 @@ export function CommunicationComposerModal({
     if (!open) return null
 
     return (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div className={inline ? 'min-w-0' : 'fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm'}>
             <div
-                role="dialog"
-                aria-modal="true"
+                role={inline ? 'region' : 'dialog'}
+                aria-modal={inline ? undefined : true}
                 aria-label={title}
-                className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/10 bg-[#07110b] shadow-2xl"
+                className={inline ? 'min-w-0 rounded-2xl border border-white/10 bg-[var(--thq-admin-background)]' :
+                    'max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-white/10 bg-[#07110b] shadow-2xl'}
             >
                 <header className="flex items-start justify-between gap-4 border-b border-white/10 p-5 sm:p-6">
                     <div className="flex items-start gap-3">
@@ -584,6 +591,8 @@ export function CommunicationComposerModal({
                 </header>
 
                 <div className="space-y-5 p-5 sm:p-6">
+                    {inline && fixedChannel === 'email' && <p className="text-sm"><strong>From</strong> {organisationName}</p>}
+                    {recipientControls}
                     {error && (
                         <div className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm font-semibold text-red-200">
                             {error}
@@ -807,9 +816,9 @@ export function CommunicationComposerModal({
                         {sending ? 'Sending…' : fixedChannel === 'email' ? 'Send email' : 'Send message'}
                     </button>
                 </footer>
-                {discard && <ConfirmDialog title="Discard this invitation draft?"
-                    message="The registration link stays available. Changes made in this composer will be discarded."
-                    confirmText="Discard and return" onCancel={()=>setDiscard(false)}
+                {discard && <ConfirmDialog title={registrationDraft ? 'Discard this invitation draft?' : 'Discard this Email draft?'}
+                    message={registrationDraft ? 'The registration link stays available. Changes made in this composer will be discarded.' : 'Changes made in this composer will be discarded.'}
+                    confirmText={registrationDraft ? 'Discard and return' : 'Discard draft'} onCancel={()=>setDiscard(false)}
                     onConfirm={()=>{setDiscard(false);onClose()}} />}
             </div>
         </div>

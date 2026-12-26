@@ -284,7 +284,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const canPrepareWhatsApp = whatsappProvider?.configured && !whatsappProvider.dryRun && !whatsappProvider.activationRequired
 
     const [recipientMode, setRecipientMode] =
-        useState<RecipientMode>(isClub ? 'player' : 'manual')
+        useState<RecipientMode>('manual')
     const [selectedDirectoryKey, setSelectedDirectoryKey] =
         useState('')
     const [recipientName, setRecipientName] = useState('')
@@ -292,7 +292,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const [phone, setPhone] = useState('')
 
     useEffect(() => {
-        setRecipientMode(isClub ? 'player' : 'manual')
+        setRecipientMode('manual')
         setSelectedDirectoryKey('')
         setRecipientName('')
         setEmail('')
@@ -364,7 +364,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                         return current
                     }
 
-                    return playerRows[0]?.key ?? ''
+                    return ''
                 })
             } else {
                 setDirectory([])
@@ -437,7 +437,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
             const trimmedPhone = phone.trim()
             const trimmedName = recipientName.trim()
 
-            if (!trimmedEmail && !trimmedPhone) {
+            if (!isValidEmail(trimmedEmail) || !isValidPhone(trimmedPhone)) {
                 return null
             }
 
@@ -511,39 +511,6 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
         setEmailDeliveryId(undefined)
     }
 
-    function openComposer(): void {
-        if (recipientMode === 'player') {
-            if (!selectedDirectoryRecipient) {
-                setError('Choose a player first.')
-                return
-            }
-        } else if (recipientMode === 'all_players') {
-            if (activeRecipients.length === 0) {
-                setError('There are no eligible recipients available to message yet.')
-                return
-            }
-        } else {
-            if (!email.trim()) {
-                setError(
-                    'Enter an email address.',
-                )
-                return
-            }
-
-            if (!isValidEmail(email)) {
-                setError('Enter a valid email address.')
-                return
-            }
-
-            if (!isValidPhone(phone)) {
-                setError('Enter a valid mobile number.')
-                return
-            }
-        }
-
-        setError(null)
-        setComposerOpen(true)
-    }
 
     if (!currentOrganisation) {
         return (
@@ -552,6 +519,206 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
             </div>
         )
     }
+
+    const emailRecipientControls = <section aria-label="Email recipients">
+        <p className="text-sm">Choose a club recipient or enter an Email address.</p>
+        {isClub && (
+            <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-black/20 p-1.5 sm:grid-cols-3">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setRecipientMode('player')
+                        setError(null)
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
+                        recipientMode === 'player'
+                            ? 'bg-[#8cf566] text-[#061008]'
+                            : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    }`}
+                >
+                    <UserRound className="h-4 w-4" />
+                    Player
+                </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setRecipientMode('all_players')
+                        setError(null)
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
+                        recipientMode === 'all_players'
+                            ? 'bg-[#8cf566] text-[#061008]'
+                            : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    }`}
+                >
+                    <UsersRound className="h-4 w-4" />
+                    All players
+                </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setRecipientMode('manual')
+                        setError(null)
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
+                        recipientMode === 'manual'
+                            ? 'bg-[#8cf566] text-[#061008]'
+                            : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    }`}
+                >
+                    <Users className="h-4 w-4" />
+                    Other contact
+                </button>
+            </div>
+        )}
+
+        <div className="mt-5 space-y-4">
+            {recipientMode === 'player' && isClub ? (
+                <>
+                    <label className="block">
+                        <span className="text-xs font-black uppercase tracking-wide text-slate-500">
+                            Choose player
+                        </span>
+                        <select
+                            value={selectedDirectoryKey}
+                            onChange={(event) => {
+                                setSelectedDirectoryKey(
+                                    event.target.value,
+                                )
+                                setError(null)
+                            }}
+                            className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1710] px-4 py-3 text-sm font-semibold text-white outline-none focus:border-[#8cf566]/60"
+                            disabled={
+                                loading ||
+                                registeredPlayers.length === 0
+                            }
+                        >
+                            {registeredPlayers.length === 0 && (
+                                <option value="">
+                                    No players found
+                                </option>
+                            )}
+                            {registeredPlayers.map((recipient) => (
+                                <option
+                                    key={recipient.key}
+                                    value={recipient.key}
+                                >
+                                    {recipient.recipientName}
+                                    {recipient.teamNames.length > 0
+                                        ? ` · ${recipient.teamNames.join(', ')}`
+                                        : ''}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+
+                    {selectedDirectoryRecipient && (
+                        <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+                            <p className="font-black text-white">
+                                {selectedDirectoryRecipient.recipientName}
+                            </p>
+                            {selectedDirectoryRecipient.teamNames.length > 0 && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                    {selectedDirectoryRecipient.teamNames.join(' · ')}
+                                </p>
+                            )}
+                            <div className="mt-3 flex flex-wrap gap-2">
+                                {selectedDirectoryRecipient.email && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-300">
+                                        <Mail className="h-3.5 w-3.5 text-[#8cf566]" />
+                                        Email available
+                                    </span>
+                                )}
+                                {(selectedDirectoryRecipient.phone ||
+                                    selectedDirectoryRecipient.whatsappPhone) && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-300">
+                                        <Smartphone className="h-3.5 w-3.5 text-[#8cf566]" />
+                                        Mobile available
+                                    </span>
+                                )}
+                                {!selectedDirectoryRecipient.email &&
+                                    !selectedDirectoryRecipient.phone &&
+                                    !selectedDirectoryRecipient.whatsappPhone && (
+                                        <span className="text-xs font-semibold text-amber-200">
+                                            No email or mobile number is stored for this player.
+                                        </span>
+                                    )}
+                            </div>
+                        </div>
+                    )}
+                </>
+            ) : recipientMode === 'all_players' && isClub ? (
+                <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+                    <div className="flex items-start gap-3">
+                        <div className="rounded-xl bg-[#8cf566]/10 p-2 text-[#8cf566]">
+                            <UsersRound className="h-5 w-5" />
+                        </div>
+                        <div>
+                            <p className="font-black text-white">
+                                {activeRecipients.length} {academyAnnouncement ? 'eligible email' : 'player'}{activeRecipients.length === 1 ? '' : 's'} selected
+                            </p>
+                            <p className="mt-1 text-xs leading-5 text-slate-400">
+                                {academyAnnouncement ? 'One message per eligible email address' : `${playerEmailCount} with email · ${playerMobileCount} with mobile`}
+                            </p>
+                            {activeRecipients.length === 0 && (
+                                <p className="mt-2 text-xs font-semibold text-amber-200">
+                                    No eligible recipients are available for this announcement.
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <>
+                    <label className="block">
+                        <span className="text-xs font-black uppercase tracking-wide text-slate-500">
+                            Name (optional)
+                        </span>
+                        <input
+                            value={recipientName}
+                            onChange={(event) =>
+                                setRecipientName(event.target.value)
+                            }
+                            className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
+                            placeholder="e.g. Club Secretary"
+                        />
+                    </label>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <label className="block">
+                            <span className="text-xs font-black uppercase tracking-wide text-slate-500">
+                                Email
+                            </span>
+                            <input
+                                type="email"
+                                value={email}
+                                onChange={(event) =>
+                                    setEmail(event.target.value)
+                                }
+                                className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
+                                placeholder="name@example.com"
+                            />
+                        </label>
+                        <label className="block">
+                            <span className="text-xs font-black uppercase tracking-wide text-slate-500">
+                                Mobile
+                            </span>
+                            <input
+                                value={phone}
+                                onChange={(event) =>
+                                    setPhone(event.target.value)
+                                }
+                                className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
+                                placeholder="+44… or 07…"
+                            />
+                        </label>
+                    </div>
+                </>
+            )}
+
+
+
+        </div>
+    </section>
 
     return (
         <div className="thq-comms-centre min-w-0 space-y-4">
@@ -647,12 +814,15 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                     <h3 className="flex items-center gap-2 text-lg font-bold text-white"><Mail className="h-5 w-5 text-lime-300" />Club Email</h3>
                     {currentRole === 'super_admin' && <button type="button" className="rounded-lg px-3 py-2 text-sm text-lime-300" aria-expanded={emailSettingsOpen} onClick={() => setEmailSettingsOpen(value => !value)}>Email Settings</button>}
-                    <button type="button" onClick={() => setEmailComposeOpen(value => !value)}
+                    <button type="button" disabled={emailComposeOpen || registrationComposerOpen} onClick={() => {
+                        setRecipientMode('manual'); setSelectedDirectoryKey(''); setRecipientName(''); setEmail(''); setPhone('')
+                        setEmailComposeOpen(true)
+                    }}
                         className="inline-flex items-center gap-2 rounded-lg bg-[#8cf566] px-4 py-2 text-sm font-bold text-[#061008]">
-                        <MailPlus className="h-4 w-4" /> {emailComposeOpen ? 'Back to mailbox' : 'Compose email'}
+                        <MailPlus className="h-4 w-4" /> Compose email
                     </button>
                 </header>
-                {!emailComposeOpen && <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-[10rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)]">
+                {!emailComposeOpen && !registrationComposerOpen && <div className="mt-4 grid min-w-0 gap-3 md:grid-cols-[10rem_minmax(0,1fr)] xl:grid-cols-[12rem_minmax(0,1fr)]">
                     <nav aria-label="Email folders" className="flex flex-wrap content-start gap-1 md:flex-col">
                         {emailFolders.map(({ name, icon: Icon }) => <button key={name} type="button"
                             aria-pressed={name === emailFolder} onClick={() => openEmailFolder(name)}
@@ -710,233 +880,17 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                     </div>
                 </div>}
             </section>}
-            {tab === 'Email' && emailComposeOpen && (
-            <section className="min-w-0">
-                <div className="rounded-2xl border border-white/10 bg-[var(--thq-admin-background)] p-5 sm:p-6">
-                    <h3 className="text-xl font-black text-white">
-                        New email
-                    </h3>
-                    <p className="mt-2 text-sm leading-6 text-slate-400">
-                        {isClub
-                            ? 'Choose a player, message all players, or enter another contact.'
-                            : 'Enter the contact details for the person you want to message.'}
-                    </p>
-
-                    {isClub && (
-                        <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-black/20 p-1.5 sm:grid-cols-3">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setRecipientMode('player')
-                                    setError(null)
-                                }}
-                                className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
-                                    recipientMode === 'player'
-                                        ? 'bg-[#8cf566] text-[#061008]'
-                                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                                }`}
-                            >
-                                <UserRound className="h-4 w-4" />
-                                Player
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setRecipientMode('all_players')
-                                    setError(null)
-                                }}
-                                className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
-                                    recipientMode === 'all_players'
-                                        ? 'bg-[#8cf566] text-[#061008]'
-                                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                                }`}
-                            >
-                                <UsersRound className="h-4 w-4" />
-                                All players
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setRecipientMode('manual')
-                                    setError(null)
-                                }}
-                                className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-black transition ${
-                                    recipientMode === 'manual'
-                                        ? 'bg-[#8cf566] text-[#061008]'
-                                        : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                                }`}
-                            >
-                                <Users className="h-4 w-4" />
-                                Other contact
-                            </button>
-                        </div>
-                    )}
-
-                    <div className="mt-5 space-y-4">
-                        {recipientMode === 'player' && isClub ? (
-                            <>
-                                <label className="block">
-                                    <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                        Choose player
-                                    </span>
-                                    <select
-                                        value={selectedDirectoryKey}
-                                        onChange={(event) => {
-                                            setSelectedDirectoryKey(
-                                                event.target.value,
-                                            )
-                                            setError(null)
-                                        }}
-                                        className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1710] px-4 py-3 text-sm font-semibold text-white outline-none focus:border-[#8cf566]/60"
-                                        disabled={
-                                            loading ||
-                                            registeredPlayers.length === 0
-                                        }
-                                    >
-                                        {registeredPlayers.length === 0 && (
-                                            <option value="">
-                                                No players found
-                                            </option>
-                                        )}
-                                        {registeredPlayers.map((recipient) => (
-                                            <option
-                                                key={recipient.key}
-                                                value={recipient.key}
-                                            >
-                                                {recipient.recipientName}
-                                                {recipient.teamNames.length > 0
-                                                    ? ` · ${recipient.teamNames.join(', ')}`
-                                                    : ''}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-
-                                {selectedDirectoryRecipient && (
-                                    <div className="rounded-xl border border-white/10 bg-black/20 p-4">
-                                        <p className="font-black text-white">
-                                            {selectedDirectoryRecipient.recipientName}
-                                        </p>
-                                        {selectedDirectoryRecipient.teamNames.length > 0 && (
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                {selectedDirectoryRecipient.teamNames.join(' · ')}
-                                            </p>
-                                        )}
-                                        <div className="mt-3 flex flex-wrap gap-2">
-                                            {selectedDirectoryRecipient.email && (
-                                                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-300">
-                                                    <Mail className="h-3.5 w-3.5 text-[#8cf566]" />
-                                                    Email available
-                                                </span>
-                                            )}
-                                            {(selectedDirectoryRecipient.phone ||
-                                                selectedDirectoryRecipient.whatsappPhone) && (
-                                                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-semibold text-slate-300">
-                                                    <Smartphone className="h-3.5 w-3.5 text-[#8cf566]" />
-                                                    Mobile available
-                                                </span>
-                                            )}
-                                            {!selectedDirectoryRecipient.email &&
-                                                !selectedDirectoryRecipient.phone &&
-                                                !selectedDirectoryRecipient.whatsappPhone && (
-                                                    <span className="text-xs font-semibold text-amber-200">
-                                                        No email or mobile number is stored for this player.
-                                                    </span>
-                                                )}
-                                        </div>
-                                    </div>
-                                )}
-                            </>
-                        ) : recipientMode === 'all_players' && isClub ? (
-                            <div className="rounded-xl border border-white/10 bg-black/20 p-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="rounded-xl bg-[#8cf566]/10 p-2 text-[#8cf566]">
-                                        <UsersRound className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                        <p className="font-black text-white">
-                                            {activeRecipients.length} {academyAnnouncement ? 'eligible email' : 'player'}{activeRecipients.length === 1 ? '' : 's'} selected
-                                        </p>
-                                        <p className="mt-1 text-xs leading-5 text-slate-400">
-                                            {academyAnnouncement ? 'One message per eligible email address' : `${playerEmailCount} with email · ${playerMobileCount} with mobile`}
-                                        </p>
-                                        {activeRecipients.length === 0 && (
-                                            <p className="mt-2 text-xs font-semibold text-amber-200">
-                                                No eligible recipients are available for this announcement.
-                                            </p>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                        ) : (
-                            <>
-                                <label className="block">
-                                    <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                        Name (optional)
-                                    </span>
-                                    <input
-                                        value={recipientName}
-                                        onChange={(event) =>
-                                            setRecipientName(event.target.value)
-                                        }
-                                        className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
-                                        placeholder="e.g. Club Secretary"
-                                    />
-                                </label>
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <label className="block">
-                                        <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                            Email
-                                        </span>
-                                        <input
-                                            type="email"
-                                            value={email}
-                                            onChange={(event) =>
-                                                setEmail(event.target.value)
-                                            }
-                                            className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
-                                            placeholder="name@example.com"
-                                        />
-                                    </label>
-                                    <label className="block">
-                                        <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                            Mobile
-                                        </span>
-                                        <input
-                                            value={phone}
-                                            onChange={(event) =>
-                                                setPhone(event.target.value)
-                                            }
-                                            className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
-                                            placeholder="+44… or 07…"
-                                        />
-                                    </label>
-                                </div>
-                            </>
-                        )}
-
-
-
-                        <button
-                            type="button"
-                            onClick={openComposer}
-                            disabled={
-                                loading ||
-                                !activeRecipients.some(recipient => Boolean(recipient.email))
-                            }
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#8cf566] px-4 py-3 text-sm font-black text-[#061008] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                            <MessagesSquare className="h-4 w-4" />
-                            Continue to email
-                        </button>
-
-                    </div>
-                </div>
-
-            </section>)}
+            {emailComposeOpen && !registrationDraft && <div hidden={tab !== 'Email'}><CommunicationComposerModal
+                open inline organisationId={currentOrganisation.id} organisationName={currentOrganisation.name}
+                recipients={activeRecipients} recipientControls={emailRecipientControls}
+                defaultTemplateCode="general_operational_message" fixedChannel="email" title="New email"
+                sourceType={academyAnnouncement && recipientMode === 'all_players' ? 'club_announcement' : 'manual_message'}
+                onClose={() => setEmailComposeOpen(false)}
+                onSent={() => { openEmailFolder('Sent'); setEmailComposeOpen(false); void load(true) }}
+            /></div>}
             {registrationDraft && <CommunicationComposerModal
                 key={registrationDraft.linkId + ':' + registrationDraft.channel}
-                open={registrationComposerOpen}
+                open={registrationComposerOpen} inline
                 organisationId={currentOrganisation.id}
                 organisationName={currentOrganisation.name}
                 recipients={[]}
