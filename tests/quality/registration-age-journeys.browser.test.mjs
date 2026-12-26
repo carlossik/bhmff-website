@@ -43,7 +43,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
                     createRoot(document.getElementById('root')).render(React.createElement(PublicRegistrationWizard,{secret:'a'.repeat(64),context:{
                         club: 'Synthetic Academy FC', team: youth ? 'Under 16' : journey === 'veterans' ? 'Veterans' : 'Adult Team A',
                         season: '2026/27', ageGroup: youth ? 'U16' : journey === 'veterans' ? '35+' : 'Open age',
-                        country: 'GB', primaryColour: '#a3e635', crest: 'https://brand.example.invalid/crest.png', individual: false,
+                        country: 'GB', primaryColour: '#0f766e', theme:{primary_colour:'#0f766e',accent_colour:'#84cc16'}, crest: 'https://brand.example.invalid/crest.png', individual: false,
                         registrationMode: youth ? 'youth' : 'adult',
                         declarationId: 'fixture', declarationVersion: '1', declarationText: 'I confirm that the details are accurate.',
                         minimumAge: journey === 'veterans' ? 35 : undefined,
@@ -165,16 +165,31 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             under18.setUTCFullYear(under18.getUTCFullYear() - 14)
             const youthDob = under18.toISOString().slice(0,10)
             const address = page.getByRole('group', { name:youth ? 'Player residential address' : 'Your residential address' })
+            const countryField = address.getByLabel('Country',{exact:true})
+            assert.equal(await countryField.inputValue(),'GB')
+            assert.equal(await countryField.locator('option:checked').textContent(),'United Kingdom')
+            await countryField.selectOption('GH')
+            assert.equal(await countryField.locator('option:checked').textContent(),'Ghana')
+            await countryField.selectOption('GB')
             const heading = await address.locator('legend').evaluate(legend => {
                 const card = legend.closest('.registration-address-fields').getBoundingClientRect()
                 const title = legend.getBoundingClientRect()
                 return { inset:title.top-card.top, width:title.right-card.left, cardWidth:card.width,
-                    accent:getComputedStyle(legend).borderInlineStartColor }
+                    accent:getComputedStyle(legend.querySelector('svg')).color,
+                    page:getComputedStyle(legend.closest('.registration-wizard')).backgroundColor,
+                    panel:getComputedStyle(legend.closest('.registration-address-fields')).backgroundColor,
+                    input:getComputedStyle(legend.parentElement.querySelector('input')).backgroundColor }
             })
             assert.ok(heading.inset >= 12 && heading.width <= heading.cardWidth)
-            assert.equal(heading.accent,'rgb(163, 230, 53)')
-            if (screenshots && journey !== 'veterans') {
-                await address.locator('..').screenshot({ path:resolve(screenshots,journey+'-address.png') })
+            assert.equal(heading.accent,'rgb(132, 204, 22)')
+            assert.equal(new Set([heading.page,heading.panel,heading.input]).size,3)
+            if (screenshots && !useWebKit) {
+                const original = page.viewportSize()
+                for (const [layout,width,height] of [['mobile',390,844],['desktop',1280,950]]) {
+                    await page.setViewportSize({width,height})
+                    await address.locator('..').screenshot({ path:resolve(screenshots,journey+'-address-'+layout+'.png') })
+                }
+                await page.setViewportSize(original)
             }
             await page.getByLabel('Postcode',{exact:true}).fill('SW1A 1AA')
             await page.getByLabel('Address line 1').fill('1 Example Street')
@@ -288,6 +303,7 @@ test('public registration adapts all six stages for youth, adult and veterans', 
             await page.getByText(/Thank you for applying to Synthetic Academy FC/).waitFor()
             await page.getByRole('link',{name:'TournamentHQ website (opens in a new tab)'}).waitFor()
             const submitted = await page.evaluate(() => window.submittedApplication)
+            assert.equal(submitted.p_details.playerAddress.country,'GB')
             assert.equal(submitted.p_identifier, youth ? '001234' : journey === 'veterans' ? '000765' : null)
             assert.equal(submitted.p_mobile,youth ? '+447400123456' : journey === 'adult' ? '+233241234567' : '+2348021234567')
             assert.equal(submitted.p_details.emergencyPrimary.phone,youth ? '+233241234567' : '+447400123457')

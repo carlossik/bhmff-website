@@ -11,7 +11,7 @@ import { Check, ShieldCheck } from 'lucide-react'
 import { supabase } from '../../lib/supabaseClient'
 import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
 import { parseTelephone } from '../../lib/telephone'
-import { RegistrationAddressFields, emptyRegistrationAddress, validRegistrationAddress } from './RegistrationAddressFields'
+import { RegistrationAddressFields, emptyRegistrationAddress, registrationCountryName, validRegistrationAddress } from './RegistrationAddressFields'
 import { RegistrationPhoto } from './RegistrationPhoto'
 import './registrationWizard.css'
 
@@ -49,7 +49,7 @@ function formatReviewDate(value: string) {
 }
 
 function displayRegistrationAddress(address: ReturnType<typeof emptyRegistrationAddress>) {
-    return [address.line1, address.line2, address.town, address.region, address.postcode, address.country].filter(Boolean).join(', ')
+    return [address.line1, address.line2, address.town, address.region, address.postcode, registrationCountryName(address.country)].filter(Boolean).join(', ')
 }
 
 function emergencyRows(contact: typeof emptyContact) {

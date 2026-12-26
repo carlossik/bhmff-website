@@ -320,7 +320,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 {ageWarning.description} You can submit the application for club review.
             </p>}
             {error && <p role="alert" className="registration-validation rounded-lg border p-3">{error}</p>}
-            {accountNotice && <p role="status" className="rounded-lg border border-white/20 p-3">{accountNotice}</p>}
+            {accountNotice && <p role="status" className="rounded-lg border border-[var(--registration-pending)] p-3">{accountNotice}</p>}
             {signIn && <form className="space-y-3" onSubmit={submitAccount}>
                 <p>{accountAction === 'create' ? 'Create a verified account to continue.' :
                     accountAction === 'recover' ? 'Reset the password for your registration account.' :
@@ -344,7 +344,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                 <p>{registered ? 'The player has been registered with this club.' : 'Your club will review your application and let you know the outcome. Registration is complete once the club approves it.'} Reference {receipt}.</p>
                 <p>This is a TournamentHQ application. Official league registration is handled separately.</p>
             </section>}
-            {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-white/20 p-4" aria-label="Registration account">
+            {signedInEmail && !signIn && !receipt && <section className="space-y-2 rounded-xl border border-[var(--registration-pending)] p-4" aria-label="Registration account">
                 <p>Signed in as <strong className="break-all">{signedInEmail}</strong></p>
                 <div className="flex flex-wrap gap-3">
                     {context && !accountAccepted && <button type="button" className={primary} disabled={!signedInEmail || busy} onClick={() => setAccountAccepted(true)}>Continue with this account</button>}
@@ -383,7 +383,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                         <label className="flex gap-2"><input type="checkbox" checked={draft.email} onChange={e => change('email', e.target.checked)} /> I agree to receive operational email</label>
                         <label className="flex gap-2"><input type="checkbox" checked={draft.whatsapp} onChange={e => change('whatsapp', e.target.checked)} /> I agree to receive operational WhatsApp messages</label>
                     </fieldset>
-                    <fieldset className="border-t border-white/20 pt-3"><legend className="font-semibold">Optional publicity permission</legend>
+                    <fieldset className="border-t border-[var(--registration-pending)] pt-3"><legend className="font-semibold">Optional publicity permission</legend>
                         <label className="flex gap-2"><input type="checkbox" checked={draft.publicity} onChange={e => change('publicity', e.target.checked)} /> I give permission for club publicity use</label>
                     </fieldset>
                 </div>}
@@ -411,7 +411,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                             ['Club publicity',draft.publicity ? 'Permitted' : 'Not permitted'],
                         ]} />
                     </ReviewSection>
-                    <section className="rounded-lg border border-white/20 p-3" aria-label="Club declaration">
+                    <section className="rounded-lg border border-[var(--registration-pending)] p-3" aria-label="Club declaration">
                         <h3 className="font-bold">Club declaration · {context.declarationVersion}</h3>
                         <p className="whitespace-pre-wrap">{context.declarationText}</p>
                         <p className="mt-2 text-sm text-[var(--registration-progress-muted)]">The submission time is recorded when you sign.</p>
@@ -419,7 +419,7 @@ function RegistrationFlow({ secret, branding }: { secret: string; branding: Publ
                     <label className="flex gap-2"><input type="checkbox" required checked={draft.authority} onChange={e => change('authority', e.target.checked)} /> {adult ? 'I am at least 18, am registering myself and confirm these details are accurate.' : 'I am authorised to register this child and confirm the details are accurate.'}</label>
                     <label className="block">Type your full name to sign<input className={field} required maxLength={160} value={draft.signature} onChange={e => change('signature', e.target.value)} /></label>
                 </div>}
-                <footer className="flex justify-between gap-3 border-t border-white/20 pt-4">
+                <footer className="flex justify-between gap-3 border-t border-[var(--registration-pending)] pt-4">
                     {(step > 0 || editSnapshot) && <button type="button" className="rounded-lg border border-[var(--registration-pending)] px-4 py-2" disabled={busy} onClick={() => editSnapshot ? returnToReview(false) : goTo(step - 1)}>{editSnapshot ? 'Cancel and return to review' : 'Back'}</button>}
                     {step === 3 && <p className="text-sm">If your invitation requires club approval, the club will review your application before registration is complete.</p>}
                     <button className={primary + ' ml-auto'} disabled={busy}>{busy ? 'Submitting…' : editSnapshot ? 'Save and return to review' : step === 3 ? 'Submit application' : 'Continue'}</button>

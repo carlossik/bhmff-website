@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 const imageSize = 720
-const input = 'block w-full rounded-lg border border-white/25 bg-[#102017] px-3 py-2 text-white'
-const action = 'rounded-lg border border-white/25 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2'
+const input = 'block w-full rounded-lg border border-[var(--registration-control-border,var(--profile-border,currentColor))] bg-[var(--registration-input,var(--profile-input,transparent))] px-3 py-2 text-inherit'
+const action = 'rounded-lg border border-[var(--registration-pending,var(--profile-border,currentColor))] px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-2'
 
 export function RegistrationPhoto({ photo, onChange, disabled }: {
     photo: File | null; onChange: (file: File | null) => void; disabled: boolean
@@ -146,7 +146,7 @@ export function RegistrationPhoto({ photo, onChange, disabled }: {
         }, 'image/jpeg', .85)
     }
 
-    return <fieldset className="registration-photo space-y-3 rounded-lg border border-white/25 p-3" disabled={disabled}>
+    return <fieldset className="registration-photo space-y-3 rounded-lg border border-[var(--registration-pending,var(--profile-border,currentColor))] p-3" disabled={disabled}>
         <legend className="font-semibold">Private player photograph (optional)</legend>
         <p className="text-sm text-[var(--registration-progress-muted,var(--profile-muted,#cbd5e1))]">Only authorised club staff can access a submitted photo. Keep this page open until you submit. Refreshing the page clears the draft photograph.</p>
         {error && <p role="alert" className="registration-validation text-red-200">{error}</p>}

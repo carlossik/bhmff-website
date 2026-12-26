@@ -1,9 +1,22 @@
+import { MapPin } from 'lucide-react'
 import { useId } from 'react'
 
 export type RegistrationAddress = {
     country: string; postcode: string; line1: string; line2: string; town: string; region: string
 }
 const postcodeCountries = ['GB', 'US', 'CA', 'AU', 'NZ', 'FR', 'DE']
+const regionNames = new Intl.DisplayNames(['en-GB'], { type: 'region', fallback: 'none' })
+const countryOptions = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ').flatMap(first =>
+    Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', second => first + second)
+).flatMap(code => {
+    const name = regionNames.of(code)
+    return name ? [{ code, name }] : []
+}).sort((a, b) => a.name.localeCompare(b.name, 'en-GB'))
+
+export function registrationCountryName(code: string) {
+    return /^[A-Z]{2}$/.test(code) ? regionNames.of(code) ?? code : code
+}
+
 export const emptyRegistrationAddress = (country = 'GB'): RegistrationAddress =>
     ({ country, postcode: '', line1: '', line2: '', town: '', region: '' })
 
@@ -18,32 +31,35 @@ export function validRegistrationAddress(address: RegistrationAddress) {
 export function RegistrationAddressFields({ label, address, onChange, field }: {
     label: string; address: RegistrationAddress; onChange: (next: RegistrationAddress) => void; field: string
 }) {
-    const id = useId()
+    const hint = useId()
     const country = address.country.trim().toUpperCase()
     const postcodeRequired = postcodeCountries.includes(country)
-    const textField = (key: Exclude<keyof RegistrationAddress, 'country'>, caption: string, autoComplete: string, required = false) =>
+    const textField = (key: Exclude<keyof RegistrationAddress, 'country'>, caption: string, autoComplete: string, placeholder: string, required = false) =>
         <label className="block">{caption}
-            <input className={field} value={address[key]} autoComplete={autoComplete} maxLength={key === 'postcode' ? 24 : 160}
+            <input className={field} value={address[key]} placeholder={placeholder} autoComplete={autoComplete} maxLength={key === 'postcode' ? 24 : 160}
                 required={required} onChange={event => onChange({ ...address, [key]: event.target.value })} />
         </label>
     return <div className="registration-address-fields rounded-2xl border border-slate-200 bg-slate-50 p-4">
-        <fieldset className="min-w-0 space-y-3">
-            <legend className="registration-address-heading mb-3 max-w-full font-semibold">{label}</legend>
-            <label className="block">Country code
-                <input className={field} list={id} value={address.country} autoComplete="country" required maxLength={2}
-                    pattern="[A-Za-z]{2}" onChange={event => onChange({ ...address, country: event.target.value.toUpperCase() })} />
-                <datalist id={id}>
-                    <option value="GB" label="United Kingdom" /><option value="IE" label="Ireland" />
-                    <option value="US" label="United States" /><option value="CA" label="Canada" />
-                    <option value="AU" label="Australia" /><option value="NZ" label="New Zealand" />
-                    <option value="FR" label="France" /><option value="DE" label="Germany" />
-                </datalist>
-            </label>
-            {textField('postcode', postcodeRequired ? 'Postcode' : 'Postcode (if applicable)', 'postal-code', postcodeRequired)}
-            {textField('line1', 'Address line 1', 'address-line1', true)}
-            {textField('line2', 'Address line 2 (optional)', 'address-line2')}
-            {textField('town', 'Town or city', 'address-level2', true)}
-            {textField('region', 'County or region (optional)', 'address-level1')}
+        <fieldset className="min-w-0 space-y-3" aria-describedby={hint}>
+            <legend className="registration-address-heading mb-2 max-w-full text-base font-semibold">
+                <span className="registration-address-title"><MapPin size={17} aria-hidden="true" />{label}</span>
+            </legend>
+            <p id={hint} className="registration-address-description text-sm">Enter the residential address.</p>
+            <div>
+                <label className="block" htmlFor={hint + "-country"}>Country</label>
+                <select id={hint + "-country"} className={field} value={country} autoComplete="country" required
+                    onChange={event => onChange({ ...address, country: event.target.value })}>
+                    <option value="" disabled>Select a country</option>
+                    {country && !countryOptions.some(option => option.code === country) &&
+                        <option value={country}>{registrationCountryName(country)}</option>}
+                    {countryOptions.map(option => <option key={option.code} value={option.code}>{option.name}</option>)}
+                </select>
+            </div>
+            {textField('postcode', postcodeRequired ? 'Postcode' : 'Postcode (if applicable)', 'postal-code', 'Enter postcode', postcodeRequired)}
+            {textField('line1', 'Address line 1', 'address-line1', 'Enter street address', true)}
+            {textField('line2', 'Address line 2 (optional)', 'address-line2', 'Flat, unit or building')}
+            {textField('town', 'Town or city', 'address-level2', 'Enter town or city', true)}
+            {textField('region', 'County or region (optional)', 'address-level1', 'Enter county or region')}
         </fieldset>
     </div>
 }
