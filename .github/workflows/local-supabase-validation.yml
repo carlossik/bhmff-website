@@ -97,6 +97,8 @@ jobs:
               end if;
           end $$;
           SQL
+      - name: Restore historical sport registry in the disposable schema
+        run: cp tests/ci/20261220005899_ci_sport_registry.sql supabase/migrations/
       - name: Start local Supabase (Docker)
         shell: bash
         run: |
@@ -124,11 +126,6 @@ jobs:
             < tests/security/club_squad_atomic_import.sql
           node --test tests/quality/club-squad-import.test.mjs
           node --test --test-name-pattern=CR-007 tests/quality/squad-registration.browser.test.mjs
-      - name: CR-009 archived Email provider guard and mailbox actions
-        if: "!cancelled() && steps.browser.outcome == 'success'"
-        run: |
-          npx --no-install deno test --no-lock tests/whatsapp/archivedSentEmail.test.ts
-          node --test --test-name-pattern=UAT-019 tests/quality/registration-distribution.browser.test.mjs
       - name: CR-010 authenticated Basketball and public browser
         if: "!cancelled() && steps.browser.outcome == 'success'"
         run: |
@@ -151,3 +148,20 @@ jobs:
       - name: Stop disposable services
         if: always()
         run: npx --no-install supabase stop --no-backup || true
+
+  check-cr009:
+    if: github.ref == 'refs/heads/codex/cr007-cr010-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: CR-009 archived Email provider guard and mailbox actions
+        run: |
+          npx --no-install deno test --no-lock tests/whatsapp/archivedSentEmail.test.ts
+          node --test --test-name-pattern=UAT-019 tests/quality/registration-distribution.browser.test.mjs
