@@ -660,6 +660,35 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
       .eq('organisation_id',club).eq('method','cash'))
   assert.equal(entries.length,2)
   assert.ok(entries.every(row=>row.created_by===staff.id))
+  if (Deno.args.includes('--manual-origin')) {
+    const {financeCsv}=await import('../../src/components/admin/ClubFinance/financeCsv.ts')
+    const read=async(name:string)=>{
+      const response=await endpoints.get(name)!(request(staff.token,{organisationId:club,seasonId:season}))
+      assert.equal(response.status,200)
+      return await response.json()
+    }
+    const dashboard=await read('dashboard')
+    const report=await read('reports')
+    assert.equal(report.currency,'GBP')
+    assert.equal(dashboard.summary.totalCollected,17.25)
+    assert.equal(dashboard.summary.outstandingTotal,14.68)
+    assert.deepEqual(report.trend,dashboard.trend)
+    assert.equal(report.trend.length,6)
+    const csv=financeCsv(report)
+    const receipts=ok(await staff.client.from('club_finance_payments').select('amount,payment_date,currency,status')
+      .eq('organisation_id',club).eq('season_id',season))
+    assert.equal(receipts.length,3)
+    assert.ok(receipts.every(p=>p.currency==='GBP' && ['recorded','cleared'].includes(p.status)))
+    for(const point of report.trend){
+      const net=receipts.filter(p=>p.payment_date.slice(0,7)===point.month_start.slice(0,7))
+          .reduce((sum,p)=>sum+Math.round(p.amount*100),0)/100
+      assert.equal(point.net,net)
+      const value=net.toFixed(2)
+      assert.ok(csv.split('\n').includes([point.month_start,value,'0.00',value,'0.00',value].map(v=>'"'+v+'"').join(',')))
+    }
+    assert.equal(report.outstandingBalances.reduce((sum:number,r:{outstandingAmount:number})=>sum+Math.round(r.outstandingAmount*100),0),1468)
+    console.log('FIN-002 independent receipt extract, six dashboard months, outstanding balances and CSV matched')
+  }
   console.log('FCFS-06 duplicate manual request, concurrent over-allocation, waiver and cash actor checks passed')
   console.log('FCFS-08 passed: individual and team fees, cash rejection, concurrent bank approval, balance and audit reconciliation')
 })
