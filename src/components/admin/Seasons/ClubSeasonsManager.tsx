@@ -1,3 +1,4 @@
+import { SeasonTeams } from './SeasonTeams'
 import React, {
     useEffect,
     useMemo,
@@ -39,7 +40,7 @@ function formatDate(value: string | null): string {
 }
 
 const ClubSeasonsManager: React.FC = () => {
-    const { currentOrganisation } =
+    const { currentOrganisation, currentRole } =
         useOrganisation()
 
     const organisationId =
@@ -226,7 +227,7 @@ const ClubSeasonsManager: React.FC = () => {
 
             if (editingSeason) {
                 await clubFixtureService.updateSeason(
-                    editingSeason.id,
+                    organisationId, editingSeason.id,
                     form
                 )
             } else {
@@ -252,14 +253,14 @@ const ClubSeasonsManager: React.FC = () => {
     }
 
     const archiveSeason = async () => {
-        if (!seasonToArchive) return
+        if (!seasonToArchive || !organisationId) return
 
         try {
             setSaving(true)
             setError(null)
 
             await clubFixtureService.updateSeason(
-                seasonToArchive.id,
+                organisationId, seasonToArchive.id,
                 {
                     name: seasonToArchive.name,
                     season_label:
@@ -338,6 +339,8 @@ const ClubSeasonsManager: React.FC = () => {
                 </button>
             </section>
 
+            {organisationId && (currentRole === 'super_admin' || currentRole === 'competition_manager') &&
+                <SeasonTeams key={organisationId} org={organisationId} seasons={seasons}/>}
             {error && (
                 <div
                     role="alert"

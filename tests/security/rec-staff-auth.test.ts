@@ -104,6 +104,42 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     active: true,
     operational_email_enabled: true,
   })
+  if (Deno.args.includes('--seasons')) {
+    const admin=staff.client
+    const next=uuid()
+    const data={organisation_id:club,id:next,name:'Next',season_label:'New',status:'draft'}
+    const create=(client:typeof admin)=>client.from('club_seasons').insert(data).select().single()
+    assert.ok((await create(visitor.client)).error)
+    assert.ok((await create(limited.client)).error)
+    assert.equal(ok(await create(admin)).status,'draft')
+    const ids=[team]
+    for(const age of ['U8','U11','U16']){
+      ids.push(ok(await admin.rpc('save_team_setup',{p_org:club,p_team:null,p_season:null,p_new_venue:'Training ground '+age,
+        p_data:{name:'Synthetic '+age,age_group:age,participation_status:'interested',published:false,show_public_player_names:false}})))
+    }
+    const links=ids.map(team_id=>({organisation_id:club,season_id:next,team_id,status:'active'}))
+    const foreignLink=ok(await root.from('club_team_seasons').select('season_id,team_id').eq('organisation_id',other).single())
+    const write=(client:typeof admin,rows:typeof links)=>client.from('club_team_seasons').upsert(rows,
+        {onConflict:'organisation_id,season_id,team_id',ignoreDuplicates:true}).select('team_id')
+    assert.ok((await write(visitor.client,links)).error)
+    assert.ok((await write(limited.client,links)).error)
+    assert.equal((await write(admin,[links[0],{...links[1],team_id:foreignLink.team_id}])).error?.code,'23503')
+    assert.equal((await write(admin,[{...links[0],season_id:foreignLink.season_id}])).error?.code,'23514')
+    assert.equal(ok(await write(admin,links)).length,4)
+    assert.equal(ok(await write(admin,links)).length,0)
+    const current=()=>admin.from('club_team_seasons').select('team_id,teams(name),club_seasons(name)').eq('season_id',next)
+    assert.equal(ok(await current()).length,4)
+    const change=(status:string)=>admin.from('club_seasons').update({status}).eq('id',next).eq('organisation_id',club).select('status').single()
+    assert.equal(ok(await change('active')).status,'active')
+    assert.equal(ok(await change('archived')).status,'archived')
+    assert.ok((await write(admin,links)).error)
+    assert.equal(ok(await current()).length,4)
+    assert.equal(ok(await change('active')).status,'active')
+    ok(await root.from('profiles').update({active:false}).eq('id',staff.id))
+    assert.ok((await change('archived')).error)
+    console.log('FCFS-01 seasons: four teams, atomic link, idempotent retry, embedded reads, archive, restore, tenant, role and inactive profile denial passed')
+    return
+  }
   if (Deno.args.includes('--calendar')) {
     const manager=staff.client
     const date=(days:number)=>new Date(Date.now()+days*86400000).toISOString().slice(0,10)
