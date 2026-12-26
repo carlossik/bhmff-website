@@ -13,7 +13,7 @@ const mocks={
         coaches:[],teams:[{id:'team',name:'U14'}],
         club_seasons:[{id:'season',status:'active',name:'Season'}],
         club_calendar_events:[{id:'event',title:'Skills',team_id:'team',organisation_id:'club',season_id:'season',event_type:'training',
-            starts_at:new Date().toISOString(),ends_at:new Date().toISOString(),timezone:'Europe/London',status:'scheduled',rsvp_cutoff_minutes:120,reminder_channels:[]}],
+            starts_at:new Date(Date.now()+10800000).toISOString(),ends_at:new Date(Date.now()+14400000).toISOString(),timezone:'Europe/London',status:'scheduled',rsvp_cutoff_minutes:120,reminder_channels:[]}],
         club_squad_members:[{id:'member',club_players:{first_name:'Test',last_name:'Member'}}]
     }
     export const supabase={
@@ -27,6 +27,16 @@ const mocks={
         async rpc(name,args){
             window.calls.push([name,args])
             const result={
+                get_calendar_responses:window.newReply?[{contactName:'Synthetic guardian',contactId:'demo',
+                    playerName:'Fresh reply',playerId:'member',response:'yes',status:'dry_run',channel:'email'}]:[],
+                preview_calendar_roster_email:[
+                    {id:'member',name:'Verified participant',status:'eligible',emailRecipients:1,recipientType:'guardian'},
+                    {id:'other',name:'Unverified participant',status:'no_eligible_email',emailRecipients:0}],
+                queue_calendar_roster_email:1,
+                calendar_rsvp:{organisation:'Synthetic club',title:'Session',timezone:'Europe/London',
+                    playerName:args.p_token==='guardian'?'Synthetic child':null,response:args.p_response,
+                    startsAt:new Date(Date.now()+10800000).toISOString(),endsAt:new Date(Date.now()+14400000).toISOString(),
+                    responseDeadline:new Date(Date.now()+3600000).toISOString()},
                 create_calendar_series_with_rsvp_deadline:3,
                 calendar_event_participants:[{id:'member',name:'Test Member',selected:true}],
                 get_calendar_rsvp_history:[{id:'h',response:'yes',previousResponse:'maybe',recordedAt:new Date().toISOString(),playerName:'Test Member'}],
@@ -38,10 +48,11 @@ const mocks={
     }`,
     entry:`import { createRoot } from 'react-dom/client'
         import { createElement as h } from 'react'
+        import { CalendarResponsePage } from '/src/pages/public/CalendarResponsePage'
         import { ClubCalendarManager } from '/src/components/admin/Calendar/ClubCalendarManager'
         import '/src/styles.css'
         window.calls=[]
-        createRoot(document.querySelector('main')).render(h(ClubCalendarManager))`
+        createRoot(document.querySelector('main')).render(h(location.hash?CalendarResponsePage:ClubCalendarManager))`
 }
 
 test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
@@ -69,6 +80,7 @@ test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP his
             const errors=[]
             page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
             await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort())
+            await page.clock.install()
             await page.goto(base+'/recovery?calendar')
             const button=name=>page.getByRole('button',{name})
             await page.getByText('Coaches, managers and club officials',{exact:true}).click()
@@ -114,6 +126,17 @@ test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP his
             assert.equal(args.p_repeat,'weekly')
             assert.equal(args.p_rsvp_cutoff_minutes,120)
             await button(/Skills/).last().click()
+            await button('Review email invitations').click()
+            assert.equal(await page.getByLabel('Unverified participant',{exact:true}).isDisabled(),true)
+            assert.equal(await button('Queue email invitations').isDisabled(),true)
+            await page.getByLabel(/I confirm email invitations/).check()
+            await button('Queue email invitations').click()
+            await page.getByText(/1 email invitation queued/).last().waitFor()
+            assert.deepEqual(await page.evaluate(()=>window.calls.find(c=>c[0]==='queue_calendar_roster_email')[1]),
+                {p_event:'event',p_participants:['member'],p_confirmed:true})
+            await page.evaluate(()=>{window.newReply=true})
+            await page.clock.fastForward(31000)
+            await page.getByRole('cell',{name:'Fresh reply'}).waitFor()
             await button('View RSVP history').click()
             await page.getByText(/maybe → yes/).waitFor()
             await page.getByText('Correct a participant’s RSVP').click()
@@ -125,6 +148,20 @@ test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP his
             await button(/^Attendance \(/).click()
             await page.getByLabel('Attendance for Test Member').selectOption('late')
             assert.ok(await page.evaluate(()=>window.calls.some(([name,row])=>name==='club_calendar_attendance' && row.attendance==='late')))
+            await page.goto(base+'/recovery?guardian#token=guardian')
+            await page.getByText('Can Synthetic child attend?').waitFor()
+            await page.getByText(/RSVP deadline:/).waitFor()
+            await button('Accept').click()
+            await button('Confirm RSVP').click()
+            await page.getByText(/RSVP saved.*Accepted/).waitFor()
+            assert.equal(await button('Confirm RSVP').count(),0)
+            await page.goto(base+'/recovery?player#token=player')
+            await page.getByText('Can you attend?').waitFor()
+            await button('Maybe').click()
+            await page.clock.fastForward(3601000)
+            await page.getByText('RSVP closed',{exact:true}).waitFor()
+            assert.equal(await button('Confirm RSVP').count(),0)
+            assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='calendar_rsvp').length),1)
             assert.deepEqual(errors,[])
             await page.close()
         }
