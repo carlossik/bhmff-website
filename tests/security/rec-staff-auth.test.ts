@@ -303,9 +303,56 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
   }
   assert.equal(ok(await ledger(root)).length, 2)
   for (const table of ['club_finance_payments', 'club_finance_payment_allocations']) {
-    assert.equal(ok(await root.from(table).select('*')).length, 0)
+    assert.equal(ok(await root.from(table).select('*').eq('organisation_id',club)).length, 0)
   }
   console.log(
     'REC-003 two unpaid charges, two actor-attributed audit inserts, retry denial, tenant and scope denials, zero payments or allocations',
   )
+  // FCFS-08 uses the same authenticated club, ledger and access fixtures as REC-003.
+  if (!Deno.args.includes('--claims')) return
+  const summary = async () => ok(await finance.client.rpc('club_finance_dashboard_summary',{
+    p_organisation_id:club,p_season_id:season,p_team_id:team
+  }))
+  const individual = await submit(finance.token,201,{requestId:uuid(),squadMemberIds:[one.id],amountDue:10})
+  assert.equal(individual.chargeIds.length,1)
+  const charge=individual.chargeIds[0]
+  const before=await summary()
+  assert.equal(before.totalCharged,34.68)
+  assert.equal(before.totalCollected,0)
+  assert.equal(before.outstandingTotal,34.68)
+  const args={p_org:club,p_charge:charge,p_method:'cash',p_reference:'Receipt 1',p_amount:6,p_currency:'GBP',p_received:'2026-01-01'}
+  const claim=(client:typeof guest,patch={})=>client.rpc('submit_manual_claim',{...args,...patch})
+  const review=(client:typeof guest,id:string,approve=true)=>client.rpc('review_manual_claim',{
+    p_org:club,p_claim:id,p_approve:approve,p_note:'Checked cash register'
+  })
+  for(const client of [visitor.client,limited.client,guest])assert.ok((await claim(client)).error)
+  for(const bad of [{p_currency:'USD'},{p_amount:6.123},{p_amount:11},{p_received:'2099-01-01'}])assert.ok((await claim(staff.client,bad)).error)
+  const rejected=ok(await claim(staff.client))
+  assert.ok((await claim(staff.client)).error)
+  assert.ok((await review(staff.client,rejected)).error)
+  assert.ok((await review(visitor.client,rejected)).error)
+  assert.deepEqual(ok(await visitor.client.from('club_manual_claims').select('*').eq('organisation_id',club)),[])
+  assert.ok((await staff.client.from('club_manual_claims').update({status:'approved'}).eq('id',rejected)).error)
+  assert.equal((await summary()).totalCollected,0)
+  ok(await review(finance.client,rejected,false))
+  assert.equal((await summary()).outstandingTotal,34.68)
+  const pending=ok(await claim(staff.client,{p_method:'bank_transfer',p_reference:'Bank 2'}))
+  const decisions=await Promise.all([review(finance.client,pending),review(finance.client,pending)])
+  assert.equal(decisions.filter(d=>!d.error).length,1,decisions.map(d=>d.error?.message).join(' '))
+  const after=await summary()
+  assert.equal(after.totalCollected,6)
+  assert.equal(after.outstandingTotal,28.68)
+  assert.equal(after.currency,'GBP')
+  const payments=ok(await finance.client.from('club_finance_payments').select('*').eq('organisation_id',club))
+  assert.equal(payments.length,1)
+  assert.equal(payments[0].method,'bank_transfer')
+  assert.equal(payments[0].amount,6)
+  assert.equal(payments[0].currency,'GBP')
+  assert.equal(payments[0].gateway_provider,null)
+  assert.equal(ok(await finance.client.from('club_finance_payment_allocations').select('*').eq('payment_id',payments[0].id)).length,1)
+  const audit=ok(await root.from('club_finance_audit_log').select('*').eq('entity_type','manual_claim').eq('organisation_id',club))
+  assert.equal(audit.length,4)
+  assert.equal(audit.filter(e=>e.user_id===finance.id && e.action==='update').length,2)
+  assert.ok((await claim(staff.client,{p_amount:4,p_reference:'bank 2'})).error)
+  console.log('FCFS-08 passed: individual and team fees, cash rejection, concurrent bank approval, balance and audit reconciliation')
 })

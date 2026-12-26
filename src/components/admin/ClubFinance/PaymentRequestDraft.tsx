@@ -10,7 +10,7 @@ export function PaymentRequestDraft({ organisationName, currency, charged, paid,
     paid: number
     outstanding: number
     overdue: number
-    recipients: { id: string; name: string }[]
+    recipients: { id: string; name: string; group?: string; groupLabel?: string }[]
     createRequest: (recipientIds: string[], request: { requestId: string; title: string; amount: number; dueDate: string }) => Promise<void>
 }) {
     const [recipientIds, setRecipientIds] = useState<string[]>([])
@@ -47,6 +47,19 @@ export function PaymentRequestDraft({ organisationName, currency, charged, paid,
         {open && <Modal title="Create payment request" onClose={() => { if (!saving) setOpen(false) }}>
             <div className="grid gap-3 sm:grid-cols-2">
                 <fieldset className="grid gap-1 text-sm sm:col-span-2"><legend>Players ({recipientIds.length} selected)</legend>
+                    <div className="flex flex-wrap gap-2">
+                        {Array.from(new Set(recipients.map(r=>r.group))).filter(Boolean).map(group=>{
+                            const members = recipients.filter(r=>r.group === group)
+                            const all = members.every(r=>recipientIds.includes(r.id))
+                            const combined = [...new Set([...recipientIds,...members.map(r=>r.id)])]
+                            return <button key={group} type="button" className="rounded-lg border border-white/20 px-3 py-2 disabled:opacity-50"
+                                disabled={saving || created || (!all && combined.length>100)}
+                                onClick={()=>setRecipientIds(all ? recipientIds.filter(id=>!members.some(r=>r.id===id)) : combined)}>
+                                {all?'Clear':'Select'} team · {members[0].groupLabel} ({members.length})
+                            </button>
+                        })}
+                    </div>
+                    <p>Up to 100 players. Select each player once.</p>
                     <div className="max-h-40 overflow-y-auto rounded-lg border border-[#40513b] p-2">
                         {recipients.map(recipient => <label key={recipient.id} className="flex items-center gap-2 py-1">
                             <input type="checkbox" disabled={saving || created || (recipientIds.length >= 100 && !recipientIds.includes(recipient.id))} checked={recipientIds.includes(recipient.id)}

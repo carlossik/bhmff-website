@@ -5,6 +5,20 @@ import { createServer } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 
 const mocks = {
+    supabaseClient: `let claims=[]
+        export const supabase={
+            auth:{getUser:async()=>({data:{user:{id:'staff'}}})},
+            from:()=>({select(){return this},eq(){return this},order:async()=>({data:claims})}),
+            rpc:async(name,p)=>{
+                window.calls.push([name,p])
+                if(name==='submit_manual_claim') claims=[{id:'test',submitted_by:'staff',charge_id:'fee',
+                    amount:p.p_amount,currency:p.p_currency,status:'pending',method:p.p_method,reference:p.p_reference}]
+                else claims=claims.map(r=>({...r,status:p.p_approve?'approved':'rejected',decision_note:p.p_note}))
+                return {}
+            }
+        }
+        if(location.search==='?review') claims=[{id:'test',charge_id:'fee',submitted_by:'other',
+          amount:6,currency:'GBP',method:'cash',reference:'Cash 1',status:'pending'}]`,
     OrganisationContext: "export const useOrganisation=()=>({currentOrganisation:{id:'club',name:'Synthetic'}})",
     clubFixtureService: "export const clubFixtureService={getSeasons:async()=>[],getTeamOptions:async()=>[]}",
     trialistService: `export const trialistService={
@@ -16,12 +30,16 @@ const mocks = {
     entry: `import { createRoot } from 'react-dom/client'
         import { createElement as h } from 'react'
         import { TrialCentreManager } from '/src/components/admin/TrialCentre/TrialCentreManager'
+        import { ManualClaims } from '/src/components/admin/ClubFinance/ManualClaims'
         import { PaymentRequestDraft } from '/src/components/admin/ClubFinance/PaymentRequestDraft'
         import '/src/styles.css'
         window.calls=[]
         createRoot(document.querySelector('main')).render(location.search==='?trial'?h(TrialCentreManager):
+            location.search==='?claims'||location.search==='?review'?h(ManualClaims,{org:'club',team:null,season:null,full:true,
+              currency:'GBP',refresh:async()=>window.refreshed=true,
+              charges:[{id:'fee',organisationId:'club',currency:'GBP',playerName:'Player One',outstandingAmount:10,description:'Training'}]}):
             h(PaymentRequestDraft,{organisationName:'Synthetic',currency:'GBP',paid:0,charged:0,outstanding:0,overdue:0,
-                recipients:[{id:'one',name:'Player One'},{id:'two',name:'Player Two'}],
+                recipients:[{id:'one',name:'Player One',group:'a',groupLabel:'Team A'},{id:'two',name:'Player Two',group:'a',groupLabel:'Team A'}],
                 createRequest:async(ids,request)=>window.calls.push({ids,request})}))`
 }
 
@@ -64,7 +82,9 @@ test('REC-001 and REC-003 desktop and mobile staff actions use selected subjects
             await page.getByLabel('Due date').fill('2099-05-01')
             const save=button('Record payment requests')
             assert.ok(await save.isDisabled())
-            await page.getByLabel('Player Two').check()
+            await button(/Select team/).click()
+            assert.ok(await page.getByLabel('Player Two').isChecked())
+            await page.getByLabel('Player One').uncheck()
             await save.click()
             await page.getByText('Payment requests recorded.').waitFor()
             const calls=await page.evaluate(()=>window.calls)
@@ -72,6 +92,24 @@ test('REC-001 and REC-003 desktop and mobile staff actions use selected subjects
             assert.deepEqual(calls[0].ids,['two'])
             assert.equal(calls[0].request.amount,10.5)
             assert.ok(await save.isDisabled())
+            await page.goto(base+'/recovery?claims')
+            await page.getByLabel('Select an outstanding fee').selectOption('fee')
+            await page.getByLabel('Receipt or transfer reference').fill('Cash 1')
+            await button('Submit for review').click()
+            await page.getByText(/Another authorised/).waitFor()
+            assert.equal(await button('Review claim').count(),0)
+            assert.equal(await page.evaluate(()=>window.calls[0][1].p_charge),'fee')
+            for(const approve of [false,true]){
+                await page.goto(base+'/recovery?review')
+                await button('Review claim').click()
+                await page.getByLabel('Review note').fill('Checked ledger')
+                await button(approve?'Approve and record':'Reject').click()
+                await page.getByText(approve?/Approved and matched/:/Claim rejected/).waitFor()
+                await page.getByText('Claim history').click()
+                await page.getByText('Checked ledger').waitFor()
+                assert.equal(await page.evaluate(()=>window.calls[0][1].p_approve),approve)
+                assert.equal(await page.evaluate(()=>Boolean(window.refreshed)),approve)
+            }
             assert.deepEqual(errors,[])
             await page.close()
         }
