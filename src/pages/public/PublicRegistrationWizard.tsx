@@ -68,6 +68,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
     const identifierScheme = usePlayerIdentifierScheme(secret)
     const [identifier, setIdentifier] = useState('')
     const [receipt, setReceipt] = useState('')
+    const [verification, setVerification] = useState<'unverified' | 'pending' | 'verified' | 'failed' | 'invalid'>('unverified')
+    const [verificationCode, setVerificationCode] = useState('')
+    const [verificationBusy, setVerificationBusy] = useState(false)
     const [playerAddress, setPlayerAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [guardianAddress, setGuardianAddress] = useState(() => emptyRegistrationAddress(context.country))
     const [sameAddress, setSameAddress] = useState(true)
@@ -253,6 +256,34 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
         }
     }
 
+    async function verifyMailbox(action: 'send' | 'confirm') {
+        if (!receipt || verificationBusy || verification === 'verified') return
+        setVerificationBusy(true)
+        try {
+            if (action === 'send') {
+                const { data, error: sendError } = await supabase.functions.invoke('public-registration-verification', {
+                    body: { secret, requestId: request.current, submissionId: receipt },
+                })
+                if (sendError || data?.sent !== true) {
+                    setVerification('failed')
+                    return
+                }
+                setVerificationCode('')
+                setVerification('pending')
+            } else {
+                const { data, error: confirmError } = await supabase.rpc('verify_public_registration_email', {
+                    p_secret: secret, p_request: request.current, p_submission: receipt, p_code: verificationCode.trim(),
+                })
+                if (data === true && !confirmError) setVerificationCode('')
+                setVerification(confirmError ? 'failed' : data === true ? 'verified' : 'invalid')
+            }
+        } catch {
+            setVerification('failed')
+        } finally {
+            setVerificationBusy(false)
+        }
+    }
+
     const ageWarning = context ? registrationAgeCheck(player.dob, context) : null
     return <main className="registration-wizard min-h-screen px-3 py-4 sm:p-6"
         style={appearance}>
@@ -275,7 +306,25 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
             {error && <p role="alert" className="registration-validation rounded-xl border p-3">{error}</p>}
             {receipt ? <section className="space-y-3" aria-label="Submission receipt">
                 <h2 className="text-xl! font-bold! normal-case! text-[var(--registration-text)]!">Application submitted</h2>
-                <p>Thank you for applying to {context.club}. The club will review your application and let you know the outcome. Registration is complete once the club approves it.</p>
+                <p>Thank you for applying to {context.club}. The club will review your application. Registration is complete once the club approves it.</p>
+                {emailConsent && contact.email.trim() && <div className={panel + ' space-y-3'}>
+                    <p role="status">{{
+                        unverified: 'Email verification is incomplete. Verify your email to receive registration updates.',
+                        pending: 'Check your inbox for a verification code. The code expires after 30 minutes.',
+                        verified: 'Your email address is verified.',
+                        failed: 'Email verification is temporarily unavailable. You can retry or contact the club with your application reference.',
+                        invalid: 'This code is incorrect or has expired. Check the code or request a new one.',
+                    }[verification]}</p>
+                    {verification !== 'verified' && <button type="button" className={primary} disabled={verificationBusy}
+                        onClick={()=>void verifyMailbox('send')}>{verification === 'unverified' ? 'Verify Email address' : 'Request a new code'}</button>}
+                    {verification !== 'verified' && verification !== 'unverified' && <>
+                        <label className="block">Verification code<input className={field} value={verificationCode}
+                            autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={48}
+                            onChange={event=>setVerificationCode(event.target.value)} /></label>
+                        <button type="button" className={primary} disabled={verificationBusy || !/^[a-f0-9]{48}$/i.test(verificationCode.trim())}
+                            onClick={()=>void verifyMailbox('confirm')}>Confirm code</button>
+                    </>}
+                </div>}
                 <p className="break-all text-sm text-[var(--registration-progress-muted)]">Application reference {receipt}</p>
             </section> : step < 0 ? <section className="space-y-4">
                 <h2 className="text-xl! font-semibold! normal-case! text-[var(--registration-text)]!">Welcome to {context.club}</h2>
@@ -343,6 +392,9 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <fieldset className="space-y-2"><legend className="font-semibold">Optional registration and club updates</legend>
                     <p className="text-sm">Only selected channels can send updates, after the club verifies your contact details. These choices are separate from media and marketing permissions.</p>
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
+                    {emailConsent && <p className="text-sm text-[var(--registration-progress-muted)]">
+                        The club can email registration updates once your email address has been verified. You can still submit your application for review.
+                    </p>}
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
                     </fieldset>
                     {!adult && <div className={panel}><fieldset className="min-w-0 space-y-2">

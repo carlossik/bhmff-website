@@ -16,7 +16,7 @@
 | UAT-012 | Owner accepted lime sharing actions. Registration theme defaults are live. | Remaining Communications Centre theme tokens and owner review. |
 | UAT-013 | Sent is visible and owner accepted the history view. The v106 content correction is live. | Recover provider originals where available and preserve actual content for new sends. |
 | UAT-014 | Inset registration headings are live. Desktop and mobile Chromium smoke passed. | Owner physical handset retest across registration categories. |
-| UAT-015 | Draw, type and upload controls are prepared for authenticated individual invitations. Browser input and local evidence binding tests passed. | Production confirmation and owner handset UAT. Public signing requires working mailbox verification and recovery. |
+| UAT-015 | Draw, type and upload controls are live for authenticated individual invitations. Browser input and local evidence binding tests passed. | Owner handset UAT. Public image signing requires working mailbox verification and recovery. |
 | UAT-016 | Controlled branded rejection and welcome Emails were delivered and accepted. Public receipt verification is present in the wider local candidate. | Pre-submission verification, secure resume, guardian reuse, future-only Academy outcome worker and delivery acceptance. |
 | UAT-017 | Other contact Email is live and owner accepted. | Verified guardian routing, adult eligibility, officials, deduplication and tenant-scoped recipient search. |
 | UAT-018 | Direct inline composition is live for ordinary Email and Registration handoff. Focused browser acceptance passed with mocked transport. | Multiple direct recipients, Cc/Bcc, attachments, drafts, richer editing, mailbox actions and remaining module integrations. |
