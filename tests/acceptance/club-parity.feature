@@ -11,3 +11,9 @@ Feature: Club management parity
     Given the synthetic acceptance environment is ready
     When staff schedule recurring training and reconcile availability with attendance
     Then the scoped club workflow completes without external delivery
+
+  @FCFS-01 @club-setup
+  Scenario: FCFS-01 Onboard a club and link existing teams to a new season
+    Given the synthetic acceptance environment is ready
+    When a club administrator reviews setup and links four teams
+    Then the scoped club workflow completes without external delivery

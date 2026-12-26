@@ -158,12 +158,14 @@ export const clubFixtureService = {
     },
 
     async updateSeason(
+        organisationId: string,
         seasonId: string,
         values: ClubSeasonFormValues
     ): Promise<ClubSeason> {
         const { data, error } = await supabase
             .from('club_seasons')
             .update(seasonPayload(values))
+            .eq('organisation_id', organisationId)
             .eq('id', seasonId)
             .select('*')
             .single()

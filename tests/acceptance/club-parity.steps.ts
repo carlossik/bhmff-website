@@ -20,3 +20,7 @@ Then('the scoped club workflow completes without external delivery',function(){
 When('staff schedule recurring training and reconcile availability with attendance',function(){
     browser(this,'club-training')
 })
+
+When('a club administrator reviews setup and links four teams',function(){
+    browser(this,'club-setup')
+})

@@ -32,9 +32,9 @@ type ClubSetupStepProps = {
 }
 
 const quickStartItems = [
-    'Add teams',
-    'Invite coaches and club officials',
-    'Build squads and seasons',
+    'Seasons: create a draft season and link existing teams, or add new ones in Teams',
+    'User Access: invite authorised staff, then assign their teams in Calendar',
+    'Squads: check each team roster and verify guardians before youth invitations',
     'Add fixtures and Match Centre updates',
     'Configure club payments when ready',
 ] as const
@@ -55,6 +55,9 @@ export function ClubSetupStep({
 
     useEffect(() => {
         let mounted = true
+        setLoading(true)
+        setErrorMessage(null)
+        setOrganisation(null)
 
         async function loadOrganisation() {
             if (!organisationId) {
@@ -77,7 +80,7 @@ export function ClubSetupStep({
                     return
                 }
 
-                if (!result) {
+                if (!result || result.id !== organisationId || result.organisation_type !== 'club') {
                     throw new Error(
                         'The club workspace could not be found.',
                     )
@@ -108,7 +111,7 @@ export function ClubSetupStep({
         }
     }, [organisationId])
 
-    if (loading) {
+    if (loading || (organisation && organisation.id !== organisationId)) {
         return (
             <div className="grid min-h-[18rem] place-items-center">
                 <Loader2 className="h-7 w-7 animate-spin text-[var(--organisation-accent,#84cc16)]" />
@@ -208,7 +211,7 @@ export function ClubSetupStep({
                                             key={item}
                                             className="flex items-center gap-3 rounded-xl border border-[color:var(--organisation-border)] bg-[var(--organisation-surface)] px-4 py-3 text-sm font-semibold text-[var(--organisation-muted)]"
                                         >
-                                            <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--organisation-accent,#84cc16)]" />
+                                            <Settings2 className="h-4 w-4 shrink-0 text-[var(--organisation-accent,#84cc16)]" />
                                             {item}
                                         </div>
                                     ),
@@ -228,7 +231,7 @@ export function ClubSetupStep({
                 <SetupWizardNavigation
                     canGoBack
                     canGoForward={
-                        Boolean(organisation)
+                        Boolean(organisation && organisation.id === organisationId)
                     }
                     onBack={onBack}
                     onNext={onFinish}

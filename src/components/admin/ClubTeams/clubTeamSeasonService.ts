@@ -207,25 +207,17 @@ export const clubTeamSeasonService = {
         seasonId: string,
         teamId: string,
     ): Promise<void> {
-        const { error } = await supabase
-            .from('club_team_seasons')
-            .upsert(
-                {
-                    organisation_id: organisationId,
-                    season_id: seasonId,
-                    team_id: teamId,
-                    status: 'active',
-                },
-                {
-                    onConflict:
-                        'organisation_id,season_id,team_id',
-                    ignoreDuplicates: true,
-                },
-            )
+        await clubTeamSeasonService.linkTeams(organisationId, seasonId, [teamId])
+    },
 
-        throwSupabaseError(
-            error,
-            'Failed to link team to club season',
-        )
+    async linkTeams(organisationId: string, seasonId: string, teamIds: string[]) {
+        if (!organisationId || !seasonId || !teamIds.length) throw new Error('Choose a season and teams.')
+        const { error, data } = await supabase.from('club_team_seasons')
+            .upsert([...new Set(teamIds)].map(team_id => ({
+                organisation_id: organisationId, season_id: seasonId, team_id, status: 'active'
+            })), { onConflict: 'organisation_id,season_id,team_id', ignoreDuplicates: true })
+            .select('team_id')
+        throwSupabaseError(error, 'Failed to link teams to the season')
+        return data?.length ?? 0
     },
 }
