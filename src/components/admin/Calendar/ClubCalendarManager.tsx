@@ -715,7 +715,7 @@ export function ClubCalendarManager() {
         <details className="rounded-xl border border-white/10 p-4">
           <summary className="font-bold">Team calendar access</summary>
           <p className="mt-3 text-sm text-slate-400">
-            Invite staff as Match Official in User Access, then assign their
+            In User Access choose Invite team staff or referee, then assign their
             club team here. They can manage only sessions for assigned teams.
           </p>
           <div className="mt-3 flex flex-wrap items-end gap-3">

@@ -108,7 +108,7 @@ const clubRoleOptions: readonly RoleOption[] = [
         value: "match_official",
         label: "Match Centre Reporter",
         description:
-            "Can record matchday results, goals and permitted match media for club fixtures.",
+            "Includes club match results, goals and permitted match media. For Calendar access, assign each team separately in Calendar under Team calendar access. For a directory entry without sign-in, use Calendar instead.",
     },
     {
         value: "content_editor",
@@ -519,10 +519,10 @@ export function UserManagement({
         ) ?? roleOptions[0];
 
     const openInviteModal =
-        useCallback(() => {
+        useCallback((staff = false) => {
             setInviteValues({
                 ...initialInviteForm,
-                role: getDefaultInviteRole(
+                role: staff ? "match_official" : getDefaultInviteRole(
                     organisationType,
                 ),
             });
@@ -757,7 +757,12 @@ export function UserManagement({
         }
 
         try {
-            await userService.updateUser(
+            if (currentProfile.currentMembership.role !== 'super_admin') return;
+            if (isClubOrganisation) {
+                if (!user.active && user.role === 'match_official' &&
+                    !window.confirm("Reactivate club access including any retained Calendar team assignments?")) return;
+                await userService.toggleClubMembership(user, organisationId);
+            } else await userService.updateUser(
                 user.membership_id,
                 user.user_id,
                 organisationId,
@@ -907,9 +912,15 @@ export function UserManagement({
                     </p>
                 </div>
 
+                {isClubOrganisation && currentProfile.currentMembership.role === 'super_admin' && (
+                    <button type="button" onClick={() => openInviteModal(true)}
+                        className="rounded-xl border border-lime-500 px-4 py-3 font-bold text-lime-200">
+                        Invite team staff or referee
+                    </button>
+                )}
                 <button
                     type="button"
-                    onClick={openInviteModal}
+                    onClick={() => openInviteModal()}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-lime-400 px-5 py-3 font-black text-black transition hover:bg-lime-300"
                 >
                     <UserPlus size={18} />
