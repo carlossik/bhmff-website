@@ -9,10 +9,10 @@ export function registrationAppearance(context: { primaryColour?: string | null;
     return {
         '--registration-accent': accent,
         '--registration-action-text': onAccent,
-        [`--registration-${scheme}-page`]: theme?.background,
-        [`--registration-${scheme}-card`]: theme?.surface,
-        [`--registration-${scheme}-ink`]: theme?.text,
-        [`--registration-${scheme}-muted`]: theme?.mutedText,
-        [`--registration-${scheme}-line`]: theme?.border,
+        [`--registration-${scheme}-page`]: context.theme?.background_colour ? theme?.background : undefined,
+        [`--registration-${scheme}-card`]: context.theme?.surface_colour ? theme?.surface : undefined,
+        [`--registration-${scheme}-ink`]: context.theme?.text_colour ? theme?.text : undefined,
+        [`--registration-${scheme}-muted`]: context.theme?.background_colour ? theme?.mutedText : undefined,
+        [`--registration-${scheme}-line`]: context.theme?.surface_colour ? theme?.border : undefined,
     } as CSSProperties
 }

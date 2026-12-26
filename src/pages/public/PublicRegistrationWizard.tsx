@@ -345,13 +345,13 @@ export function PublicRegistrationWizard({ context, secret }: { context: PublicR
                     <label className="flex gap-2"><input type="checkbox" checked={emailConsent} onChange={e => setEmailConsent(e.target.checked)} />I agree to receive operational email</label>
                     <label className="flex gap-2"><input type="checkbox" checked={whatsAppConsent} onChange={e => setWhatsAppConsent(e.target.checked)} />I agree to receive operational WhatsApp messages</label>
                     </fieldset>
-                    {!adult && <fieldset className={panel + ' space-y-2'}>
-                        <legend className="font-semibold">Parent or guardian address</legend>
+                    {!adult && <div className={panel}><fieldset className="min-w-0 space-y-2">
+                        <legend className="mb-3 max-w-full font-semibold">Parent or guardian address</legend>
                         <p>Do you live at the same address as the player?</p>
                         {[true, false].map(value => <label className="flex gap-2" key={String(value)}>
                             <input type="radio" name="same-address" checked={sameAddress === value} onChange={() => setSameAddress(value)} />{value ? 'Yes' : 'No'}
                         </label>)}
-                    </fieldset>}
+                    </fieldset></div>}
                     {!adult && !sameAddress && <RegistrationAddressFields label="Guardian residential address" field={field} address={guardianAddress} onChange={setGuardianAddress} />}
                     <p className={panel}>The club will review these contact details before approving the application.</p>
                 </>}
