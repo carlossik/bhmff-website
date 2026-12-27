@@ -56,6 +56,78 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     ] as const
   ) await insert('organisation_memberships', { organisation_id, user_id: account.id, role, active: true })
   await insert('club_finance_access', { organisation_id: club, user_id: finance.id, role: 'treasurer' })
+  if (Deno.args.includes('--receipts')) {
+    const {receiptIdentity} = await import('../../supabase/functions/_shared/financeReceipt.ts')
+    const original = Deno.serve
+    let handler!: (request:Request)=>Promise<Response>
+    try {
+      Object.defineProperty(Deno,'serve',{value:(fn:typeof handler)=>{handler=fn},configurable:true})
+      await import('../../supabase/functions/club-finance-expenses/index.ts')
+    } finally { Object.defineProperty(Deno,'serve',{value:original,configurable:true}) }
+    const call=(token:string,body:object)=>handler(new Request(url,{method:'POST',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({organisationId:club,...body})}))
+    const bucket='club-finance-receipts'
+    const store=staff.client.storage.from(bucket)
+    async function upload(text:string){
+      const file=new Blob(['%PDF-1.4\n% Synthetic fixture '+text+'\n%%EOF'],{type:'application/pdf'})
+      const {path}=await receiptIdentity(club,file)
+      ok(await store.upload(path,file,{contentType:file.type,upsert:false}))
+      assert.ok((await store.upload(path,file,{upsert:false})).error)
+      const saved=ok(await finance.client.storage.from(bucket).download(path))
+      assert.equal(await saved.text(),await file.text())
+      const signed=ok(await store.createSignedUrl(path,300))
+      assert.equal(new URL(signed.signedUrl).origin,url)
+      assert.equal(await (await fetch(signed.signedUrl)).text(),await file.text())
+      for (const user of [visitor,limited]) {
+        assert.ok((await user.client.storage.from(bucket).download(path)).error)
+        assert.ok((await user.client.storage.from(bucket).createSignedUrl(path,300)).error)
+      }
+      return path
+    }
+    const receiptPath=await upload('new')
+    const payload={action:'create',description:'Synthetic equipment',amount:12.34,status:'paid',currency:'GBP'}
+    const race=await Promise.all([staff,finance].map(u=>call(u.token,{...payload,receiptPath})))
+    for(const r of race) if(![201,409].includes(r.status))console.log(r.status,await r.text())
+    assert.deepEqual(race.map(r=>r.status).sort(),[201,409])
+    const manual=await call(finance.token,payload)
+    assert.equal(manual.status,201)
+    const {expenseId}=await manual.json()
+    const attach={action:'attach_receipt',expenseId,receiptPath:await upload('existing')}
+    assert.equal((await call(visitor.token,attach)).status,403)
+    assert.equal((await call(limited.token,attach)).status,403)
+    assert.equal((await call(visitor.token,{...attach,organisationId:other})).status,400)
+    assert.equal((await call(staff.token,{...attach,action:'update'})).status,400)
+    const results=await Promise.all([staff,finance].map(u=>call(u.token,attach)))
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+    assert.equal((await call(staff.token,{...attach,receiptPath:await upload('replacement')})).status,409)
+    const list=await (await call(finance.token,{action:'list'})).json()
+    assert.equal(list.expenses.length,2)
+    assert.equal(list.expenses.find((x:{id:string})=>x.id===expenseId).receiptPath,attach.receiptPath)
+    assert.equal(list.expenses.find((x:{id:string})=>x.id===expenseId).amount,12.34)
+    const auditArgs={p_org:club,p_expense:expenseId}
+    assert.ok((await visitor.client.rpc('finance_receipt_access',auditArgs)).error)
+    assert.ok((await limited.client.rpc('finance_receipt_access',auditArgs)).error)
+    assert.equal(ok(await finance.client.rpc('finance_receipt_access',auditArgs)),attach.receiptPath)
+    const logs=ok(await root.from('club_finance_audit_log').select('user_id,occurred_at')
+        .eq('entity_id',expenseId).eq('action','receipt_preview_requested'))
+    assert.equal(logs.length,1)
+    assert.equal(logs[0].user_id,finance.id)
+    assert.ok(logs[0].occurred_at)
+    await store.remove([attach.receiptPath])
+    ok(await store.download(attach.receiptPath))
+    const invalid=club+'/'+uuid()+'-fake.pdf'
+    ok(await store.upload(invalid,new Blob(['unsupported'],{type:'application/pdf'})))
+    assert.equal((await call(staff.token,{...payload,receiptPath:invalid})).status,400)
+    const second=await call(staff.token,payload)
+    const third=await call(staff.token,payload)
+    const shared=await upload('shared')
+    const ids=await Promise.all([second,third].map(async r=>(await r.json()).expenseId))
+    const sharedRace=await Promise.all(ids.map(id=>call(staff.token,{...attach,expenseId:id,receiptPath:shared})))
+    assert.deepEqual(sharedRace.map(r=>r.status).sort(),[200,409])
+    console.log('Finance receipts: persisted, retrieved, signed, two role denials, duplicate and replacement protection')
+    return
+  }
   async function roster(organisation_id: string, team_id: string, season_id: string) {
     await insert('teams', {
       id: team_id,
