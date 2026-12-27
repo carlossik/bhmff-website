@@ -18,7 +18,7 @@ test('UAT-014 and UAT-015 keep headings inset and support three signature method
                 "import '/src/styles.css'",
                 "import '/src/pages/public/registrationWizard.css'",
                 "function Fixture(){const [method,onMethod]=useState('type');const [name,onName]=useState('');const [image,onImage]=useState(null);const [address,onChange]=useState(emptyRegistrationAddress());return h('main',{className:'registration-wizard'},h(RegistrationAddressFields,{label:'Parent or guardian address',address,onChange,field:'block'}),h(RegistrationSignature,{method,onMethod,name,onName,image,onImage,label:'Signatory name',field:'block'}),h('output',{'data-testid':'signed'},name.trim()&&(method==='type'||image)?'Ready':'Incomplete'))}",
-                "createRoot(document.getElementById('root')).render(h(Fixture))",
+                "createRoot(document.getElementById('root')).render(h('div',null,h(Fixture),h('div',{id:'admin',style:{'--thq-admin-surface':'#17291c','--thq-admin-text':'#f5f7f5'}},h(RegistrationAddressFields,{label:'Staff residential address',address:emptyRegistrationAddress(),onChange:()=>{},field:'block'}))))",
             ].join('\n')
         },
         configureServer(vite) {
@@ -38,10 +38,15 @@ test('UAT-014 and UAT-015 keep headings inset and support three signature method
         for (const width of [390,768,1280]) {
             await page.setViewportSize({width,height:900})
             const heading=await legend.boundingBox()
-            const card=await page.locator('.registration-address-fields').boundingBox()
+            const card=await page.locator('.registration-wizard .registration-address-fields').boundingBox()
             assert.ok(heading && card)
             assert.ok(heading.x>card.x && heading.y>card.y && heading.x+heading.width<card.x+card.width)
         }
+        const staffAddress = page.locator('#admin .registration-address-fields')
+        assert.deepEqual(await staffAddress.evaluate(node => {
+            const css = getComputedStyle(node)
+            return [css.color,css.backgroundColor]
+        }), ['rgb(245, 247, 245)','rgb(23, 41, 28)'])
         const status=page.getByTestId('signed')
         assert.equal(await status.textContent(),'Incomplete')
         await page.getByLabel('Signatory name').fill('Synthetic Parent')
@@ -51,11 +56,12 @@ test('UAT-014 and UAT-015 keep headings inset and support three signature method
         await drawing.scrollIntoViewIfNeeded()
         const box=await drawing.boundingBox()
         assert.ok(box)
-        const point={clientX:box.x+20,clientY:box.y+20,pointerId:1,pointerType:'touch',button:0}
-        await drawing.evaluate(canvas=>{canvas.setPointerCapture=()=>{}})
-        await drawing.dispatchEvent('pointerdown',point)
-        await drawing.dispatchEvent('pointermove',{...point,clientX:point.clientX+45,clientY:point.clientY+20})
-        await drawing.dispatchEvent('pointerup',point)
+        const cdp = await page.context().newCDPSession(page)
+        const point = {x: Math.round(box.x + 20), y: Math.round(box.y + 20)}
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]})
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x+45,y:point.y+20}]})
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+        await cdp.detach()
         await page.getByAltText('Signature preview').waitFor()
         await page.getByRole('button',{name:'Clear signature'}).click()
         assert.equal(await status.textContent(),'Incomplete')

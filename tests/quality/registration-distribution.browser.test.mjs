@@ -83,6 +83,11 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
           }
           if(name==='list_registration_link_management') return {data:[...issuedLinks,active,expired]}
           if(name==='club_registration_approval_default') return {data:'verified_individual'}
+          if(name==='get_or_create_reusable_registration_link'||name==='read_reusable_registration_link'){
+            if(args.p_org!=='synthetic') throw new Error('Invalid reusable scope')
+            if(active.revoked_at) return {error:{code:'42501',message:'Revoked link'}}
+            return {data:[{link_id:active.id,secret:'a'.repeat(64)}]}
+          }
           if(name==='issue_configured_registration_link'){
             if(args.p_auto!==Boolean(args.p_email)) throw new Error('Individual automatic-enrolment choice not preserved')
             const id='issued-'+issuedLinks.length
@@ -350,6 +355,10 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.getByRole('region',{name:'Registration link created'}).waitFor()
         await page.getByRole('button',{name:'Use a reusable team link'}).click()
         assert.equal(await page.getByRole('checkbox',{name:/Allow automatic enrolment/}).count(),0)
+        const reusable = page.getByRole('button',{name:'Show link for copying',exact:true}).first()
+        await reusable.click()
+        const priorLink = await page.getByRole('region',{name:'Registration link created'}).locator('input').inputValue()
+        assert.match(priorLink,/\/r\/existing#token=/)
         await page.getByRole('button',{name:'Create link',exact:true}).last().click()
         await page.getByText(/FA Number.*Enabled and optional for this team/).waitFor()
         const newLink = page.getByRole('region',{name:'Registration link created'})
@@ -364,6 +373,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         assert.match(await composer.getByLabel('Subject').inputValue(),/Synthetic Academy FC/)
         const message=composer.getByPlaceholder('Write your message…')
         const generatedLink=(await message.inputValue()).match(/https?:[^\s]+#token=[a-f0-9]{64}/)[0]
+        assert.equal(generatedLink,priorLink)
         assert.match(await message.inputValue(),/Test Team A \(2026\/27\)/)
         assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),generatedLink)
         await composer.getByLabel('Recipient email').fill('new-parent@example.invalid')
@@ -409,19 +419,30 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.getByRole('button',{name:'Registration links',exact:true}).click()
         assert.equal(await page.getByRole('button',{name:'Invitation history'}).count(),0)
         assert.equal(await page.getByRole('link',{name:/Open in WhatsApp|Open email composer/}).count(),0)
-        await page.getByRole('button',{name:'Revoke Link',exact:true}).first().click()
+        const reusableCard = page.getByRole('heading',{name:'Test Team A · 2026/27',exact:true})
+            .locator('../..').filter({hasText:'Reusable team link'})
+        await reusableCard.getByRole('button',{name:'Revoke Link',exact:true}).click()
         const confirmation=page.getByRole('dialog',{name:'Revoke registration link?'})
         await confirmation.waitFor()
         await screenshot('registration-revocation-mobile')
         await confirmation.getByRole('button',{name:'Revoke Link'}).click()
         await page.getByLabel('Show links').selectOption('Revoked')
         await page.getByRole('heading',{name:'Test Team A · 2026/27',exact:true}).waitFor()
-        assert.equal(await page.getByRole('button',{name:'Send via WhatsApp'}).count(),0)
+        await reusableCard.getByText('Revoked',{exact:true}).waitFor()
+        assert.equal(await reusableCard.getByRole('button',{name:'Send via WhatsApp'}).count(),0)
+        assert.equal(await page.getByRole('region',{name:'Registration link created'}).count(),0)
         assert.deepEqual(dialogs,[])
         await page.getByRole('button',{name:'Applications',exact:true}).click()
         const approve=page.getByRole('button',{name:'Approve and register player'})
         for (const name of ['Youth','Veterans']) {
             await page.getByRole('button',{name:new RegExp('Synthetic '+name)}).click()
+            const declaration=page.locator('details').filter({hasText:'Signed declaration'})
+            await declaration.locator('summary').click()
+            const evidence=page.getByRole('button',{name:'Check for a drawn or uploaded signature'})
+            assert.equal(await evidence.count(),1)
+            assert.equal(await declaration.getByRole('button',{name:'Check for a drawn or uploaded signature'}).count(),1)
+            await evidence.click()
+            await declaration.getByText('No private signature image was captured for this declaration.').waitFor()
             await page.getByText('Record the player’s date of birth to check the registration age requirements.').waitFor()
             assert.equal(await approve.isDisabled(),true)
             if (name==='Youth') {

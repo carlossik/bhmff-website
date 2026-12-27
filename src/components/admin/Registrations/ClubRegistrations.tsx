@@ -73,6 +73,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [mode, setMode] = useState('youth')
     const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string} | null>(null)
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
+    const [originalLink, setOriginalLink] = useState<{ id: string; url: string } | null>(null)
     const [linkFilter,setLinkFilter] = useState('Active')
     const [linkConfirmation,setLinkConfirmation] = useState<{link:ManagedRegistrationLink;action:'revoke'|'replace'}|null>(null)
     const [editingSubmission, setEditingSubmission] = useState('')
@@ -118,7 +119,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         else setArchived(null)
     }
     useEffect(() => {
-        setIssued(null);setManaged([]);setLinkConfirmation(null);setLinkFilter('Active');setEditingSubmission('');setSelected('')
+        setIssued(null);setOriginalLink(null);setManaged([]);setLinkConfirmation(null);setLinkFilter('Active');setEditingSubmission('');setSelected('')
         setArchived(null);setShowArchived(false);setArchiveConfirmation('')
         void load()
     }, [organisationId])
@@ -182,21 +183,54 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
         event.preventDefault()
         const scope = selectedScope
         const recipient = individualInvitation ? email.trim() : ''
-        if (!scope || !linkSetup?.declaration || !expiry || (individualInvitation && !recipient)) return
+        if (!scope || (individualInvitation && (!linkSetup?.declaration || !expiry || !recipient))) return
         setIssued(null)
-        void mutate(() => supabase.rpc('issue_configured_registration_link', {
-            p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId,
-            p_expires_at: new Date(expiry).toISOString(), p_email: recipient || null, p_mode: mode,
-            p_auto: Boolean(recipient && mode === 'youth' && automatic && approvalDefault === 'verified_individual'),
-        }), data => {
-            const row = (data as { secret: string; link_id: string }[])?.[0]
-            if (row) {
+        const args = { p_org: organisationId, p_team: scope.teamId, p_season: scope.seasonId, p_mode: mode }
+        void mutate(() => individualInvitation
+            ? supabase.rpc('issue_configured_registration_link', {
+                ...args, p_expires_at: new Date(expiry).toISOString(), p_email: recipient,
+                p_auto: mode === 'youth' && automatic && approvalDefault === 'verified_individual',
+            })
+            : supabase.rpc('get_or_create_reusable_registration_link', args), data => {
+            const row = (data as { secret: string | null; link_id: string }[])?.[0]
+            if (row && !row.secret) {
+                setOriginalLink({ id: row.link_id, url: '' })
+                setError('An active link already exists. Paste its original URL in the list below to enable copying.')
+            }
+            if (row?.secret) {
                 setIssued({
                     id:row.link_id,secret:row.secret,
                     url:location.origin + (recipient ? '/register/player' : '/r/' + row.link_id) + '#token=' + row.secret,
                     description:scope.label + (recipient ? ' · Individual invitation' : ' · Reusable team link'),
                 })
             }
+        })
+    }
+
+    function openReusableLink(link: ManagedRegistrationLink, original?: string) {
+        let secret: string | undefined
+        if (original !== undefined) {
+            const parsed = URL.canParse(original.trim()) ? new URL(original.trim()) : null
+            const match = parsed && /^#token=([a-f0-9]{64})$/.exec(parsed.hash)
+            if (!parsed || parsed.origin !== location.origin || parsed.pathname !== '/r/' + link.id ||
+                parsed.username || parsed.password || parsed.search || !match) {
+                setError('Paste the original registration URL for this link.')
+                return
+            }
+            secret = match[1]
+        }
+        setIssued(null)
+        void mutate(() => supabase.rpc('read_reusable_registration_link', {
+            p_org: organisationId, p_link: link.id, p_original_secret: secret ?? null,
+        }), data => {
+            const row = (data as { link_id: string; secret: string | null }[])?.[0]
+            if (!row?.secret) {
+                setOriginalLink({ id: link.id, url: '' })
+                return
+            }
+            setOriginalLink(null)
+            setIssued({ id: link.id, secret: row.secret, url: location.origin + '/r/' + link.id + '#token=' + row.secret,
+                description: link.team + ' · ' + link.season + ' · Reusable team link' })
         })
     }
 
@@ -337,7 +371,9 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className={input}>{selectedScope ? eligibilityLabel(teamCategories[selectedScope.teamId]) : 'Not configured'}</p>
                         <p className="text-sm text-slate-300">Inherited from Team Setup.</p>
                     </div>
-                    <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+                    {individualInvitation
+                        ? <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
+                        : <p className="text-sm">Valid through the configured season end. Seasons without an end date use 30 days.</p>}
                     <label>Registration type<select className={input} value={mode} onChange={e => setMode(e.target.value)}>
                         <option value="youth">Youth with guardian</option><option value="adult">Adult self-registration</option>
                     </select></label>
@@ -363,12 +399,12 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     </label>}
                 <p className="text-sm text-slate-300">{individualInvitation ? 'The applicant must use the invited email address.' : 'Reusable team links always require club review.'}</p>
                 <div className="flex flex-wrap gap-2">
-                    <button className={action + ' thq-action-primary'} disabled={busy || !linkSetup?.declaration}>Create link</button>
+                    <button className={action + ' thq-action-primary'} disabled={busy || !selectedScope || individualInvitation && !linkSetup?.declaration}>Create link</button>
                     <button type="button" className={action} onClick={() => { setAutomatic(false); setIndividualInvitation(value => !value) }}>
                         {individualInvitation ? 'Use a reusable team link' : 'Prepare an individual invitation'}
                     </button>
                 </div>
-                {issued && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description}
+                {issued && issuedLink && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description} reusable={!issuedLink?.individual}
                     sharing={issuedLink && onCompose && <RegistrationLinkActions
                         draft={{ organisationId, linkId:issuedLink.id, url:issued.url, club:issuedLink.club, team:issuedLink.team,
                             season:issuedLink.season, recipient:issuedLink.recipient }}
@@ -398,12 +434,24 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                     draft={{ organisationId, linkId:link.id, url:current.url, club:link.club, team:link.team,
                                         season:link.season, recipient:link.recipient }} onCompose={onCompose} disabled={busy}
                                     onCopyFallback={() => document.querySelector<HTMLInputElement>('[aria-label="Complete registration URL"]')?.focus()} />
-                                    : <button type="button" className={action} disabled={busy}
-                                        onClick={() => setLinkConfirmation({link,action:'replace'})}>Replace link for copying</button>)}
+                                    : link.individual ? <button type="button" className={action} disabled={busy}
+                                        onClick={() => setLinkConfirmation({link,action:'replace'})}>Replace link for copying</button>
+                                    : originalLink?.id !== link.id && <button type="button" className={action} disabled={busy}
+                                        onClick={() => openReusableLink(link)}>Show link for copying</button>)}
                                 <button type="button" className={action + ' text-[#fca5a5]'} disabled={busy}
                                     onClick={()=>setLinkConfirmation({link,action:'revoke'})}>Revoke Link</button>
                             </>}
                         </div>
+                        {status === 'Active' && originalLink?.id === link.id && <div className="space-y-2">
+                            <p>The original URL is needed to recover copying for this previously issued link.</p>
+                            <label>Original registration URL
+                                <input type="password" className={input} autoComplete="off" value={originalLink.url}
+                                    onChange={event => setOriginalLink({id: link.id, url: event.target.value})} />
+                            </label>
+                            <button type="button" className={action} disabled={busy || !originalLink.url.trim()}
+                                onClick={() => openReusableLink(link, originalLink.url)}>Save original link</button>
+                            <button type="button" className={action} onClick={() => setOriginalLink(null)}>Cancel</button>
+                        </div>}
                     </section>
                 })}
                 {!managed.some(link=>linkFilter==='All' || registrationLinkStatus(link)===linkFilter) && <p>No links match this filter.</p>}
@@ -420,6 +468,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     setLinkConfirmation(null)
                     if (decision==='revoke') void mutate(()=>supabase.rpc('revoke_club_registration_link',{p_org:organisationId,p_link:link.id}),()=>{
                         setIssued(existing=>existing?.id===link.id?null:existing)
+                        setOriginalLink(existing=>existing?.id===link.id?null:existing)
                         setManaged(current => current.map(item => item.id === link.id
                             ? { ...item, revoked_at: new Date().toISOString(), distributable: false } : item))
                     })
@@ -470,7 +519,6 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                             }), () => setSelected(''))
                         }} />}
                     <h4 className="text-xl font-bold">Application review</h4>
-                    <RegistrationSignatureEvidence key={'signature:' + application.id} organisationId={organisationId} submissionId={application.id} />
                     {eligibility?.discrepant && <div role="status" className="rounded-xl border border-amber-700 p-4">
                         <p className="font-semibold">Age eligibility requires review</p>
                         <p>{eligibility.description}</p>
@@ -518,6 +566,8 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     <details className="space-y-1 rounded-xl bg-[var(--thq-admin-surface)] p-4">
                         <summary className="cursor-pointer font-bold">Signed declaration</summary>
                         <p>Signed by {application.signature_name} · Declaration {application.version}</p>
+                        <RegistrationSignatureEvidence key={'signature:' + application.id}
+                            organisationId={organisationId} submissionId={application.id} />
                         <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
@@ -560,7 +610,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                     .then(({data,error: failure})=>{setCandidateError(Boolean(failure));setCandidates(failure ? null : data ?? [])})
                             }} />
                         : <button type="button" className={action} onClick={() => setEditingSubmission(application.id)}>Edit application</button>)}
-                    {application.public_unverified && !editingApplication && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} />}
+                    {application.public_unverified && !editingApplication && <RegistrationAddressReview key={application.id + '-address'} organisationId={organisationId} submissionId={application.id} approved={Boolean(application.approved_at)} />}
                     {application.public_unverified && !editingApplication && <PublicRegistrationReview key={'review:' + application.id} organisationId={organisationId} submissionId={application.id} />}
 
                     {application.review_reason && <p>Review reason: {application.review_reason}</p>}
@@ -668,7 +718,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
 
 type AddressForReview = { line1: string; line2?: string; town: string; region?: string; postcode?: string; country: string }
 
-function RegistrationAddressReview({ organisationId, submissionId }: { organisationId: string; submissionId: string }) {
+function RegistrationAddressReview({ organisationId, submissionId, approved }: { organisationId: string; submissionId: string; approved: boolean }) {
     const [review, setReview] = useState<{
         player: AddressForReview; guardian?: AddressForReview;
         comparisons: { contactId: string; name: string; matches: boolean }[]
@@ -693,8 +743,9 @@ function RegistrationAddressReview({ organisationId, submissionId }: { organisat
         {review && <>
             <p>Player · {addressLine(review.player)}</p>
             {review.guardian && <p>Guardian · {addressLine(review.guardian)}</p>}
-            {review.comparisons.map(item => <p key={item.contactId}>{item.name} · {item.matches ? 'Address matches existing record' : 'Address differs from existing record'}</p>)}
-            <p className="text-sm text-slate-300">Address comparisons are supporting evidence. Approval preserves an existing guardian address.</p>
+            {!approved && review.comparisons.map(item => <p key={item.contactId}>{item.name} · {item.matches ? 'Address matches existing record' : 'Address differs from existing record'}</p>)}
+            {!approved && <p className="text-sm text-slate-300">Address comparisons are supporting evidence. Approval preserves an existing guardian address.</p>}
+            {approved && <p className="text-sm text-slate-300">These are the addresses submitted with the application. See Squad for current guardian details.</p>}
         </>}
     </section>
 }

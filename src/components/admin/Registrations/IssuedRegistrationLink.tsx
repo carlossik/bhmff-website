@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, Copy, ShieldCheck } from 'lucide-react'
 
-export function IssuedRegistrationLink({ url, description, sharing }: { url: string; description: string; sharing?: ReactNode }) {
+export function IssuedRegistrationLink({ url, description, sharing, reusable = false }: { url: string; description: string; sharing?: ReactNode; reusable?: boolean }) {
     const field = useRef<HTMLInputElement>(null)
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const [status,setStatus] = useState<'copied' | 'manual' | null>(null)
@@ -36,6 +36,6 @@ export function IssuedRegistrationLink({ url, description, sharing }: { url: str
             ?'Clipboard access is unavailable. Copy the selected link using your browser or device controls.'
             :'Copy and share this link with parents or players.'}</p>
         {sharing}
-        <p className="flex items-center gap-2 border-t border-white/15 pt-3 text-sm"><ShieldCheck size={16} aria-hidden="true" />For security, the complete registration link is displayed only once.</p>
+        <p className="flex items-center gap-2 border-t border-white/15 pt-3 text-sm"><ShieldCheck size={16} aria-hidden="true" />{reusable ? 'Authorised club staff can reopen this link for copying while it is active.' : 'For security, the complete registration link is displayed only once.'}</p>
     </section>
 }

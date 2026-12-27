@@ -205,6 +205,15 @@
     #admin .squad-profile-footer { margin-top: 12px; padding-top: 12px; }
 }
 
+#admin .registration-address-fields {
+    background: var(--thq-admin-surface, #17291c);
+    border-color: var(--thq-admin-border, #304335);
+    color: var(--thq-admin-text, #f5f7f5);
+}
+#admin[data-thq-appearance="light"] .registration-address-fields {
+    color: var(--thq-admin-text, #142018);
+}
+
 .registration-wizard .registration-address-fields {
     background: var(--registration-card);
     border-color: var(--registration-pending);
