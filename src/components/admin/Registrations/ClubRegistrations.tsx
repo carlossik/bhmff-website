@@ -91,6 +91,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
     const [applicantReason, setApplicantReason] = useState('')
+    const [openDeclaration, setOpenDeclaration] = useState('')
     const [reviewDecision, setReviewDecision] = useState<'correction_requested' | 'rejected' | null>(null)
     const [decisionReason, setDecisionReason] = useState('')
     const [busy, setBusy] = useState(false)
@@ -287,6 +288,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const eligibility = reviewAgePolicy && reviewAgePolicy.id === selected && application?.date_of_birth
         ? registrationAgeCheck(application.date_of_birth, reviewAgePolicy.rule) : null
     const approvalBlocker = busy ? 'A registration change is being saved.'
+        : reviewAgePolicy?.id !== selected ? 'The age policy is unavailable. Reopen this application to check again.'
         : eligibility?.discrepant ? 'Resolve the age eligibility discrepancy before approving.'
         : !application?.date_of_birth && ageReview?.id !== selected ? 'Age requirements are unavailable. Reopen this application or refresh the page.'
         : !application?.date_of_birth && ageReview?.requiresDob ? 'Record the player’s date of birth to check the registration age requirements.'
@@ -373,7 +375,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     </div>
                     {individualInvitation
                         ? <label>Expires at<input className={input} required type="datetime-local" value={expiry} onChange={e => setExpiry(e.target.value)} /></label>
-                        : <p className="text-sm">Valid through the configured season end. Seasons without an end date use 30 days.</p>}
+                        : <p className="text-sm">Valid through the configured season end. Set a season end date before creating a reusable link.</p>}
                     <label>Registration type<select className={input} value={mode} onChange={e => setMode(e.target.value)}>
                         <option value="youth">Youth with guardian</option><option value="adult">Adult self-registration</option>
                     </select></label>
@@ -496,7 +498,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                 </div>}
                 {!application && !filtered.length && <p className="p-3 text-slate-300">No applications match these filters.</p>}
                 {!application && filtered.map(row => <button key={row.id} type="button" className="block w-full rounded-lg border border-white/15 p-3 text-left"
-                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setEditingSubmission(''); setGuardian(''); setConfirmed(false); setDecisionReason(''); setApplicantReason(''); setCorrectionLink(null) }}>
+                    aria-pressed={selected === row.id} onClick={() => { setSelected(row.id); setOpenDeclaration(''); setEditingSubmission(''); setGuardian(''); setConfirmed(false); setDecisionReason(''); setApplicantReason(''); setCorrectionLink(null) }}>
                     <strong className="block">{row.player_first_name} {row.player_last_name}</strong>
                     <span className="mr-2 text-sm text-slate-300">{row.team}</span>
                     <StatusBadge status={row.approved_at ? 'approved' : row.review_state === 'rejected' ? 'rejected' : 'pending'} label={statusOf(row)} />
@@ -524,6 +526,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p>{eligibility.description}</p>
                         <p>Correct an inaccurate date of birth, request a correction from the applicant, or reject the application if this team cannot accept it.</p>
                     </div>}
+                    {application.review_state === 'rejected' && <p role="status" className="rounded-xl border border-red-400/40 p-3">Application rejected</p>}
                     <ol aria-label="Application progress" className="registration-review-progress grid grid-cols-4 gap-2 text-center text-xs">
                         {['Submitted', 'Under review', 'Approved', 'Added to Squad'].map((label, index) => {
                             const current = application.approved_at ? 3 : application.review_state ? -1 : 1
@@ -543,7 +546,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     {application.approved_at && <div className="rounded-xl bg-[var(--thq-admin-surface)] p-4 text-[#86efac]" role="status">
                         <strong>Player successfully registered</strong>
                         <p>{application.player_first_name} {application.player_last_name} has been added to the Squad.</p>
-
+                        <p>Approved {new Date(application.approved_at).toLocaleString('en-GB')}</p>
                     </div>}
                     <header className="flex items-center gap-4 rounded-xl bg-[var(--thq-admin-surface)] p-4">
                         {application.photo_path && <PrivateRegistrationPhoto key={application.photo_path} path={application.photo_path} />}
@@ -563,11 +566,12 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                     <ApplicationPlayerIdentifier organisationId={organisationId} submissionId={application.id} />
                     <RegistrationConfirmationStatus key={application.id+':'+(application.approved_at ?? application.review_state ?? '')}
                         organisationId={organisationId} submissionId={application.id} />
-                    <details className="space-y-1 rounded-xl bg-[var(--thq-admin-surface)] p-4">
+                    <details key={'declaration:' + application.id} className="space-y-1 rounded-xl bg-[var(--thq-admin-surface)] p-4"
+                        onToggle={event => setOpenDeclaration(event.currentTarget.open ? application.id : '')}>
                         <summary className="cursor-pointer font-bold">Signed declaration</summary>
                         <p>Signed by {application.signature_name} · Declaration {application.version}</p>
-                        <RegistrationSignatureEvidence key={'signature:' + application.id}
-                            organisationId={organisationId} submissionId={application.id} />
+                        {openDeclaration === application.id && <RegistrationSignatureEvidence
+                            organisationId={organisationId} submissionId={application.id} />}
                         <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">

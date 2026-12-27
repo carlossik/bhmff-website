@@ -109,8 +109,11 @@ begin
         return query select i.link_id,i.secret from public.read_reusable_registration_link(p_org,active_links[1]) i;
         return;
     end if;
-    select coalesce((s.end_date+1)::timestamp at time zone 'Europe/London',now()+interval '30 days')
+    select (s.end_date+1)::timestamp at time zone 'Europe/London'
         into strict expiry from public.club_seasons s where s.id=p_season and s.organisation_id=p_org;
+    if expiry is null or expiry<=now() then
+        raise exception 'Set a future season end date before creating a reusable registration link.' using errcode='22023';
+    end if;
     -- Keep the older issuer's 30-day cap for individual invitations and
     -- extend only this newly created reusable link in the same transaction.
     select * into strict issued from public.issue_configured_registration_link(

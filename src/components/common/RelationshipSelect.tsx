@@ -5,6 +5,7 @@ const guardianRelationships = [
 ] as const
 const emergencyRelationships = [
     ['sibling', 'Sibling'], ['grandparent', 'Grandparent'], ['relative', 'Other relative'], ['friend', 'Friend'],
+    ['husband', 'Husband'], ['wife', 'Wife'], ['spouse', 'Spouse'], ['partner', 'Partner'],
 ] as const
 
 export function RelationshipSelect({ value, onChange, fieldClassName, emergency = false, required = true,
