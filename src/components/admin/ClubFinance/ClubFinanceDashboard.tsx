@@ -2032,7 +2032,7 @@ export function ClubFinanceDashboard() {
 
             {tab === 'overview' && summary && dashboard && (fullFinanceAccess
                 ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={setTab} />
-                : <p className="rounded-2xl border border-white/15 p-4">Outstanding fees {money(summary.outstandingTotal,currency)} · Overdue {money(summary.overdueTotal,currency)}</p>)}
+                : <p className="rounded-2xl border border-white/15 p-4">Outstanding fees {money(summary.outstandingTotal,currency)} · Overdue {money(summary.overdueTotal,currency)}. Contact your club treasurer or Finance administrator for payment link setup.</p>)}
             {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
                 <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
                     organisationName={currentOrganisation.name} currency={currency}

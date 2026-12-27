@@ -42,7 +42,15 @@ export function PaymentLinks({org, refs}:{org:string; refs:ClubFinanceReferenceD
         </header>
         {error && <p role="alert">{error} <button className="underline" onClick={()=>run('list')}>Reload</button></p>}
         {!data && busy && <p>Loading verified destinations…</p>}
-        {data && !data.routes.length && <p>No current verified destination. Choose Add link to prepare verification. Cash and manual transfers remain available.</p>}
+        {data && <div className="rounded-2xl border border-white/15 p-4">
+            <h3 className="font-semibold">Payment setup</h3>
+            <p className="mt-1 text-lime-200">{data.routes.length
+                ? (data.links.some(link=>link.state==='approved') ? 'Active collection links' : 'Verified destination available')
+                : 'Online collection unavailable'}</p>
+            {data.links.some(link=>link.state==='pending') && <p>Pending independent link review</p>}
+            {!data.routes.length && <p>No current verified destination. Choose Add link to prepare verification. Cash and manual transfers remain available.</p>}
+            <p className="mt-2 text-slate-300">Reusable destinations are separate from individual fee requests. Provider onboarding status is unavailable here.</p>
+        </div>}
         {data && adding && (data.routes.length===0 ? <section className="space-y-3 rounded-2xl border border-white/15 p-4">
             <h3 className="font-bold text-lime-200">Set up a club payment destination</h3>
             <ol className="list-decimal space-y-2 pl-5">
