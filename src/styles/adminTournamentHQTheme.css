@@ -11,6 +11,7 @@
  */
 
 #admin {
+    color-scheme: dark;
     /* Canonical TournamentHQ platform design tokens. */
     --thq-admin-primary: #0f766e;
     --thq-admin-secondary: #0f172a;
@@ -253,3 +254,30 @@
  * Semantic status colours (red errors, amber warnings, green success)
  * are deliberately NOT globally remapped.
  */
+
+/* Match native dropdown menus to the active admin appearance, including
+ * selects whose closed control is transparent or styled by a module. */
+#admin select {
+    color-scheme: inherit;
+}
+
+#admin select option,
+#admin select optgroup {
+    color: var(--thq-admin-text);
+    background-color: var(--thq-admin-input);
+}
+
+#admin select option:checked {
+    color: var(--thq-admin-on-accent);
+    background-color: var(--thq-admin-accent);
+}
+
+#admin select option:disabled {
+    color: var(--thq-admin-muted);
+    background-color: var(--thq-admin-input);
+}
+
+#admin select:focus-visible {
+    outline: 2px solid var(--thq-admin-accent);
+    outline-offset: 2px;
+}

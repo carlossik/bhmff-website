@@ -12,6 +12,7 @@ declare
     application uuid;
     original public.club_registration_submissions;
     corrected public.club_registration_submissions;
+    signature jsonb;
     details jsonb := '{
         "emergencyPrimary":{"name":"Synthetic Contact","relationship":"mother","phone":"+447400123456"},
         "medical":{"choice":"none"},
@@ -44,6 +45,13 @@ begin
         'self','Synthetic Applicant',true,false,false,false,'email',null,details);
     reset role;
     select * into strict original from public.club_registration_submissions where id=application;
+    insert into public.club_registration_signature_images
+        (submission_id,declaration_id,declaration_version,declaration_text,method,signature_name,signatory_role,accepted_at,image_png)
+    select application,id,version,declaration_text,'draw',original.signature_name,'self',original.submitted_at,
+        decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==','base64')
+    from public.club_registration_declarations where id=scope.declaration_id;
+    select to_jsonb(image) into strict signature
+    from public.club_registration_signature_images image where submission_id=application;
 
     perform set_config('request.jwt.claim.sub',staff::text,true);
     begin
@@ -86,6 +94,10 @@ begin
     reset role;
 
     select * into strict corrected from public.club_registration_submissions where id=application;
+    if (select to_jsonb(image) from public.club_registration_signature_images image where submission_id=application)
+       is distinct from signature then
+        raise exception 'Drawn signature evidence changed';
+    end if;
     if corrected.review_state is not null
         or corrected.public_intake_details is distinct from jsonb_set(original.public_intake_details,'{emergencyPrimary,phone}','"+447400123457"')
         or to_jsonb(corrected)-array['public_intake_details','review_state','review_reason','reviewed_at','reviewed_by','updated_at']

@@ -1,3 +1,4 @@
+import { originalReusableRegistrationSecret } from './originalReusableRegistrationSecret'
 import { ExternalIdentifierSettings } from './ExternalIdentifierSettings'
 import { ApplicationPlayerIdentifier } from '../../common/PlayerIdentifier'
 import { RegistrationLinkActions } from './RegistrationLinkActions'
@@ -71,7 +72,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [expiry, setExpiry] = useState(defaultExpiry)
     const [email, setEmail] = useState('')
     const [mode, setMode] = useState('youth')
-    const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string} | null>(null)
+    const [issued, setIssued] = useState<{id:string;secret:string;url:string;description:string;recovered?:boolean} | null>(null)
     const [managed,setManaged] = useState<ManagedRegistrationLink[]>([])
     const [originalLink, setOriginalLink] = useState<{ id: string; url: string } | null>(null)
     const [linkFilter,setLinkFilter] = useState('Active')
@@ -210,29 +211,24 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     }
 
     function openReusableLink(link: ManagedRegistrationLink, original?: string) {
-        let secret: string | undefined
-        if (original !== undefined) {
-            const parsed = URL.canParse(original.trim()) ? new URL(original.trim()) : null
-            const match = parsed && /^#token=([a-f0-9]{64})$/.exec(parsed.hash)
-            if (!parsed || parsed.origin !== location.origin || parsed.pathname !== '/r/' + link.id ||
-                parsed.username || parsed.password || parsed.search || !match) {
-                setError('Paste the original registration URL for this link.')
-                return
-            }
-            secret = match[1]
+        const secret = original === undefined ? null : originalReusableRegistrationSecret(original, location.origin, link.id)
+        if (original !== undefined && !secret) {
+            setError('Paste the original registration URL for this link.')
+            return
         }
         setIssued(null)
         void mutate(() => supabase.rpc('read_reusable_registration_link', {
-            p_org: organisationId, p_link: link.id, p_original_secret: secret ?? null,
+            p_org: organisationId, p_link: link.id, p_original_secret: secret,
         }), data => {
             const row = (data as { link_id: string; secret: string | null }[])?.[0]
             if (!row?.secret) {
-                setOriginalLink({ id: link.id, url: '' })
+                if (secret) setError('Could not save the original URL. Check that it matches this team and season link.')
+                else setOriginalLink({ id: link.id, url: '' })
                 return
             }
             setOriginalLink(null)
             setIssued({ id: link.id, secret: row.secret, url: location.origin + '/r/' + link.id + '#token=' + row.secret,
-                description: link.team + ' · ' + link.season + ' · Reusable team link' })
+                description: link.team + ' · ' + link.season + ' · Reusable team link', recovered: Boolean(secret) })
         })
     }
 
@@ -407,6 +403,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         {individualInvitation ? 'Use a reusable team link' : 'Prepare an individual invitation'}
                     </button>
                 </div>
+                {issued?.recovered && issuedLink && <p role="status">Original link saved. You can copy it now or return to copy it later.</p>}
                 {issued && issuedLink && <IssuedRegistrationLink key={issued.id} url={issued.url} description={issued.description} reusable={!issuedLink?.individual}
                     sharing={issuedLink && onCompose && <RegistrationLinkActions
                         draft={{ organisationId, linkId:issuedLink.id, url:issued.url, club:issuedLink.club, team:issuedLink.team,
@@ -451,7 +448,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                 <input type="password" className={input} autoComplete="off" value={originalLink.url}
                                     onChange={event => setOriginalLink({id: link.id, url: event.target.value})} />
                             </label>
-                            <button type="button" className={action} disabled={busy || !originalLink.url.trim()}
+                            <button type="button" className={action + ' thq-action-primary'} disabled={busy || !originalLink.url.trim()}
                                 onClick={() => openReusableLink(link, originalLink.url)}>Save original link</button>
                             <button type="button" className={action} onClick={() => setOriginalLink(null)}>Cancel</button>
                         </div>}

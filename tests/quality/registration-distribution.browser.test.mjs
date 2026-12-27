@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '', mailboxOnly = false) {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '', mailboxOnly = false, recoveryOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -86,6 +86,12 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
           if(name==='get_or_create_reusable_registration_link'||name==='read_reusable_registration_link'){
             if(args.p_org!=='synthetic') throw new Error('Invalid reusable scope')
             if(active.revoked_at) return {error:{code:'42501',message:'Revoked link'}}
+            if (${recoveryOnly}) {
+              if(args.p_original_secret && args.p_original_secret!=='a'.repeat(64))
+                return {error:{code:'22023',message:'The original URL does not match this registration link.'}}
+              if(args.p_original_secret) sessionStorage.setItem('fixture-link-restored','true')
+              return {data:[{link_id:active.id,secret:sessionStorage.getItem('fixture-link-restored')?'a'.repeat(64):null}]}
+            }
             return {data:[{link_id:active.id,secret:'a'.repeat(64)}]}
           }
           if(name==='issue_configured_registration_link'){
@@ -156,6 +162,8 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                     }`
                 if(id==='\0distribution-fixture') return `
                     import '/src/styles.css'
+                    import '/src/styles/adminTournamentHQTheme.css'
+                    import '/src/styles/adminAppearance.css'
                     import React from 'react'
                     import {createRoot} from 'react-dom/client'
                     import {InternationalTelephoneInput} from '/src/components/common/InternationalTelephoneInput'
@@ -191,7 +199,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
                 vite.middlewares.use(async(request,response,next)=>{
                     if(!request.url?.startsWith('/distribution-test')) return next()
                     response.setHeader('Content-Type','text/html')
-                    response.end(await vite.transformIndexHtml(request.url,'<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="/distribution-fixture.tsx"></script>'))
+                    response.end(await vite.transformIndexHtml(request.url,'<meta name="viewport" content="width=device-width, initial-scale=1"><div id="admin"><div id="root"></div></div><script type="module" src="/distribution-fixture.tsx"></script>'))
                 })
             },
         }],
@@ -210,6 +218,52 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test',{waitUntil:'domcontentloaded',timeout:30000})
+        if (recoveryOnly) {
+            const openLinks=()=>page.getByRole('button',{name:'Registration links',exact:true}).click()
+            const show=()=>page.getByRole('button',{name:'Show link for copying',exact:true}).first().click()
+            await openLinks()
+            await show()
+            const original=page.getByLabel('Original registration URL')
+            const save=page.getByRole('button',{name:'Save original link'})
+            assert.equal(await save.isDisabled(),true)
+            const origin=new URL(page.url()).origin
+            await original.fill(origin+'/r/other#token='+'a'.repeat(64))
+            await save.click()
+            await page.getByText('Paste the original registration URL for this link.').waitFor()
+            await original.fill(origin+'/register/player#token='+'b'.repeat(64))
+            await save.click()
+            await page.getByText('The original URL does not match this registration link.').waitFor()
+            await original.fill(origin+'/register/player#token='+'a'.repeat(64))
+            await save.click()
+            await page.getByText('Original link saved. You can copy it now or return to copy it later.').waitFor()
+            const recovered=page.getByRole('region',{name:'Registration link created'})
+            await recovered.getByRole('button',{name:'Copy link',exact:true}).click()
+            assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),origin+'/r/existing#token='+'a'.repeat(64))
+            await page.reload()
+            await openLinks()
+            await show()
+            await recovered.waitFor()
+            assert.equal(await original.count(),0)
+            const select=page.getByLabel('Team and season')
+            for (const [width,appearance,scheme,background] of [
+                [390,'','dark','rgb(7, 16, 6)'],
+                [1280,'light','light','rgb(255, 255, 255)'],
+            ]) {
+                await page.setViewportSize({width,height:880})
+                await page.locator('#admin').evaluate((root,mode)=>{
+                    if (mode) root.dataset.thqAppearance=mode
+                    else delete root.dataset.thqAppearance
+                },appearance)
+                assert.equal(await select.evaluate(el=>getComputedStyle(el).colorScheme),scheme)
+                const option=select.locator('option').filter({hasText:'Test Team A'})
+                assert.equal(await option.evaluate(el=>getComputedStyle(el).backgroundColor),background)
+                await select.focus()
+                await select.press('ArrowDown')
+                assert.equal(await select.inputValue(),'0')
+                await select.selectOption('')
+            }
+            return
+        }
         if (mailboxOnly==='whatsapp') {
             await page.getByRole('button',{name:'Open Communications Centre',exact:true}).click()
             await page.getByRole('button',{name:'WhatsApp',exact:true}).first().click()
@@ -563,3 +617,5 @@ test('ordinary Other contact email shows when the provider accepted no delivery'
 test('ordinary Other contact email returns to Sent on provider acceptance', () => exerciseRegistrationDistribution(false, false, 'accepted'))
 test('UAT-019 Email archive, Trash, restore and confirmed empty persist through refresh', () => exerciseRegistrationDistribution(false, false, '', true))
 test('UAT-019 WhatsApp uses the same individual and bulk mailbox actions', () => exerciseRegistrationDistribution(false, false, '', 'whatsapp'))
+
+test('THQ-15 legacy URL recovery and THQ-66 themed native selection', () => exerciseRegistrationDistribution(false, false, '', false, true))
