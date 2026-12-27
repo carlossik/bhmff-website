@@ -14,7 +14,18 @@
 
 Using the same installed compiler, configuration and dependency tree, an in-memory source comparison against exact main returned **42 TypeScript diagnostics on each side**, identical by path, offset, length, code and text. The earlier 50 output lines included continuation lines. No new diagnostic. Existing CI failures remain separate. No browser, OCR, CSV or comprehensive reruns.
 
-## Read-only production evidence
+## Final security closure after a49b1dd
+
+**Integration review only. Production remains NO-GO.** This section supersedes the earlier candidate integrity hold below. Original read-only production observations are unchanged. No production write or migration was attempted.
+
+- Registration ac545a38e1a1280621bca3fe3e09337c8edfb2da and Finance share 9967e11d5f9c16a063caebb0c890708f65d44e4f. Registration owns 117–119. Finance revises the still-unapplied 120 in place. No new version or shared composer change. Exclude 054, 059 and 114.
+- Deploy only under separate approval. Verify the target is still pre-120 and that the existing service role can execute the Finance membership helper, read Storage metadata and write expenses. Use the complete revised 120 once, followed by its matching JWT-verified club-finance-expenses handler and the compatible frontend. Keep receipt writes paused across the cutover. Older handlers cannot set receipt_url. Never run old and new 120 sequentially.
+- The Edge handler validates caller membership, reads through the caller's private Storage rights, checks type, size and club-scoped digest, then calls commit_validated_finance_receipt with the authenticated actor. Only service_role can execute it. No service credential or actor override is passed to the browser. Its invoker transaction supplies the actor to the existing audit triggers and rechecks full Finance access. A null creation payload means attach only. Explicit fields are used for creation. The database checks object existence and club prefix. Byte verification remains in the trusted handler.
+- Direct receipt assignments, substitutions, removal, ID changes, tenant changes and attached expense deletion fail. The unique index serialises competing claims on one digest. Storage client update and delete restrictions now protect the entire bucket, including legacy and disputed evidence. A parent deletion cascading into an attached expense will also fail. Preserve the row and use the audited status workflow. No retention exception, cleanup or customer OCR was enabled.
+- Rehearsal on disposable PostgreSQL 17.6 replaced four earlier local 120 definitions within the same transaction as the revised migration. Six existing synthetic attachments remained. Only the receipt mode of tests/security/rec-staff-auth.test.ts executed with real local Auth/PostgREST/Storage and the handler in process. It passed direct writes and unauthorised RPC denial, role and dual-club boundaries, missing/different objects, audited attachment, ordinary description/notes editing, deletion and replacement denial, signed retrieval, legacy object protection and duplicate races. Final snapshot: nine attached rows, nine matching actor audit histories, no wrong prefixes or missing files. Anonymous and authenticated roles lacked commit RPC, TRUNCATE and TRIGGER privileges. Previous browser, CSV and OCR evidence retained.
+- If integration fails, keep ingestion paused and preserve the guard, index, audit and private evidence. Do not revert to the old policy expressions or remove the guard to support an earlier handler. Reconcile any unlinked file under the pending owner retention decision.
+
+## Read-only production evidence (original checkpoint)
 
 Linked project checked from 10:33 UTC. Separate read-only transactions, no DDL, synthetic probes, tokens, file downloads or personal data. This is a point-in-time metadata check, not a migration rehearsal.
 

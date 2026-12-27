@@ -193,11 +193,13 @@ Deno.serve(async (request) => {
         }
         if (action === 'attach_receipt') {
             const expenseId = requiredString(body, 'expenseId')
-            const {data, error} = await context.client.from('club_finance_expenses')
-                .update({receipt_url: receipt}).eq('organisation_id', organisationId)
-                .eq('id', expenseId).is('receipt_url', null).select('id').maybeSingle()
+            const {data, error} = await context.admin.rpc('commit_validated_finance_receipt', {
+                p_actor: context.user.id, p_org: organisationId, p_expense: expenseId,
+                p_path: receipt, p_create: null,
+            })
+            if (error?.code === '42501') throw new ClubFinanceError(403, 'Finance access required.')
             if (error || !data) throw new ClubFinanceError(409, 'Expense unavailable or already has a receipt. Refresh expenses.')
-            return jsonResponse({expenseId:data.id}, 200, context.correlationId)
+            return jsonResponse({expenseId:data}, 200, context.correlationId)
         }
 
         if (action === 'create') {
@@ -213,7 +215,6 @@ Deno.serve(async (request) => {
             }
 
             const payload = {
-                ...(creationId ? {id:creationId} : {}),
                 organisation_id: organisationId,
                 season_id: optionalString(body, 'seasonId'),
                 team_id: optionalString(body, 'teamId'),
@@ -236,11 +237,21 @@ Deno.serve(async (request) => {
                     body,
                     'paymentReference',
                 ),
-                receipt_url: optionalString(body, 'receiptPath'),
                 recurring: optionalBoolean(body, 'recurring') ?? false,
                 currency,
                 notes: optionalString(body, 'notes'),
                 created_by: context.user.id,
+            }
+
+            if (receipt && creationId) {
+                const {data, error} = await context.admin.rpc('commit_validated_finance_receipt', {
+                    p_actor: context.user.id, p_org: organisationId, p_expense: creationId,
+                    p_path: receipt, p_create: payload,
+                })
+                if (error?.code === '42501') throw new ClubFinanceError(403, 'Finance access required.')
+                if (error?.code === '23505') throw new ClubFinanceError(409, 'This expense already exists. Refresh expenses.')
+                if (error || !data) throw new ClubFinanceError(400, 'Could not save the expense with this receipt.')
+                return jsonResponse({expenseId:data}, 201, context.correlationId)
             }
 
             const { data, error } = await context.client
