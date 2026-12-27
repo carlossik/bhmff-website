@@ -90,6 +90,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [reviewAgePolicy, setReviewAgePolicy] = useState<{ id: string; rule: Parameters<typeof registrationAgeCheck>[1] } | null>(null)
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
+    const [correctionReason, setCorrectionReason] = useState({ applicationId: '', text: '' })
     const [applicantReason, setApplicantReason] = useState('')
     const [openDeclaration, setOpenDeclaration] = useState('')
     const [reviewDecision, setReviewDecision] = useState<'correction_requested' | 'rejected' | null>(null)
@@ -575,10 +576,16 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
-                        <button type="button" className={action} disabled={busy} onClick={() => {
+                        <label className="block">Applicant-facing reason for correcting the primary emergency contact phone
+                            <textarea className={input} maxLength={500} value={correctionReason.applicationId === application.id ? correctionReason.text : ''}
+                                onChange={event => setCorrectionReason({ applicationId: application.id, text: event.target.value })} />
+                        </label>
+                        <button type="button" className={action} disabled={busy || correctionReason.applicationId !== application.id || !correctionReason.text.trim()} onClick={() => {
                             setCorrectionLink(null)
                             void mutate(async () => {
-                                const issued = await supabase.rpc('issue_club_registration_correction', { p_org: organisationId, p_submission: application.id })
+                                const issued = await supabase.rpc('issue_private_registration_correction', {
+                                    p_org: organisationId, p_submission: application.id, p_reason: correctionReason.text.trim(),
+                                })
                                 const result = issued.data?.[0]
                                 if (issued.error || !result) return issued
                                 const context = await supabase.rpc('registration_correction_communication_context', {

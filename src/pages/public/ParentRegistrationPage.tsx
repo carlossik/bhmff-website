@@ -1,3 +1,4 @@
+import { PrivateRegistrationCorrection } from './PrivateRegistrationCorrection'
 import { RegistrationReceipt } from './RegistrationReceipt'
 import { RegistrationSignature, type SignatureImage, type SignatureMethod } from './RegistrationSignature'
 import { PlayerIdentifierField, usePlayerIdentifierScheme } from '../../components/common/PlayerIdentifier'
@@ -76,6 +77,7 @@ function RegistrationEntry({ secret }: { secret: string }) {
             <RegistrationFooter />
         </section>
     </main>
+    if (context.privateCorrection) return <PrivateRegistrationCorrection context={context} secret={secret} />
     if (!context.individual) return <PublicRegistrationWizard context={context} secret={secret} />
     return <RegistrationFlow secret={secret} branding={context} />
 }
