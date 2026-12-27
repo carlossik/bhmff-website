@@ -32,7 +32,7 @@ export function RegistrationLinkActions({ draft, onCompose, disabled, onCopyFall
         </div>
         {hideCopy && <p className="text-sm">Communications checks channel availability and recipient permission before sending.</p>}
         {!draft.correction && whatsappUnavailable && <p className="text-sm">This invitation is bound to the recipient email address.</p>}
-        {draft.correction && whatsappUnavailable && <p className="text-sm">The original applicant has no authorised WhatsApp number on this application.</p>}
+        {draft.correction && whatsappUnavailable && <p className="text-sm">WhatsApp is unavailable for this correction.</p>}
         {draft.correction && emailUnavailable && <p className="text-sm">The original application has no authorised email address.</p>}
         {notice && <p className="text-sm" role="status">{notice}</p>}
     </div>

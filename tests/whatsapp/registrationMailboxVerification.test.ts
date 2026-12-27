@@ -48,3 +48,37 @@ Deno.test('verification scopes mock delivery and does not reveal unknown or thro
     assertEquals((await invoke({ email, requestId })).status, 503)
     assertEquals(deliveries.length, 2)
 })
+
+Deno.test('correction verification uses the original pilot mailbox and never exposes the code', async () => {
+    const mailbox = 'correction-fixture@example.invalid'
+    const token = 'c'.repeat(64)
+    const deliveries: ProviderSendRequest[] = []
+    let enabled = true
+    let destination = mailbox
+    const dependencies: NonNullable<Parameters<typeof handleVerification>[1]> = {
+        enabled: () => enabled,
+        pilotMailbox: () => mailbox,
+        providers: () => [{ channel: 'email', provider: 'resend', configured: true, dryRun: false, detail: 'Mock provider' }],
+        issue: () => { throw new Error('Wrong verification path') },
+        issueCorrection: (secret, scope) => {
+            assertEquals(secret, token)
+            assertEquals(scope, mailbox)
+            return Promise.resolve({ data: { id: 'correction', destination, code: '123456' }, error: null })
+        },
+        send: input => {
+            deliveries.push(input)
+            return Promise.resolve({ provider: 'resend', status: 'accepted', providerMessageId: 'fixture', providerRequestId: null })
+        },
+    }
+    const invoke = () => handleVerification(new Request('http://localhost/verify', {
+        method: 'POST', body: JSON.stringify({ purpose: 'correction', secret: token, email: 'tampered@example.invalid' }),
+    }), dependencies)
+    assertEquals(await (await invoke()).json(), { accepted: true })
+    assertEquals(deliveries[0].email, mailbox)
+    assertStringIncludes(deliveries[0].body, '123456')
+    destination = 'other@example.invalid'
+    assertEquals(await (await invoke()).json(), { accepted: true })
+    enabled = false
+    assertEquals((await invoke()).status, 503)
+    assertEquals(deliveries.length, 1)
+})

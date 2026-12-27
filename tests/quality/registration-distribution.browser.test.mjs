@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { registrationCorrectionTemplate, registrationInvitationTemplate } from '../../supabase/functions/_shared/registrationInvitation.ts'
 
-async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '', mailboxOnly = false, recoveryOnly = false) {
+async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnly = false, ordinaryEmailResult = '', mailboxOnly = false, recoveryOnly = false, correctionOnly = false) {
     const screenshotDir=process.env.REGISTRATION_INVITATION_SCREENSHOTS
     if (screenshotDir) await mkdir(screenshotDir,{recursive:true})
     const backend=`
@@ -71,7 +71,10 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
           }
           if(name==='registration_link_setup') return {data:{mode:'youth',declaration:'declaration',declarationVersion:'v1'}}
           if(name==='registration_review_age_policy') return {data:{}}
-          if(name==='issue_club_registration_correction') return {data:[{link_id:'correction-link',secret:'c'.repeat(64)}]}
+          if(name==='issue_accountless_registration_correction'){
+            window.correctionRequest=args
+            return {data:[{link_id:'correction-link',secret:'c'.repeat(64)}]}
+          }
           if(name==='registration_correction_communication_context') return {data:{club:'Synthetic Academy FC',team:'Test Team A',
             season:'2026/27',email:'original@example.invalid',whatsapp:'+233241234567'}}
           if(name==='record_club_registration_review'){return {data:null}}
@@ -218,6 +221,34 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await page.route('**/.netlify/functions/telephone-region',route=>route.fulfill({json:{country:'GH'}}))
         const screenshot=async name=>{if(screenshotDir) await page.screenshot({path:resolve(screenshotDir,name+'.png'),fullPage:true})}
         await page.goto('http://127.0.0.1:'+server.httpServer.address().port+'/distribution-test',{waitUntil:'domcontentloaded',timeout:30000})
+        async function checkCorrectionRequest() {
+            await page.getByRole('button',{name:/Synthetic Correction/}).click()
+            const createCorrection=page.getByRole('button',{name:'Create private correction link'})
+            assert.equal(await createCorrection.isDisabled(),true)
+            await page.getByRole('checkbox',{name:'Primary emergency contact telephone'}).check()
+            await page.getByLabel('Applicant-facing reason',{exact:true}).fill('Update the emergency telephone.')
+            await page.getByLabel('Internal staff notes (private)').fill('Sensitive internal fixture note')
+            await createCorrection.click()
+            await page.getByRole('heading',{name:'Private correction link created'}).waitFor()
+            const request=await page.evaluate(()=>window.correctionRequest)
+            assert.deepEqual(request.p_fields,['emergencyPhone'])
+            assert.equal(request.p_reason,'Update the emergency telephone.')
+            assert.equal(await page.getByRole('button',{name:'Copy Link',exact:true}).count(),0)
+            assert.equal(await page.getByRole('button',{name:'Send via WhatsApp',exact:true}).isDisabled(),true)
+            await screenshot('correction-link-mobile')
+            await page.setViewportSize({width:1280,height:950})
+            await screenshot('correction-link-desktop')
+            await page.getByRole('button',{name:'Send via Email'}).click()
+            const correctionComposer=page.getByRole('region',{name:'Registration correction request'})
+            assert.equal(await correctionComposer.getByLabel('Recipient email').inputValue(),'original@example.invalid')
+            assert.equal(await correctionComposer.getByLabel('Recipient email').getAttribute('readonly'),'')
+            assert.match(await correctionComposer.getByLabel('Subject').inputValue(),/Registration update requested/)
+            const correctionBody=await correctionComposer.getByPlaceholder('Write your message…').inputValue()
+            assert.ok(correctionBody.includes('/register/player#token='+'c'.repeat(64)))
+            assert.ok(!correctionBody.includes('Sensitive internal fixture note'))
+            return correctionComposer
+        }
+        if (correctionOnly) { await checkCorrectionRequest(); return }
         if (recoveryOnly) {
             const openLinks=()=>page.getByRole('button',{name:'Registration links',exact:true}).click()
             const show=()=>page.getByRole('button',{name:'Show link for copying',exact:true}).first().click()
@@ -545,22 +576,7 @@ async function exerciseRegistrationDistribution(settingsOnly = false, archiveOnl
         await approve.click()
         await page.getByText('Synthetic Adult has been added to the Squad.').waitFor()
         await page.getByRole('button',{name:'Back to applications'}).click()
-        await page.getByRole('button',{name:/Synthetic Correction/}).click()
-        await page.getByRole('button',{name:'Create private correction link'}).click()
-        const privateLink=await page.getByLabel('Secure correction link').inputValue()
-        await page.getByRole('button',{name:'Copy Link',exact:true}).click()
-        assert.equal(await page.evaluate(()=>window.copiedRegistrationLink),privateLink)
-        await screenshot('correction-link-mobile')
-        await page.setViewportSize({width:1280,height:950})
-        await screenshot('correction-link-desktop')
-        await page.getByRole('button',{name:'Send via Email'}).click()
-        const correctionComposer=page.getByRole('region',{name:'Registration correction request'})
-        assert.equal(await correctionComposer.getByLabel('Recipient email').inputValue(),'original@example.invalid')
-        assert.equal(await correctionComposer.getByLabel('Recipient email').getAttribute('readonly'),'')
-        assert.match(await correctionComposer.getByLabel('Subject').inputValue(),/Registration update requested/)
-        const correctionBody=await correctionComposer.getByPlaceholder('Write your message…').inputValue()
-        assert.ok(correctionBody.includes(privateLink))
-        assert.ok(!correctionBody.includes('Sensitive internal fixture note'))
+        const correctionComposer = await checkCorrectionRequest()
         await screenshot('correction-email-desktop')
         await page.setViewportSize({width:390,height:880})
         assert.equal(await correctionComposer.getByRole('button',{name:'WhatsApp',exact:true}).count(),0)
@@ -619,3 +635,5 @@ test('UAT-019 Email archive, Trash, restore and confirmed empty persist through 
 test('UAT-019 WhatsApp uses the same individual and bulk mailbox actions', () => exerciseRegistrationDistribution(false, false, '', 'whatsapp'))
 
 test('THQ-15 legacy URL recovery and THQ-66 themed native selection', () => exerciseRegistrationDistribution(false, false, '', false, true))
+
+test('THQ-14 authorised correction request uses selected fields and restricted Email sharing', () => exerciseRegistrationDistribution(false, false, '', false, false, true))

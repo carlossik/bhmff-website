@@ -1,3 +1,4 @@
+import { registrationCorrectionFields, type RegistrationCorrectionField } from '../../../lib/registrationCorrectionFields'
 import { originalReusableRegistrationSecret } from './originalReusableRegistrationSecret'
 import { ExternalIdentifierSettings } from './ExternalIdentifierSettings'
 import { ApplicationPlayerIdentifier } from '../../common/PlayerIdentifier'
@@ -91,7 +92,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [reviewAgePolicy, setReviewAgePolicy] = useState<{ id: string; rule: Parameters<typeof registrationAgeCheck>[1] } | null>(null)
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
-    const [correctionReason, setCorrectionReason] = useState({ applicationId: '', text: '' })
+    const [correctionReason, setCorrectionReason] = useState<{ applicationId: string; text: string; note: string; fields: RegistrationCorrectionField[] }>({ applicationId: '', text: '', note: '', fields: [] })
     const [applicantReason, setApplicantReason] = useState('')
     const [openDeclaration, setOpenDeclaration] = useState('')
     const [reviewDecision, setReviewDecision] = useState<'correction_requested' | 'rejected' | null>(null)
@@ -573,15 +574,40 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                         <p className="text-sm text-[#aabcaf]">Submitted {new Date(application.submitted_at).toLocaleString()}</p>
                     </details>
                     {application.review_state === 'correction_requested' && <div className="space-y-2">
-                        <label className="block">Applicant-facing reason for correcting the primary emergency contact phone
+                        <fieldset className="space-y-2">
+                            <legend className="font-semibold">Fields requiring correction</legend>
+                            {Object.entries(registrationCorrectionFields).map(([key, label]) => {
+                                const field = key as RegistrationCorrectionField
+                                const checked = correctionReason.applicationId === application.id && correctionReason.fields.includes(field)
+                                return <label key={key} className="flex gap-2">
+                                    <input type="checkbox" checked={checked} onChange={() => {
+                                        const current = correctionReason.applicationId === application.id ? correctionReason
+                                            : { applicationId: application.id, text: '', note: '', fields: [] }
+                                        setCorrectionReason({ ...current, fields: checked
+                                            ? current.fields.filter(item => item !== field) : [...current.fields, field] })
+                                    }} />{label}
+                                </label>
+                            })}
+                            <p className="text-sm">Address, medical information and contact identity changes require authorised staff review.</p>
+                        </fieldset>
+                        <label className="block">Applicant-facing reason
                             <textarea className={input} maxLength={500} value={correctionReason.applicationId === application.id ? correctionReason.text : ''}
-                                onChange={event => setCorrectionReason({ applicationId: application.id, text: event.target.value })} />
+                                onChange={event => setCorrectionReason({ ...(correctionReason.applicationId === application.id ? correctionReason
+                                    : { applicationId: application.id, note: '', fields: [] }), text: event.target.value })} />
                         </label>
-                        <button type="button" className={action} disabled={busy || correctionReason.applicationId !== application.id || !correctionReason.text.trim()} onClick={() => {
+                        <label className="block">Internal staff notes (private)
+                            <textarea className={input} maxLength={2000} value={correctionReason.applicationId === application.id ? correctionReason.note : ''}
+                                onChange={event => setCorrectionReason({ ...(correctionReason.applicationId === application.id ? correctionReason
+                                    : { applicationId: application.id, text: '', fields: [] }), note: event.target.value })} />
+                        </label>
+                        <p className="text-sm">The private link goes to the email on the application. WhatsApp is unavailable.</p>
+                        <button type="button" className={action + ' thq-action-primary'} disabled={busy || correctionReason.applicationId !== application.id
+                            || !correctionReason.text.trim() || !correctionReason.fields.length} onClick={() => {
                             setCorrectionLink(null)
                             void mutate(async () => {
-                                const issued = await supabase.rpc('issue_private_registration_correction', {
+                                const issued = await supabase.rpc('issue_accountless_registration_correction', {
                                     p_org: organisationId, p_submission: application.id, p_reason: correctionReason.text.trim(),
+                                    p_staff_note: correctionReason.note.trim(), p_fields: correctionReason.fields,
                                 })
                                 const result = issued.data?.[0]
                                 if (issued.error || !result) return issued
@@ -591,18 +617,18 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                 return { error: context.error, data: context.data ? {
                                     organisationId, linkId: result.link_id, url: location.origin + '/register/player#token=' + result.secret,
                                     club: context.data.club, team: context.data.team, season: context.data.season, recipient: context.data.email,
-                                    correction: { applicationId: application.id, whatsapp: context.data.whatsapp },
+                                    correction: { applicationId: application.id, whatsapp: null },
                                 } : null }
                             }, data => setCorrectionLink(data as Omit<RegistrationCommunication,'channel'> | null))
                         }}>Create private correction link</button>
+                        <button type="button" className={action} disabled={busy} onClick={() => {
+                            setCorrectionReason({ applicationId: '', text: '', note: '', fields: [] }); setCorrectionLink(null)
+                        }}>Cancel</button>
                         {correctionDraft && <section className="space-y-3 rounded-xl border border-[var(--organisation-border)] bg-[var(--organisation-surface)] p-4">
                             <h5 className="font-semibold">Private correction link created</h5>
-                            <p>Send the link to the original applicant. The message directs them to the secure registration portal.</p>
-                            <label className="block">Secure correction link
-                                <input id="secure-correction-link" className={input} readOnly value={correctionDraft.url} onFocus={event => event.target.select()} />
-                            </label>
-                            <RegistrationLinkActions draft={correctionDraft} onCompose={onCompose} disabled={busy}
-                                onCopyFallback={() => document.getElementById('secure-correction-link')?.focus()} />
+                            <p>Send via Email opens Communications. The link has not been sent.</p>
+                            <RegistrationLinkActions draft={{ ...correctionDraft, correction: { applicationId: application.id, whatsapp: null } }}
+                                onCompose={onCompose} disabled={busy} hideCopy />
                         </section>}
                     </div>}
                     {manualReview && !application.approved_at && application.review_state !== 'rejected' && (editingApplication

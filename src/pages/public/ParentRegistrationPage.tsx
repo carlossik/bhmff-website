@@ -1,3 +1,4 @@
+import { AccountlessRegistrationCorrection } from './AccountlessRegistrationCorrection'
 import { PrivateRegistrationCorrection } from './PrivateRegistrationCorrection'
 import { RegistrationReceipt } from './RegistrationReceipt'
 import { RegistrationSignature, type SignatureImage, type SignatureMethod } from './RegistrationSignature'
@@ -77,6 +78,7 @@ function RegistrationEntry({ secret }: { secret: string }) {
             <RegistrationFooter />
         </section>
     </main>
+    if (context.accountlessCorrection) return <AccountlessRegistrationCorrection context={context} secret={secret} />
     if (context.privateCorrection) return <PrivateRegistrationCorrection context={context} secret={secret} />
     if (!context.individual) return <PublicRegistrationWizard context={context} secret={secret} />
     return <RegistrationFlow secret={secret} branding={context} />

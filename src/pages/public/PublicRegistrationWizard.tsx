@@ -19,7 +19,7 @@ import './registrationWizard.css'
 
 export type PublicRegistrationContext = {
     club: string; team: string; season: string; ageGroup?: string; crest?: string
-    primaryColour?: string; secondaryColour?: string; country?: string; individual: boolean; privateCorrection?: boolean
+    primaryColour?: string; secondaryColour?: string; country?: string; individual: boolean; privateCorrection?: boolean; accountlessCorrection?: boolean
     registrationMode: 'youth' | 'adult'; declarationId: string; declarationVersion: string
     theme?: import('../../theme/organisationTheme').OrganisationThemeSource; dateOfBirthRequired?: boolean
     eligibilityCategory?: string | null; declarationText: string; minimumAge?: number; maximumAge?: number; ageCutoff?: string
