@@ -1,3 +1,4 @@
+import { receiptIdentity, supportedReceipt } from '../_shared/financeReceipt.ts'
 import {
     ClubFinanceError,
     validateFinanceAmounts,
@@ -167,6 +168,40 @@ Deno.serve(async (request) => {
             )
         }
 
+        const receipt = optionalString(body, 'receiptPath')
+        let creationId: string | undefined
+        if (action === 'update' && 'receiptPath' in body) {
+            throw new ClubFinanceError(400, 'Use the separate receipt attachment action.')
+        }
+        if ((action === 'create' && receipt) || action === 'attach_receipt') {
+            if (!receipt || !receipt.startsWith(organisationId + '/') ||
+                !/^receipt-[0-9a-f]{64}$/.test(receipt.slice(organisationId.length + 1))) {
+                throw new ClubFinanceError(400, 'Invalid receipt location.')
+            }
+            const {data: file, error} = await context.client.storage.from('club-finance-receipts').download(receipt)
+            if (error || !file || !(await supportedReceipt(file))) {
+                throw new ClubFinanceError(400, 'Receipt unavailable, unsupported or over 10 MB.')
+            }
+            const identity = await receiptIdentity(organisationId, file)
+            if (receipt !== identity.path) {
+                throw new ClubFinanceError(400, 'Receipt integrity check failed.')
+            }
+            creationId = identity.expenseId
+            const existing = await context.client.from('club_finance_expenses').select('id')
+                .eq('organisation_id', organisationId).eq('receipt_url', receipt).limit(1)
+            if (existing.error || existing.data?.length) throw new ClubFinanceError(409, 'Receipt already attached or unavailable. Refresh expenses.')
+        }
+        if (action === 'attach_receipt') {
+            const expenseId = requiredString(body, 'expenseId')
+            const {data, error} = await context.admin.rpc('commit_validated_finance_receipt', {
+                p_actor: context.user.id, p_org: organisationId, p_expense: expenseId,
+                p_path: receipt, p_create: null,
+            })
+            if (error?.code === '42501') throw new ClubFinanceError(403, 'Finance access required.')
+            if (error || !data) throw new ClubFinanceError(409, 'Expense unavailable or already has a receipt. Refresh expenses.')
+            return jsonResponse({expenseId:data}, 200, context.correlationId)
+        }
+
         if (action === 'create') {
             const amount = requiredNumber(body, 'amount')
             const taxAmount = optionalNumber(body, 'taxAmount') ?? 0
@@ -202,11 +237,21 @@ Deno.serve(async (request) => {
                     body,
                     'paymentReference',
                 ),
-                receipt_url: optionalString(body, 'receiptPath'),
                 recurring: optionalBoolean(body, 'recurring') ?? false,
                 currency,
                 notes: optionalString(body, 'notes'),
                 created_by: context.user.id,
+            }
+
+            if (receipt && creationId) {
+                const {data, error} = await context.admin.rpc('commit_validated_finance_receipt', {
+                    p_actor: context.user.id, p_org: organisationId, p_expense: creationId,
+                    p_path: receipt, p_create: payload,
+                })
+                if (error?.code === '42501') throw new ClubFinanceError(403, 'Finance access required.')
+                if (error?.code === '23505') throw new ClubFinanceError(409, 'This expense already exists. Refresh expenses.')
+                if (error || !data) throw new ClubFinanceError(400, 'Could not save the expense with this receipt.')
+                return jsonResponse({expenseId:data}, 201, context.correlationId)
             }
 
             const { data, error } = await context.client
@@ -215,6 +260,7 @@ Deno.serve(async (request) => {
                 .select('id')
                 .single()
 
+            if (error?.code === '23505') throw new ClubFinanceError(409, 'This expense already exists. Refresh expenses.')
             if (error) throw new ClubFinanceError(400, error.message)
 
             return jsonResponse(
@@ -253,7 +299,6 @@ Deno.serve(async (request) => {
                 ['status', 'status', 'string'],
                 ['paymentMethod', 'payment_method', 'string'],
                 ['paymentReference', 'payment_reference', 'string'],
-                ['receiptPath', 'receipt_url', 'string'],
                 ['recurring', 'recurring', 'boolean'],
                 ['notes', 'notes', 'string'],
             ]

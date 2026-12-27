@@ -38,12 +38,30 @@ export function PaymentLinks({org, refs}:{org:string; refs:ClubFinanceReferenceD
     return <section className="space-y-4 rounded-3xl border border-white/15 bg-[#08120c] p-4 text-sm text-white">
         <header className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold">Payment links</h2>
-            <button className={action} disabled={busy || !data?.routes.length} onClick={()=>add(!adding)}>{adding?'Cancel':'+ Add link'}</button>
+            <button className={action} disabled={busy || !data} aria-expanded={adding} onClick={()=>add(!adding)}>{adding?'Cancel':'+ Add link'}</button>
         </header>
         {error && <p role="alert">{error} <button className="underline" onClick={()=>run('list')}>Reload</button></p>}
         {!data && busy && <p>Loading verified destinations…</p>}
-        {data && !data.routes.length && <p>No verified bank or provider links. Ask your club administrator to arrange account ownership verification. Cash and manual transfers remain available.</p>}
-        {data && adding && <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{
+        {data && <div className="rounded-2xl border border-white/15 p-4">
+            <h3 className="font-semibold">Payment setup</h3>
+            <p className="mt-1 text-lime-200">{data.routes.length
+                ? (data.links.some(link=>link.state==='approved') ? 'Active collection links' : 'Verified destination available')
+                : 'Online collection unavailable'}</p>
+            {data.links.some(link=>link.state==='pending') && <p>Pending independent link review</p>}
+            {!data.routes.length && <p>No current verified destination. Choose Add link to prepare verification. Cash and manual transfers remain available.</p>}
+            <p className="mt-2 text-slate-300">Reusable destinations are separate from individual fee requests. Provider onboarding status is unavailable here.</p>
+        </div>}
+        {data && adding && (data.routes.length===0 ? <section className="space-y-3 rounded-2xl border border-white/15 p-4">
+            <h3 className="font-bold text-lime-200">Set up a club payment destination</h3>
+            <ol className="list-decimal space-y-2 pl-5">
+                <li>Use a club-owned bank or payment provider account. Confirm the club receives settlement and the reusable link accepts a unique reference.</li>
+                <li>Prepare the provider name, exact HTTPS payment address, currency, fixed or variable amount and proof of ownership. Never include passwords, card details or access codes.</li>
+                <li>Arrange independent verification through your existing TournamentHQ support contact. Use an agreed secure channel for evidence. Only the verifier can register a destination or renew expired verification.</li>
+                <li>After verification, refresh below. Sign in again before proposing the link, choose its fee category and team, then ask a different authorised Finance user to approve it. Both actions require a session under 15 minutes old.</li>
+            </ol>
+            <p>Online account enrolment is unavailable here. Nothing is sent by this checklist.</p>
+            <button type="button" className={action} disabled={busy} onClick={()=>run('list')}>Refresh verified destinations</button>
+        </section> : <form className="grid gap-3 sm:grid-cols-2" onSubmit={e=>{
             e.preventDefault()
             const form=new FormData(e.currentTarget)
             const expires=String(form.get('expires'))
@@ -61,7 +79,7 @@ export function PaymentLinks({org, refs}:{org:string; refs:ClubFinanceReferenceD
             <label>Expiry (optional, local time)<input type="datetime-local" name="expires" className={input}/></label>
             <p>Leave blank to use the verification expiry. A second Finance reviewer must approve each change. Suspend the old link before activating its replacement.</p>
             <button className={action} disabled={busy}>Submit for review</button>
-        </form>}
+        </form>)}
         {data?.links.map(v=><article className="space-y-3 rounded-2xl border border-white/15 p-4" key={v.id}>
             <header className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="break-words font-bold"><Link2 className="mr-2 inline h-4 text-emerald-400"/>{v.label}</h3>
