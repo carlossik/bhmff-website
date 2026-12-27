@@ -175,7 +175,7 @@ Deno.serve(async (request) => {
         }
         if ((action === 'create' && receipt) || action === 'attach_receipt') {
             if (!receipt || !receipt.startsWith(organisationId + '/') ||
-                !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(receipt.slice(organisationId.length + 1))) {
+                !/^receipt-[0-9a-f]{64}$/.test(receipt.slice(organisationId.length + 1))) {
                 throw new ClubFinanceError(400, 'Invalid receipt location.')
             }
             const {data: file, error} = await context.client.storage.from('club-finance-receipts').download(receipt)
@@ -183,7 +183,7 @@ Deno.serve(async (request) => {
                 throw new ClubFinanceError(400, 'Receipt unavailable, unsupported or over 10 MB.')
             }
             const identity = await receiptIdentity(organisationId, file)
-            if (receipt.startsWith(organisationId + '/receipt-') && receipt !== identity.path) {
+            if (receipt !== identity.path) {
                 throw new ClubFinanceError(400, 'Receipt integrity check failed.')
             }
             creationId = identity.expenseId

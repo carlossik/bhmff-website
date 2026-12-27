@@ -55,6 +55,41 @@ create unique index club_finance_expenses_receipt_once
     on public.club_finance_expenses (organisation_id, receipt_url)
     where receipt_url ~ '^[0-9a-f-]{36}/receipt-[0-9a-f]{64}$';
 
+-- Enforce attachment integrity for direct table writes as well as the Edge Function.
+create function public.guard_finance_expense_receipt()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+    if tg_op = 'UPDATE' then
+        if old.receipt_url is not null and (
+            new.receipt_url is distinct from old.receipt_url
+            or new.organisation_id is distinct from old.organisation_id
+        ) then
+            raise exception 'An attached expense receipt cannot be changed' using errcode = '23514';
+        end if;
+        if new.receipt_url is not distinct from old.receipt_url then
+            return new;
+        end if;
+    end if;
+
+    if new.receipt_url is not null and (
+        new.receipt_url !~ ('^' || new.organisation_id::text || '/receipt-[0-9a-f]{64}$')
+        or not exists (
+            select 1 from storage.objects
+            where bucket_id = 'club-finance-receipts' and name = new.receipt_url
+        )
+    ) then
+        raise exception 'Receipt unavailable' using errcode = '23514';
+    end if;
+    return new;
+end;
+$$;
+
+revoke all on function public.guard_finance_expense_receipt() from public, anon, authenticated, service_role;
+
+create trigger guard_finance_expense_receipt
+    before insert or update on public.club_finance_expenses
+    for each row execute function public.guard_finance_expense_receipt();
+
 -- Record authorised preview requests, not a claim that the browser displayed the file.
 create function public.finance_receipt_access(p_org uuid, p_expense uuid)
 returns text language plpgsql security definer set search_path = '' as $$
