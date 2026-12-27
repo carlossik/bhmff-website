@@ -47,7 +47,6 @@ import type {
     ClubFinanceLedger,
     ClubFinancePayment,
     ClubFinanceReferenceData,
-    ClubFinanceReport,
     ClubFinanceTeamPaymentModel,
 } from '../../../types/clubFinanceTypes'
 import type {
@@ -236,7 +235,7 @@ export function ClubFinanceDashboard() {
     const [payments, setPayments] = useState<ClubFinancePayment[]>([])
     const [expenses, setExpenses] = useState<ClubFinanceExpense[]>([])
     const [income, setIncome] = useState<ClubFinanceIncome[]>([])
-    const [report, setReport] = useState<ClubFinanceReport | null>(null)
+    const [report, setReport] = useState<Awaited<ReturnType<typeof loadFinanceReport>>>(null)
     const [ledger, setLedger] = useState<ClubFinanceLedger | null>(null)
     const [ledgerPlayerId, setLedgerPlayerId] = useState<string | null>(null)
     const [selectedSeasonId, setSelectedSeasonId] = useState<string | null>(null)
@@ -1740,7 +1739,11 @@ export function ClubFinanceDashboard() {
                     fromDate: reportFromDate || null,
                     toDate: reportToDate || null,
                 },
-                download, () => request === reportSequence.current,
+                download, () => request === reportSequence.current, {
+                    club:currentOrganisation?.name ?? organisationId,
+                    season:selectedSeasonId ? referenceData.seasons.find(item=>item.id===selectedSeasonId)?.label ?? selectedSeasonId : 'All seasons',
+                    team:selectedTeamId ? referenceData.teams.find(item=>item.id===selectedTeamId)?.name ?? selectedTeamId : 'Club-wide',
+                },
             )
             if (latest) setReport(latest)
         } catch (caughtError) {
@@ -2492,7 +2495,19 @@ export function ClubFinanceDashboard() {
                         <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Finance reporting</p><h3 className="mt-1 text-xl font-black text-white">Income, expenses & outstanding balances</h3></div>
                         <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
                     </div>
-                    {report && <><FinanceTrend points={report.trend} currency={report.currency} /><p className="text-sm text-slate-300">Date filters apply to categories. The chart shows recent months and balances are current.</p></>}
+                     {report && <>
+                        <div className="break-words text-sm text-slate-300">
+                            <strong>{report.scope.club} / {report.scope.season} / {report.scope.team}</strong>
+                            <p>Categories: {report.period.fromDate || 'All dates'} to {report.period.toDate || 'latest'} / {report.currency}</p>
+                            <p>Generated {new Date(report.scope.generated).toLocaleString('en-GB',{timeZone:'UTC'})} UTC</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                            {Object.entries(report.totals).map(([key,value])=><div key={key} className="rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-300">
+                                {key==='outstanding'?'Current outstanding':'Recent months: '+key}
+                                <p className="break-words text-xl font-bold text-lime-200">{key!=='outstanding' && !report.trend?.length ? 'Unavailable' : money(value,report.currency)}</p>
+                            </div>)}
+                        </div>
+                        <FinanceTrend points={report.trend} currency={report.currency} /><p className="text-sm text-slate-300">Date filters apply to categories. The chart shows recent months and balances are current.</p></>}
                     {report ? <div className="grid gap-5 lg:grid-cols-3"><ReportCard title="Other income by category" rows={report.incomeByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Expenses by category" rows={report.expensesByCategory.map((item) => ({ label: item.category, value: money(item.amount, report.currency) }))} /><ReportCard title="Outstanding balances" rows={report.outstandingBalances.slice(0, 10).map((item) => ({ label: item.playerName, value: money(item.outstandingAmount, report.currency) }))} /></div> : <div className="rounded-2xl border border-dashed border-white/10 py-16 text-center"><FileText className="mx-auto h-8 w-8 text-slate-600" /><p className="mt-3 text-sm font-semibold text-slate-400">Generate a report for the selected club, season and team scope.</p></div>}
                 </section>
             )}
