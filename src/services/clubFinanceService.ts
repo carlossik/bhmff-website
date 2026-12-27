@@ -1,3 +1,4 @@
+import { receiptIdentity, supportedReceipt } from '../../supabase/functions/_shared/financeReceipt'
 import {
     supabase,
 } from '../lib/supabaseClient'
@@ -268,17 +269,6 @@ async function requireRows<T>(
         : []
 }
 
-
-function safeFileName(name: string): string {
-    const cleaned = name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]+/g, '-')
-        .replace(/-+/g, '-')
-        .replace(/^-|-$/g, '')
-
-    return cleaned || 'receipt'
-}
 
 export const clubFinanceService = {
     async getDashboard(
@@ -939,7 +929,10 @@ export const clubFinanceService = {
         organisationId: string,
         file: File,
     ): Promise<string> {
-        const path = `${organisationId}/${crypto.randomUUID()}-${safeFileName(file.name)}`
+        if (!(await supportedReceipt(file))) {
+            throw new Error('Choose a PDF, JPEG, PNG, WebP or HEIC receipt up to 10 MB.')
+        }
+        const {path} = await receiptIdentity(organisationId, file)
         const { error } = await supabase.storage
             .from('club-finance-receipts')
             .upload(path, file, {
@@ -948,14 +941,22 @@ export const clubFinanceService = {
                 contentType: file.type || undefined,
             })
 
-        if (error) {
-            throw new Error(error.message)
-        }
-
+        // Duplicate upload after a lost response. The Edge handler verifies the stored bytes.
+        if (error && !('statusCode' in error && String(error.statusCode) === '409')) throw new Error(error.message)
         return path
     },
 
-    async getExpenseReceiptUrl(path: string): Promise<string> {
+    async attachExpenseReceipt(organisationId: string, expenseId: string, receiptPath: string): Promise<void> {
+        await invoke('club-finance-expenses', {action:'attach_receipt',organisationId,expenseId,receiptPath})
+    },
+
+    async getExpenseReceiptUrl(org: string, expenseId: string): Promise<string> {
+        const { data: path, error: auditError } = await supabase.rpc('finance_receipt_access', {
+            p_org: org, p_expense: expenseId,
+        })
+        if (auditError || typeof path !== 'string' || !path.startsWith(org + '/')) {
+            throw new Error('Receipt unavailable for this club.')
+        }
         const { data, error } = await supabase.storage
             .from('club-finance-receipts')
             .createSignedUrl(path, 300)
@@ -969,16 +970,6 @@ export const clubFinanceService = {
         }
 
         return data.signedUrl
-    },
-
-    async deleteExpenseReceipt(path: string): Promise<void> {
-        const { error } = await supabase.storage
-            .from('club-finance-receipts')
-            .remove([path])
-
-        if (error) {
-            throw new Error(error.message)
-        }
     },
 
     async createExpense(

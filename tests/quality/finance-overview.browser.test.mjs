@@ -21,7 +21,11 @@ const modules={
         getDashboard:async()=>({summary:location.search==='?mixed'?null:summary,currencyWarning:location.search==='?mixed'?'Mixed currencies':null,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
             owing:[{playerName:member.fullName,playerId:'player',id:'fee',overdue:false,outstandingAmount:35,chargeType:'Monthly subscription',dueDate:'2027-01-05'}],
             trend:[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
-            recentExpenses:[]}), getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[]
+            recentExpenses:[]}), getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[{id:'equipment',description:'Cones',supplierName:'Sports shop',seasonId:'season',teamId:'team',
+            currency:'GBP',amount:20,taxAmount:4,expenseDate:'2026-12-24',receiptPath:window.receiptPath}],
+        uploadExpenseReceipt:async(org,file)=>{window.uploads=(window.uploads||0)+1;return org+'/'+file.name},
+        attachExpenseReceipt:async(org,id,path)=>{window.attached=[org,id,path];window.receiptPath=path},
+        createExpense:async()=>{window.created=true}
     }`,
     entry:`import {createRoot} from 'react-dom/client'
         import {createElement as h} from 'react'
@@ -30,6 +34,59 @@ const modules={
         import '/src/styles.css'
         createRoot(document.querySelector('main')).render(location.search==='?preview'?h(RequestPreview,{club:'Test club',team:'U15',charge:{id:'fee',organisationId:'club',playerName:'Sample',description:'Subscription',currency:'GBP',outstandingAmount:30,dueDate:'2027-01-05'}}):h(location.search==='?private'?PrivateFinanceRequest:ClubFinanceDashboard))`
 }
+test('FIN-UAT-002 Receipt capture, review, removal and existing expense association',async()=>{
+    const server=await createServer({configFile:false,envFile:false,esbuild:{jsx:'automatic'},logLevel:'error',
+        server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{name:'fixture',enforce:'pre',
+            resolveId(source){const key=source.split('/').pop(); if(Object.hasOwn(modules,key))return '\0mock-'+key},
+            load(id){if(id.startsWith('\0mock-'))return modules[id.slice(6)]},
+            configureServer(vite){vite.middlewares.use((req,res,next)=>{
+                if(!req.url.startsWith('/fixture?'))return next()
+                res.setHeader('content-type','text/html')
+                res.end('<meta name="viewport" content="width=device-width"><body style="background:#060e09;color:white"><main id="admin"></main><script type="module" src="/entry"></script>')
+            })}
+        }]})
+    let browser
+    try{
+        await server.listen()
+        const base='http://127.0.0.1:'+server.httpServer.address().port
+        browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME})
+        for(const width of [1440,390]){
+            const page=await browser.newPage({viewport:{width,height:width===390?844:960}})
+            page.setDefaultTimeout(6500)
+            await withEvidence(page,'receipts-'+width,async()=>{
+                const errors=[]
+                page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+                await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort())
+                await page.goto(base+'/fixture?treasurer')
+                await page.getByRole('button',{name:'Receipts',exact:true}).click()
+                const camera=page.getByLabel('Camera receipt file')
+                assert.equal(await camera.getAttribute('capture'),'environment')
+                await camera.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:await page.screenshot()})
+                await page.getByAltText('Selected receipt preview').waitFor()
+                await page.getByRole('button',{name:'Remove receipt'}).click()
+                assert.equal(await page.getByLabel('Associate receipt with').count(),0)
+                await page.getByRole('button',{name:'Cancel'}).click()
+                assert.equal(await page.evaluate(()=>window.uploads),undefined)
+                await page.getByLabel('Upload receipt file').setInputFiles({name:'kit.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic')})
+                await page.getByText('Preview PDF',{exact:true}).waitFor()
+                await page.getByLabel('Associate receipt with').selectOption('equipment')
+                await page.getByText('No additional expense will be created.').waitFor()
+                assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+                await page.getByRole('button',{name:'Attach receipt',exact:true}).click()
+                await page.getByRole('button',{name:'View receipt'}).waitFor()
+                assert.deepEqual(await page.evaluate(()=>window.attached),['club','equipment','club/kit.pdf'])
+                assert.equal(await page.evaluate(()=>window.created),undefined)
+                assert.equal(await page.evaluate(()=>window.uploads),1)
+                await page.getByRole('button',{name:'Log expense manually'}).click()
+                await page.getByText('Receipt (optional)',{exact:true}).waitFor()
+                await page.getByRole('button',{name:'Cancel'}).click()
+                assert.deepEqual(errors,[])
+            })
+            await page.close()
+        }
+    }finally{await browser?.close();await server.close()}
+})
+
 test('FCFS-06/13 Finance dashboard displays synthetic totals and limits operations',async()=>{
     const server=await createServer({configFile:false,envFile:false,esbuild:{jsx:'automatic'},logLevel:'error',
         server:{host:'127.0.0.1',port:0},plugins:[tailwindcss(),{name:'fixture',enforce:'pre',
