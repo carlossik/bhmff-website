@@ -2453,7 +2453,7 @@ export function ClubFinanceDashboard() {
                     <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-white/10 bg-[#08120c] shadow-2xl">
                         <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-white/10 bg-[#08120c]/95 px-5 py-4 backdrop-blur">
                             <div className="flex min-w-0 items-center gap-4">
-                                <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" className="h-10 w-auto shrink-0 object-contain" />
+                                <img src="/assets/tournamenthq-logo.png" alt="TournamentHQ" className="hidden h-10 w-auto shrink-0 object-contain sm:block" />
                                 <div className="min-w-0">
                                     <h3
                                         className="text-xl font-semibold tracking-[-0.02em] text-white"
