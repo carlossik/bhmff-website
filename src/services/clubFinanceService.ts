@@ -950,6 +950,13 @@ export const clubFinanceService = {
         await invoke('club-finance-expenses', {action:'attach_receipt',organisationId,expenseId,receiptPath})
     },
 
+    async correctExpenseReceipt(organisationId:string, expenseId:string, expectedReceipt:string, receiptPath:string|null) {
+        const result=await invoke<{expenseId:string}>('club-finance-expenses',{
+            action:receiptPath===null?'remove_receipt':'replace_receipt',organisationId,expenseId,expectedReceipt,receiptPath,
+        })
+        if(result.expenseId!==expenseId)throw Error('Refresh the expense and check its current receipt.')
+    },
+
     async getExpenseReceiptUrl(org: string, expenseId: string): Promise<string> {
         const { data: path, error: auditError } = await supabase.rpc('finance_receipt_access', {
             p_org: org, p_expense: expenseId,

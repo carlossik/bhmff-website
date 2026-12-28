@@ -96,7 +96,7 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     console.log('THQ-30/67 synthetic Auth and PostgREST: role, privacy, malformed URLs, revision, audit and category guards passed')
     return
   }
-  if (Deno.args.includes('--receipts')) {
+  if (Deno.args.includes('--receipts') || Deno.args.includes('--correction')) {
     const {receiptIdentity} = await import('../../supabase/functions/_shared/financeReceipt.ts')
     const original = Deno.serve
     let handler!: (request:Request)=>Promise<Response>
@@ -124,6 +124,71 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
         assert.ok((await user.client.storage.from(bucket).createSignedUrl(path,300)).error)
       }
       return path
+    }
+    if(Deno.args.includes('--correction')){
+      const platform=await user()
+      ok(await root.from('profiles').update({role:'super_admin'}).eq('id',platform.id))
+      const old=await upload('original'), next=await upload('corrected')
+      const created=await call(staff.token,{action:'create',description:'Equipment purchase',amount:58,status:'paid',currency:'GBP',receiptPath:old})
+      assert.equal(created.status,201)
+      const {expenseId}=await created.json()
+      async function read(){
+        const {updated_at,updated_by,receipt_url,...fields}=ok(await staff.client.from('club_finance_expenses').select('*').eq('id',expenseId).single())
+        assert.equal(Number(fields.amount),58)
+        return {fields,receipt_url}
+      }
+      await insert('club_finance_payments',{organisation_id:club,amount:20,method:'cash',created_by:staff.id})
+      async function checkReport(){
+        const scope={p_organisation_id:club,p_season_id:null,p_team_id:null}
+        const months=ok(await finance.client.rpc('club_finance_monthly_trend',{...scope,p_months:1}))
+        const summary=ok(await finance.client.rpc('club_finance_dashboard_summary',scope))
+        assert.deepEqual([months[0].total_income,months[0].expenses,months[0].net,summary.outstandingTotal],[20,58,-38,0])
+      }
+      await checkReport()
+      const initial=await read()
+      const remove={expenseId,action:'remove_receipt',expectedReceipt:old}
+      const change={...remove,action:'replace_receipt',receiptPath:next}
+      const rpc='correct_validated_finance_receipt'
+      const params={p_actor:staff.id,p_org:club,p_expense:expenseId,p_expected:old,p_next:null}
+      for(const client of [staff.client,finance.client,guest,platform.client])assert.ok((await client.rpc(rpc,params)).error)
+      for(const account of [visitor,limited,platform]){
+        assert.ok([403,404].includes((await call(account.token,remove)).status))
+        assert.ok((await root.rpc(rpc,{...params,p_actor:account.id})).error)
+      }
+      assert.ok((await root.rpc(rpc,{...params,p_org:other})).error)
+      assert.ok((await staff.client.from('club_finance_expenses').update({receipt_url:null}).eq('id',expenseId)).error)
+      assert.equal((await call(staff.token,{...change,receiptPath:other+'/receipt-'+'0'.repeat(64)})).status,400)
+      assert.equal((await call(staff.token,{...change,receiptPath:club+'/receipt-'+'1'.repeat(64)})).status,400)
+      assert.ok((await root.rpc(rpc,{...params,p_next:club+'/receipt-'+'2'.repeat(64)})).error)
+      assert.deepEqual(await read(),initial)
+      ok(await store.download(old))
+      const race=await Promise.all([finance,staff].map(account=>call(account.token,change)))
+      assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+      assert.equal((await call(finance.token,remove)).status,409)
+      const access=()=>finance.client.rpc('finance_receipt_access',{p_org:club,p_expense:expenseId})
+      await checkReport()
+      assert.equal(ok(await access()),next)
+      ok(await store.download(next))
+      assert.ok((await store.download(old)).error)
+      assert.ok((await store.createSignedUrl(old,300)).error)
+      assert.equal((await call(finance.token,{...remove,expectedReceipt:next})).status,200)
+      await checkReport()
+      assert.ok((await access()).error)
+      assert.ok((await store.download(next)).error)
+      ok(await root.storage.from(bucket).download(old))
+      assert.deepEqual(await read(),{fields:initial.fields,receipt_url:null})
+      assert.ok((await root.rpc('commit_validated_finance_receipt',{p_actor:staff.id,p_org:club,p_expense:expenseId,p_create:null,p_path:old})).error)
+      const events=ok(await root.from('club_finance_audit_log').select('action,user_id,before_state,after_state').eq('entity_id',expenseId)
+          .in('action',['receipt_replaced','receipt_removed']).order('occurred_at'))
+      assert.equal(events.length,2)
+      assert.equal(events[0].user_id,race[0].status===200?finance.id:staff.id)
+      assert.equal(events[1].user_id,finance.id)
+      assert.equal(events[0].after_state.object_id,events[1].before_state.object_id)
+      assert.equal(events[1].after_state.object_id,null)
+      assert.equal((await call(staff.token,{expenseId,action:'attach_receipt',receiptPath:await upload('fresh')})).status,200)
+      assert.deepEqual((await read()).fields,initial.fields)
+      console.log('125: authenticated 58.00 preserved, race 200/409, restricted history, role denial, retirement and fresh attachment passed')
+      return
     }
     const receiptPath=await upload('new')
     // Even an administrator with the exact valid object key cannot skip validation.

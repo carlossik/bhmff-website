@@ -1967,7 +1967,7 @@ export function ClubFinanceDashboard() {
                         ['income', 'Income'],
                         ['expenses', 'Expenses & receipts'],
                         ['reports', 'Reports'],
-                        ['intelligence', 'AI Finance'],
+                        ['intelligence', 'Intelligent Finance'],
                     ] as const)
                         .filter(([value]) =>
                             fullFinanceAccess ||
@@ -2410,7 +2410,8 @@ export function ClubFinanceDashboard() {
                 </section>
             )}
 
-            {tab === 'expenses' && fullFinanceAccess && <ExpenseLedger rows={expenses} teams={referenceData.teams}
+            {tab === 'expenses' && fullFinanceAccess && <ExpenseLedger key={activeScope} org={currentOrganisation.id}
+                reload={message=>{setNotice(message);void loadCore(true);void loadTabData()}} rows={expenses} teams={referenceData.teams}
                 open={openExpense} view={openReceipt} busy={receiptOpeningId} missing={missingFirst} money={money}
                 attach={id=>{openExpense(null);setAttachTo(id)}}/>}
 
@@ -2418,7 +2419,7 @@ export function ClubFinanceDashboard() {
                 <section className="space-y-5 rounded-2xl border border-white/10 bg-[#08120c] p-5">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Finance reporting</p><h3 className="mt-1 text-xl font-black text-white">Income, expenses & outstanding balances</h3></div>
-                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> CSV</button>}</div>
+                        <div className="flex flex-wrap items-end gap-2"><label className="text-xs font-bold text-slate-400">From<input type="date" value={reportFromDate} onChange={(event) => setReportFromDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><label className="text-xs font-bold text-slate-400">To<input type="date" value={reportToDate} onChange={(event) => setReportToDate(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-white/10 bg-[#050d08] px-3 text-white" /></label><button type="button" onClick={() => void runReport()} disabled={saving} className="min-h-10 rounded-xl bg-[#d6fa69] px-4 text-sm font-black text-[#061008]">Generate report</button>{report && <button type="button" disabled={saving} onClick={() => void runReport(true)} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-4 text-sm font-bold text-white"><Download className="h-4 w-4" /> Download Report (CSV)</button>}</div>
                     </div>
                      {report && <>
                         <div className="break-words text-sm text-slate-300">

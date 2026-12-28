@@ -1,3 +1,4 @@
+import {ReceiptCorrection} from './ReceiptCorrection'
 import {useState, type Dispatch, type SetStateAction} from 'react'
 import {ReceiptText} from 'lucide-react'
 import type {ClubFinanceExpense, ClubFinanceReferenceData} from '../../../types/clubFinanceTypes'
@@ -49,10 +50,11 @@ export function CategoryPicker({org,update,group,referenceData,categoryId,setCat
 }
 
 export const evidenceRows=(rows:ClubFinanceExpense[])=>rows.filter(row=>row.status!=='void'&&row.status!=='draft')
-export function ExpenseLedger({rows,teams,open,view,attach,busy,missing,money}:{
-    rows:ClubFinanceExpense[]; teams:ClubFinanceReferenceData['teams'];open:(file:File|null)=>void
+export function ExpenseLedger({org,reload,rows,teams,open,view,attach,busy,missing,money}:{
+    org:string;reload:(message:string)=>void;rows:ClubFinanceExpense[]; teams:ClubFinanceReferenceData['teams'];open:(file:File|null)=>void
     view:(item:ClubFinanceExpense)=>void;attach:(id:string)=>void;busy:string|null;missing:boolean;money:(amount:number,currency:string)=>string
 }) {
+    const [correction,choose]=useState<{row:ClubFinanceExpense;replace:boolean}>()
     const [filter,setFilter]=useState(missing?'Missing receipts':'All expenses')
     const [query,search]=useState('')
     const live=evidenceRows(rows)
@@ -79,10 +81,21 @@ export function ExpenseLedger({rows,teams,open,view,attach,busy,missing,money}:{
             <p className="my-1 break-words text-slate-300">{item.supplierName} · {item.expenseDate} · {scope(item)} · {item.categoryName||'Uncategorised'} · {item.status}</p>
             <div className="flex flex-wrap items-center justify-between">
                 <span className={item.receiptPath?'text-emerald-300':'text-amber-300'}>{item.receiptPath?'Receipt attached':'No receipt'}</span>
-                {item.receiptPath?<button className={action} type="button" disabled={busy===item.id} onClick={()=>view(item)}>View receipt</button>:
+                {item.receiptPath?<div className="flex flex-wrap gap-2"><button className={action} type="button" disabled={busy===item.id} onClick={()=>view(item)}>View receipt</button>
+                    {item.status!=='void'&&<>
+                        <button className={action} type="button" onClick={()=>choose({row:item,replace:true})}>Replace receipt</button>
+                        <button className={action+' !text-red-300'} type="button" onClick={()=>choose({row:item,replace:false})}>Remove receipt</button>
+                    </>}
+                </div>:
                     item.status!=='void'&&<button className={action} type="button" onClick={()=>attach(item.id)}>Add receipt</button>}
             </div>
         </article>)}
+        {correction&&<ReceiptCorrection org={org} {...correction} close={()=>choose(undefined)}
+            amount={money(correction.row.amount+correction.row.taxAmount,correction.row.currency)}
+            saved={()=>{
+                choose(undefined)
+                reload(correction.replace?'Receipt replaced. Expense unchanged.':'Receipt removed. Expense unchanged.')
+            }}/>}
         {!visible.length&&<p>No matching expenses.</p>}
     </section>
 }

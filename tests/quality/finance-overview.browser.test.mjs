@@ -21,7 +21,7 @@ const modules={
         getDashboard:async()=>({summary:location.search==='?mixed'?null:summary,currencyWarning:location.search==='?mixed'?'Mixed currencies':null,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
             owing:[{playerName:member.fullName,playerId:'player',id:'fee',overdue:false,outstandingAmount:35,chargeType:'Monthly subscription',dueDate:'2027-01-05'}],
             trend:window.months||[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
-            recentExpenses:[]}), getReport:async(org,filters)=>({period:{fromDate:filters.fromDate,toDate:filters.toDate},currency:'GBP',
+            recentExpenses:[]}), getReport:async(org,filters)=>window.finalReport??({period:{fromDate:filters.fromDate,toDate:filters.toDate},currency:'GBP',
             incomeByCategory:[{category:'=untrusted',amount:0.1}],expensesByCategory:[],
             outstandingBalances:[{playerName:'Synthetic',chargeType:'Fee',status:'due',outstandingAmount:3.71}],
             trend:[0.10,0.20].map((total_income,i)=>({month_start:'2026-'+(11+i)+'-01',total_income,
@@ -30,6 +30,12 @@ const modules={
             currency:'GBP',amount:20,taxAmount:4,expenseDate:'2026-12-24',receiptPath:window.receiptPath}],
         uploadExpenseReceipt:async(org,file)=>{window.uploads=(window.uploads||0)+1;return org+'/'+file.name},
         attachExpenseReceipt:async(org,id,path)=>{window.attached=[org,id,path];window.receiptPath=path},
+        correctExpenseReceipt:async(org,id,old,path)=>{
+            const row=window.expenses.find(item=>item.id===id)
+            if(window.failed||org!=='club'||row.receiptPath!==old)throw Error('Conflict')
+            row.receiptPath=path
+            window.edits=(window.edits||0)+1
+        },
         createExpense:async input=>{window.created=[...(window.created||[]),input]}
     }`,
     entry:`import {createRoot} from 'react-dom/client'
@@ -79,7 +85,7 @@ financeJourney('FIN-UAT-004 Report scope and decimal totals distinguish category
     await page.getByRole('button',{name:'Generate report'}).click()
     await page.getByText(/Generated .* UTC/).waitFor()
     assert.match(await page.locator('body').innerText(),/Current outstanding\s+[^0-9]*3\.71/)
-    const [download]=await Promise.all([page.waitForEvent('download',{timeout:6500}),page.getByRole('button',{name:'CSV'}).click()])
+    const [download]=await Promise.all([page.waitForEvent('download',{timeout:6500}),page.getByRole('button',{name:'Download Report (CSV)'}).click()])
     const csv=await (await import('node:fs/promises')).readFile(await download.path(),'utf8')
     for(const expected of ['TournamentHQ Academy FC','Club-wide','Season','Generated (UTC)','2026-01-31',
         '"Recent-month total","0.30","0.00","0.30","0.02","0.28"','"Current outstanding (at generation)","3.71"',"'=untrusted"])assert.ok(csv.includes(expected),expected)
@@ -87,8 +93,8 @@ financeJourney('FIN-UAT-004 Report scope and decimal totals distinguish category
 
 financeJourney('FIN-UAT-002 Receipt capture, review, removal and existing expense association','receipts',async({page,width,base})=>{
     await page.getByRole('button',{name:'Expenses & receipts',exact:true}).click()
-    const camera=page.getByLabel('Camera receipt file')
-    assert.equal(await camera.getAttribute('capture'),'environment')
+    const camera=page.getByLabel('Upload receipt file')
+    assert.equal(await page.getByText('Scan receipt').count(),0)
     await camera.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:await page.screenshot()})
     await page.getByAltText('Selected receipt preview').waitFor()
     await page.getByRole('button',{name:'Remove receipt'}).click()
@@ -306,10 +312,10 @@ financeJourney('THQ-68 empty, unpaid, break-even and matched records','empty-bri
         window.fees=unpaid?[{amountDue:50,waivedAmount:0,amountPaid:0,outstandingAmount:50,status:'due',currency:'GBP'}]:[]
         window.payments=unpaid?[{amount:20,allocatedAmount:20,unallocatedAmount:0,currency:'GBP',status:'recorded'}]:[]
     })
-    const assistant=page.getByRole('region',{name:'AI Finance Assistant'})
+    const assistant=page.getByRole('region',{name:'Intelligent Finance Assistant'})
     async function open(){
         await page.reload()
-        await page.getByRole('button',{name:'AI Finance',exact:true}).click()
+        await page.getByRole('button',{name:'Intelligent Finance',exact:true}).click()
         await assistant.getByText('Your financial briefing').waitFor()
         return assistant.innerText()
     }
@@ -331,8 +337,8 @@ financeJourney('THQ-69 scoped briefing handles partial refunds, waivers, overdue
         window.fees=[fee,{...fee,status:'waived',amountDue:30,waivedAmount:10,amountPaid:20,outstandingAmount:0},{...fee,status:'cancelled',amountDue:700}]
         window.payments=[{status:'part_refunded',amount:100,allocatedAmount:70,unallocatedAmount:30,currency:'GBP'}]
     })
-    await page.getByRole('button',{name:'AI Finance',exact:true}).click()
-    const assistant=page.getByRole('region',{name:'AI Finance Assistant'})
+    await page.getByRole('button',{name:'Intelligent Finance',exact:true}).click()
+    const assistant=page.getByRole('region',{name:'Intelligent Finance Assistant'})
     await assistant.getByText('75%',{exact:true}).waitFor()
     const text=await assistant.innerText()
     assert.match(text,/30.00 overdue/)
@@ -348,7 +354,120 @@ financeJourney('THQ-69 scoped briefing handles partial refunds, waivers, overdue
     assert.deepEqual(await page.evaluate(()=>window.effects),{reads:3,provider:0,direct:0,otherRpc:0})
     await assistant.getByRole('button',{name:/Complete expense records/}).click()
     await page.locator('button[aria-pressed=true]').filter({hasText:'Missing receipts'}).waitFor()
-    await page.getByRole('button',{name:'AI Finance',exact:true}).click()
+    await page.getByRole('button',{name:'Intelligent Finance',exact:true}).click()
     await assistant.getByRole('button',{name:/treasurer report/}).click()
     await page.getByRole('button',{name:'Generate report'}).waitFor()
+})
+
+financeJourney('Final Finance receipt camera stream, denied, cancelled and unsupported','capture',async({page,width})=>{
+    const button=name=>page.getByRole('button',{name,exact:true})
+    await button('Expenses & receipts').click()
+    await page.evaluate(()=>{
+        window.mode='denied'
+        Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
+            if(window.mode==='denied')throw new DOMException('Permission denied')
+            const canvas=document.createElement('canvas')
+            canvas.width=320
+            canvas.height=240
+            canvas.getContext('2d').fillText('Synthetic receipt',10,50)
+            window.camera=canvas.captureStream(10)
+            return window.camera
+        }})
+    })
+    await button('Take receipt photo').click()
+    await page.getByText('Camera unavailable. Use Upload receipt instead.').waitFor()
+    await page.evaluate(()=>window.mode='allow')
+    await button('Take receipt photo').click()
+    await page.getByRole('dialog').getByRole('button',{name:'Cancel'}).click()
+    await page.getByText(/Photo cancelled/).waitFor()
+    await button('Take receipt photo').click()
+    await button('Capture photo').click()
+    await page.getByAltText('Selected receipt preview').waitFor()
+    assert.equal(await page.evaluate(()=>window.camera.getTracks()[0].readyState),'ended')
+    await button('Cancel').click()
+    assert.equal(await page.evaluate(()=>window.uploads),undefined)
+    await page.evaluate(()=>Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:undefined}))
+    await button('Reports').click()
+    await button('Expenses & receipts').click()
+    assert.equal(await button('Take receipt photo').count(),0)
+    await page.getByText(/Camera unavailable. Upload/).waitFor()
+    await button('Upload receipt').waitFor()
+})
+
+financeJourney('Final Finance corrections retain 58 expense, early payment, assistant and CSV totals','corrections',async({page,width})=>{
+    await page.addInitScript(()=>{
+        window.expenses=[{id:'equipment',description:'Equipment purchase',supplierName:'Example supplier',categoryName:'Equipment',
+            status:'paid',amount:58,taxAmount:0,currency:'GBP',expenseDate:'2026-12-28',receiptPath:'club/old'}]
+        window.fees=[{amountDue:20,amountPaid:20,waivedAmount:0,status:'paid',dueDate:'2099-01-10',currency:'GBP',outstandingAmount:0}]
+        window.payments=[{amount:20,allocatedAmount:20,unallocatedAmount:0,currency:'GBP',status:'recorded'}]
+        window.months=[{month_start:'2026-12-01',net:-38,total_income:20,expenses:58,member_income:20,other_income:0}]
+        window.finalReport={period:{fromDate:'2026-07-01',toDate:'2026-12-28'},currency:'GBP',
+            incomeByCategory:[],expensesByCategory:[{category:'Equipment',amount:58}],trend:window.months,outstandingBalances:[]}
+    })
+    await page.reload()
+    const button=name=>page.getByRole('button',{name,exact:true})
+    const ledger=page.locator('section').filter({has:page.getByRole('heading',{name:'Expenses & receipts'})}).last()
+    const assistant=page.getByRole('region',{name:'Intelligent Finance Assistant'})
+    const dialog=page.getByRole('dialog')
+    const dialogButton=name=>dialog.getByRole('button',{name,exact:true})
+    async function report(stage){
+        await button('Reports').click()
+        await page.getByLabel('From',{exact:true}).fill('2026-07-01')
+        await page.getByLabel('To',{exact:true}).fill('2026-12-28')
+        await button('Generate report').click()
+        await page.getByText(/Generated .* UTC/).waitFor()
+        const download=button('Download Report (CSV)')
+        assert.ok(await download.evaluate(e=>e.scrollWidth<=e.clientWidth&&e.querySelector('svg')!==null))
+        const [file]=await Promise.all([page.waitForEvent('download'),download.click()])
+        const csv=await (await import('node:fs/promises')).readFile(await file.path(),'utf8')
+        for(const expected of ['TournamentHQ Academy FC','Club-wide','2026-07-01','2026-12-28','Equipment','"Recent-month total","20.00","0.00","20.00","58.00","-38.00"','"Current outstanding (at generation)","0.00"'])assert.ok(csv.includes(expected),expected)
+        if(stage==='after')await capture(page,width,'download',download.locator('xpath=ancestor::section[1]'))
+    }
+    await report('before')
+    await button('Expenses & receipts').click()
+    await button('View receipt').waitFor()
+    await capture(page,width,'expense',ledger)
+    for(const mode of ['Cancel','Close correction','Escape']){
+        await button('Remove receipt').click()
+        assert.ok(await dialogButton('Cancel').evaluate(e=>document.activeElement===e))
+        if(mode==='Cancel')await capture(page,width,'remove')
+        if(mode==='Escape')await page.keyboard.press('Escape')
+        else await dialogButton(mode).click()
+        await dialog.waitFor({state:'hidden'})
+    }
+    await button('Replace receipt').click()
+    await dialogButton('Cancel').click()
+    assert.equal(await page.evaluate(()=>window.edits),undefined)
+    await button('Replace receipt').click()
+    await dialog.getByLabel('Attach file').setInputFiles({name:'better.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 fixture')})
+    await dialog.getByText('Preview PDF').waitFor()
+    await capture(page,width,'replace',dialog)
+    await page.evaluate(()=>window.failed=true)
+    await dialogButton('Replace receipt').click()
+    await dialog.getByRole('alert').waitFor()
+    assert.equal(await page.evaluate(()=>window.expenses[0].receiptPath),'club/old')
+    await page.evaluate(()=>window.failed=false)
+    await dialogButton('Replace receipt').click()
+    await page.getByText('Receipt replaced. Expense unchanged.').waitFor()
+    assert.equal(await page.evaluate(()=>window.expenses[0].receiptPath),'club/better.pdf')
+    await button('Intelligent Finance').click()
+    await assistant.getByText('100%',{exact:true}).waitFor()
+    assert.match(await assistant.innerText(),/20.00 of .*20.00 after refunds/)
+    assert.match(await assistant.innerText(),/includes early payments/)
+    assert.match(await assistant.innerText(),/38.00/)
+    await capture(page,width,'intelligent',assistant)
+    await button('Expenses & receipts').click()
+    await button('Remove receipt').click()
+    await dialogButton('Remove receipt').click()
+    await button('Add receipt').waitFor()
+    assert.deepEqual(await page.evaluate(()=>window.expenses.map(row=>[row.id,row.amount,row.receiptPath])),[['equipment',58,null]])
+    await button('With receipts').click()
+    await ledger.getByText('No matching expenses.').waitFor()
+    await button('Missing receipts').click()
+    await button('Add receipt').waitFor()
+    await button('All expenses').click()
+    await capture(page,width,'detached',ledger)
+    await button('Intelligent Finance').click()
+    await assistant.getByText(/1 missing/).waitFor()
+    await report('after')
 })

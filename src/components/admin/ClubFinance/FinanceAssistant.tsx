@@ -73,16 +73,16 @@ export function FinanceAssistant({org,team,season,refs,trend,currency,visit}:Pro
     const period=trend.length?trend[0].month_start.slice(0,7)+' to '+trend[trend.length-1].month_start.slice(0,7):'Period unavailable'
     const rate=due?Number((100*paid/due).toFixed(2))+'%':'N/A'
     const targets=open.filter(row=>row.chargeType==='custom'&&row.dueDate)
-    return <section aria-label="AI Finance Assistant" className="space-y-4 rounded-3xl border border-white/10 bg-[#08140d] p-4 text-sm text-white sm:p-6">
+    return <section aria-label="Intelligent Finance Assistant" className="space-y-4 rounded-3xl border border-white/10 bg-[#08140d] p-4 text-sm text-white sm:p-6">
         <div className="flex items-start gap-3">
             <BrainCircuit size={44} className="shrink-0 rounded-xl bg-[#d6fa69] p-2 text-black"/>
-            <div><h3 className="text-xl font-black text-lime-200">AI Finance Assistant</h3>
+            <div><h3 className="text-xl font-black text-lime-200">Intelligent Finance Assistant</h3>
                 <p>{teamName(team)} · {season?refs.seasons.find(s=>s.id===season)?.label||'Selected season':'All seasons'} · {currency} · As of {today} UTC</p></div>
         </div>
         <div className="space-y-2 rounded-xl bg-white/5 p-4">
             <h4 className="font-bold">Your financial briefing</h4>
             <p>{due?money(paid)+' of '+money(due)+' collected.':'No fees due.'} Current outstanding fees total {money(balance)}. {matching}.</p>
-            <p className="text-xs text-slate-300">Calculated from scoped Finance records. Collection excludes waivers, cancelled fees and fees not yet due. Recorded net income is not a bank balance.</p>
+            <p className="text-xs text-slate-300">Automated insights calculated from your selected Finance records. Collection includes early payments and the full corresponding fee after waivers. Unpaid future fees and cancelled fees are excluded. Recorded net income is not a bank balance.</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
             <article className={panel}>Collection performance<strong className="my-1 block text-2xl text-emerald-300">{rate}</strong>

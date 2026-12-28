@@ -173,7 +173,7 @@ Deno.serve(async (request) => {
         if (action === 'update' && 'receiptPath' in body) {
             throw new ClubFinanceError(400, 'Use the separate receipt attachment action.')
         }
-        if ((action === 'create' && receipt) || action === 'attach_receipt') {
+        if ((action === 'create' && receipt) || action === 'attach_receipt' || action === 'replace_receipt') {
             if (!receipt || !receipt.startsWith(organisationId + '/') ||
                 !/^receipt-[0-9a-f]{64}$/.test(receipt.slice(organisationId.length + 1))) {
                 throw new ClubFinanceError(400, 'Invalid receipt location.')
@@ -190,6 +190,16 @@ Deno.serve(async (request) => {
             const existing = await context.client.from('club_finance_expenses').select('id')
                 .eq('organisation_id', organisationId).eq('receipt_url', receipt).limit(1)
             if (existing.error || existing.data?.length) throw new ClubFinanceError(409, 'Receipt already attached or unavailable. Refresh expenses.')
+        }
+        if (action === 'replace_receipt' || action === 'remove_receipt') {
+            const expenseId = requiredString(body, 'expenseId')
+            const expected = requiredString(body, 'expectedReceipt')
+            const {data,error} = await context.admin.rpc('correct_validated_finance_receipt', {
+                p_actor: context.user.id, p_org: organisationId, p_expense: expenseId,
+                p_expected: expected, p_next: action === 'replace_receipt' ? receipt : null,
+            })
+            if (error || data !== expenseId) throw new ClubFinanceError(409, 'Correction unavailable. Refresh expenses and check the receipt.')
+            return jsonResponse({expenseId:data}, 200, context.correlationId)
         }
         if (action === 'attach_receipt') {
             const expenseId = requiredString(body, 'expenseId')
