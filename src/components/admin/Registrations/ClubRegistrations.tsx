@@ -92,6 +92,7 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
     const [reviewAgePolicy, setReviewAgePolicy] = useState<{ id: string; rule: Parameters<typeof registrationAgeCheck>[1] } | null>(null)
     const [ageReview, setAgeReview] = useState<{ id: string; requiresDob: boolean } | null>(null)
     const [confirmed, setConfirmed] = useState(false)
+    const [correctionExpiryHours, setCorrectionExpiryHours] = useState(72)
     const [correctionReason, setCorrectionReason] = useState<{ applicationId: string; text: string; note: string; fields: RegistrationCorrectionField[] }>({ applicationId: '', text: '', note: '', fields: [] })
     const [applicantReason, setApplicantReason] = useState('')
     const [openDeclaration, setOpenDeclaration] = useState('')
@@ -600,14 +601,22 @@ export function ClubRegistrations({ organisationId, onCompose, registrationDraft
                                 onChange={event => setCorrectionReason({ ...(correctionReason.applicationId === application.id ? correctionReason
                                     : { applicationId: application.id, text: '', fields: [] }), note: event.target.value })} />
                         </label>
-                        <p className="text-sm">The private link goes to the email on the application. WhatsApp is unavailable.</p>
+                        <label className="block">Private link expires after
+                            <select className={input} value={correctionExpiryHours}
+                                onChange={event => setCorrectionExpiryHours(Number(event.target.value))}>
+                                <option value={24}>24 hours</option>
+                                <option value={72}>3 days</option>
+                                <option value={168}>7 days</option>
+                            </select>
+                        </label>
+                        <p className="text-sm">Use the original email on the application. Anyone with the link can open the limited correction form, so keep it private. WhatsApp is unavailable.</p>
                         <button type="button" className={action + ' thq-action-primary'} disabled={busy || correctionReason.applicationId !== application.id
                             || !correctionReason.text.trim() || !correctionReason.fields.length} onClick={() => {
                             setCorrectionLink(null)
                             void mutate(async () => {
                                 const issued = await supabase.rpc('issue_accountless_registration_correction', {
                                     p_org: organisationId, p_submission: application.id, p_reason: correctionReason.text.trim(),
-                                    p_staff_note: correctionReason.note.trim(), p_fields: correctionReason.fields,
+                                    p_staff_note: correctionReason.note.trim(), p_fields: correctionReason.fields, p_expiry_hours: correctionExpiryHours,
                                 })
                                 const result = issued.data?.[0]
                                 if (issued.error || !result) return issued

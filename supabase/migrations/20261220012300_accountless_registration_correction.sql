@@ -13,10 +13,32 @@ alter table public.club_registration_private_corrections
     add column attempts integer not null default 0,
     add column session_hash bytea,
     add column session_expires timestamptz,
-    add column correction_evidence jsonb;
+    add column correction_evidence jsonb,
+    add column read_window_started timestamptz,
+    add column reads_in_window integer not null default 0;
+
+-- Verification can be tightened server-side without changing the URLs or
+-- applicant UI. The controlled Academy pilot uses possession of the private link.
+create table public.club_registration_correction_security (
+    organisation_id uuid primary key references public.organisations(id),
+    require_email_otp boolean not null default true
+);
+alter table public.club_registration_correction_security enable row level security;
+revoke all on public.club_registration_correction_security from public,anon,authenticated,service_role;
+insert into public.club_registration_correction_security(organisation_id,require_email_otp)
+select id,false from public.organisations where id='c9dfebb2-b512-4f51-a635-68c1038f8a88';
+
+create function public.registration_correction_requires_otp(p_link uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+    select coalesce((select policy.require_email_otp
+        from public.club_registration_links l
+        join public.club_registration_correction_security policy on policy.organisation_id=l.organisation_id
+        where l.id=p_link),true)
+$$;
+revoke all on function public.registration_correction_requires_otp(uuid) from public,anon,authenticated,service_role;
 
 create function public.issue_accountless_registration_correction(
-    p_org uuid,p_submission uuid,p_reason text,p_staff_note text,p_fields text[]
+    p_org uuid,p_submission uuid,p_reason text,p_staff_note text,p_fields text[],p_expiry_hours integer default 72
 )
 returns table(link_id uuid,secret text)
 language plpgsql security definer set search_path='' as $$
@@ -26,6 +48,7 @@ begin
         or array_position(p_fields,null) is not null
         or not p_fields <@ array['firstName','surname','dateOfBirth','emergencyPhone']
         or cardinality(p_fields)<>(select count(distinct field) from unnest(p_fields) field)
+        or p_expiry_hours is null or p_expiry_hours not in (24,72,168)
         or length(coalesce(p_staff_note,''))>2000
         or coalesce(length(btrim(p_reason)),0) not between 1 and 500 then
         raise exception 'Select supported correction fields and enter an applicant-facing reason.' using errcode='22023';
@@ -38,6 +61,8 @@ begin
     where r.id=p_submission and r.approved_at is null
       and (not 'emergencyPhone'=any(p_fields) or jsonb_typeof(r.public_intake_details->'emergencyPrimary')='object');
     if not found then raise exception 'The selected fields do not apply to this application.' using errcode='22023'; end if;
+    update public.club_registration_links set expires_at=now()+make_interval(hours=>p_expiry_hours)
+    where id=issued.link_id;
     return query select issued.link_id,issued.secret;
 end;
 $$;
@@ -67,6 +92,7 @@ returns text language sql stable security definer set search_path='' as $$
     select left(c.destination,1) || '•••@' || split_part(c.destination,'@',2)
     from public.club_registration_private_corrections c
     where c.link_id=public.accountless_correction_id(p_secret) and c.submitted_at is null
+      and public.registration_correction_requires_otp(c.link_id)
 $$;
 
 create function public.issue_accountless_correction_code(p_secret text,p_pilot_mailbox text)
@@ -78,6 +104,7 @@ declare correction_id uuid := public.accountless_correction_id(p_secret);
 begin
     select * into correction from public.club_registration_private_corrections where link_id=correction_id for update;
     if correction_id is null or public.accountless_correction_id(p_secret) is distinct from correction_id
+       or not public.registration_correction_requires_otp(correction_id)
        or correction.submitted_at is not null or correction.destination is distinct from p_pilot_mailbox
        or correction.code_count>=5 or correction.attempts>=8
        or correction.last_code_at>now()-interval '60 seconds'
@@ -104,6 +131,7 @@ declare correction_id uuid := public.accountless_correction_id(p_secret);
 begin
     select * into correction from public.club_registration_private_corrections where link_id=correction_id for update;
     if correction_id is null or public.accountless_correction_id(p_secret) is distinct from correction_id
+       or not public.registration_correction_requires_otp(correction_id)
        or correction.submitted_at is not null or correction.code_hash is null or correction.code_expires<=now()
        or correction.attempts>=8 or p_code is null or p_code !~ '^[0-9]{6}$' then
         return null;
@@ -121,22 +149,40 @@ end;
 $$;
 
 create function public.read_accountless_registration_correction(p_secret text,p_session text)
-returns jsonb language sql stable security definer set search_path='' as $$
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+    correction_id uuid := public.accountless_correction_id(p_secret);
+    result jsonb;
+begin
+    -- Only valid, active capabilities can allocate rate-limit state.
+    update public.club_registration_private_corrections c
+    set reads_in_window=case when c.read_window_started>now()-interval '1 minute'
+            then c.reads_in_window+1 else 1 end,
+        read_window_started=case when c.read_window_started>now()-interval '1 minute'
+            then c.read_window_started else now() end
+    where c.link_id=correction_id and c.submitted_at is null
+      and (c.read_window_started is null or c.read_window_started<=now()-interval '1 minute' or c.reads_in_window<30)
+      and (not public.registration_correction_requires_otp(c.link_id) or (
+          p_session ~ '^[a-f0-9]{64}$' and c.session_hash=extensions.digest(p_session,'sha256')
+          and c.session_expires>now()));
+    if not found then return null; end if;
+
     select jsonb_build_object('reference',r.id,'reason',c.applicant_reason,'fields',c.fields,
         'values',jsonb_build_object('firstName',r.player_first_name,'surname',r.player_last_name,
-            'dateOfBirth',r.date_of_birth,'emergencyPhone',r.public_intake_details #>> '{emergencyPrimary,phone}'),
-        'guardian',r.guardian_name,'relationship',r.relationship_type,'email',c.destination,
-        'contactPhone',r.guardian_mobile,'playerAddress',r.public_intake_details->'playerAddress',
-        'guardianAddress',r.public_intake_details->'guardianAddress','emergencyPrimary',r.public_intake_details->'emergencyPrimary',
-        'emergencySecondary',r.public_intake_details->'emergencySecondary','medical',r.public_intake_details->'medical',
-        'media',r.public_intake_details->'media','declaration',d.declaration_text,'declarationVersion',d.version)
+            'dateOfBirth',case when public.registration_correction_requires_otp(c.link_id) then r.date_of_birth end,
+            'emergencyPhone',case when public.registration_correction_requires_otp(c.link_id)
+                then r.public_intake_details #>> '{emergencyPrimary,phone}' end),
+        'declaration',d.declaration_text,'declarationVersion',d.version) into result
     from public.club_registration_private_corrections c
     join public.club_registration_submissions r on r.id=c.submission_id
     join public.club_registration_links l on l.id=r.link_id
     join public.club_registration_declarations d on d.id=l.declaration_id and d.organisation_id=l.organisation_id
     where c.link_id=public.accountless_correction_id(p_secret) and c.submitted_at is null
-      and p_session ~ '^[a-f0-9]{64}$' and c.session_hash=extensions.digest(p_session,'sha256')
-      and c.session_expires>now()
+      and (not public.registration_correction_requires_otp(c.link_id) or (
+          p_session ~ '^[a-f0-9]{64}$' and c.session_hash=extensions.digest(p_session,'sha256')
+          and c.session_expires>now()));
+    return result;
+end;
 $$;
 
 create function public.submit_accountless_registration_correction(
@@ -158,11 +204,13 @@ begin
     select r.* into registration from public.club_registration_submissions r
     join public.club_registration_private_corrections c on c.submission_id=r.id
     where c.link_id=correction_id for update of r;
+    perform 1 from public.club_registration_links where id=correction_id for update;
     select * into correction from public.club_registration_private_corrections where link_id=correction_id for update;
     if correction_id is null or public.accountless_correction_id(p_secret) is distinct from correction_id
-       or p_session is null or p_session !~ '^[a-f0-9]{64}$'
-       or correction.session_hash is distinct from extensions.digest(p_session,'sha256')
-       or correction.session_expires is null or correction.session_expires<=now() then
+       or (public.registration_correction_requires_otp(correction_id) and (
+           p_session is null or p_session !~ '^[a-f0-9]{64}$'
+           or correction.session_hash is distinct from extensions.digest(p_session,'sha256')
+           or correction.session_expires is null or correction.session_expires<=now())) then
         raise insufficient_privilege using message='Correction unavailable.';
     end if;
     if correction.submitted_at is not null then return registration.id; end if;
@@ -229,7 +277,8 @@ begin
         'emergencyPhone',public_intake_details #>> '{emergencyPrimary,phone}') into accepted_changes;
     update public.club_registration_private_corrections set submitted_at=clock_timestamp(),
        submitted_by=auth.uid(),code_hash=null,
-       correction_evidence=jsonb_build_object('verifiedChannel','email','declarationId',declaration.id,
+       correction_evidence=jsonb_build_object('accessMethod',case when public.registration_correction_requires_otp(correction_id)
+           then 'email_otp' else 'private_link' end,'declarationId',declaration.id,
            'declarationVersion',declaration.version,'declaration',declaration.declaration_text,
            'confirmation','I confirm the corrected information is accurate.',
            'signatureName',btrim(p_name),'signatureMethod',coalesce(p_image->>'method','type'),
@@ -245,12 +294,12 @@ end;
 $$;
 
 revoke all on function public.accountless_correction_id(text),
-    public.issue_accountless_registration_correction(uuid,uuid,text,text,text[]),
+    public.issue_accountless_registration_correction(uuid,uuid,text,text,text[],integer),
     public.issue_accountless_correction_code(text,text),public.accountless_correction_contact(text),
     public.confirm_accountless_correction_code(text,text),public.read_accountless_registration_correction(text,text),
     public.submit_accountless_registration_correction(text,text,jsonb,text,boolean,jsonb)
 from public,anon,authenticated,service_role;
-grant execute on function public.issue_accountless_registration_correction(uuid,uuid,text,text,text[]) to authenticated;
+grant execute on function public.issue_accountless_registration_correction(uuid,uuid,text,text,text[],integer) to authenticated;
 grant execute on function public.issue_accountless_correction_code(text,text) to service_role;
 grant execute on function public.accountless_correction_contact(text),public.confirm_accountless_correction_code(text,text),
     public.read_accountless_registration_correction(text,text),
@@ -279,6 +328,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
     select public.get_public_registration_context(p_secret) ||
         public.registration_effective_age_policy(l.id) ||
         jsonb_build_object('privateCorrection',l.corrects_submission_id is not null,
+            'correctionOtpRequired',public.registration_correction_requires_otp(l.id),
             'accountlessCorrection',exists(select 1 from public.club_registration_private_corrections c
                 where c.link_id=l.id and c.fields is not null),'eligibilityCategory',t.eligibility_category,
             'theme',jsonb_build_object('primary_colour',o.primary_colour,'accent_colour',o.accent_colour,
