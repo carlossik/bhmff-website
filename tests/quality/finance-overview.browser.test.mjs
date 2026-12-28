@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     communicationsService:"export const communicationsService=new Proxy({},{get(){window.providerCalled=true;window.effects.provider++;throw Error('No provider calls')}})",
-    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_issue_methods'){if(window.effects)window.effects.reads++;return {data:[{kind:'cash',details:{instructions:'Quote your reference at training'}}]}}if(n==='finance_manual_methods'){if(p.p_action==='save'){window.methods=[{...p.p_data,id:'manual',revision:(p.p_data.revision??0)+1}]}return {data:window.methods??[]}}if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');(window.linkCalls??=[]).push(p.p_action);return {data:{routes:window.emptyRoutes?[]:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_category'){window.category=p;return {data:'new-category'}}if(n==='finance_issue_methods'){if(window.effects)window.effects.reads++;return {data:[{kind:'cash',details:{instructions:'Quote your reference at training'}}]}}if(n==='finance_manual_methods'){if(p.p_action==='save'){window.methods=[{...p.p_data,id:'manual',revision:(p.p_data.revision??0)+1}]}return {data:window.methods??[]}}if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');(window.linkCalls??=[]).push(p.p_action);return {data:{routes:window.emptyRoutes?[]:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -17,7 +17,7 @@ const modules={
         membersOwing:21,collectionRate:84.18,incomeThisMonth:2700,expensesThisMonth:795,unallocatedPayments:55,totalWaived:0}
     export const clubFinanceService={
         getReferenceData:async()=>({seasons:[{id:'season',name:'2026/27',label:'2026/27',status:'active'}],teams:[team],players:[member],
-            fixtures:[],expenseCategories:[],incomeCategories:[],chargeTypes:[],accounts:[]}),
+            fixtures:[],expenseCategories:[{id:'kit',active:true,name:'Equipment',systemDefined:true}],incomeCategories:[{id:'sponsor',name:'Sponsorship',active:true,systemDefined:true}],chargeTypes:[],accounts:[]}),
         getDashboard:async()=>({summary:location.search==='?mixed'?null:summary,currencyWarning:location.search==='?mixed'?'Mixed currencies':null,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
             owing:[{playerName:member.fullName,playerId:'player',id:'fee',overdue:false,outstandingAmount:35,chargeType:'Monthly subscription',dueDate:'2027-01-05'}],
             trend:[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
@@ -26,7 +26,7 @@ const modules={
             outstandingBalances:[{playerName:'Synthetic',chargeType:'Fee',status:'due',outstandingAmount:3.71}],
             trend:[0.10,0.20].map((total_income,i)=>({month_start:'2026-'+(11+i)+'-01',total_income,
                 member_income:total_income,other_income:0,expenses:0.01,net:total_income-0.01}))}),
-        getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[{id:'equipment',description:'Cones',supplierName:'Sports shop',seasonId:'season',teamId:'team',
+        getIncome:async()=>[],getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[...(window.moreExpenses||[]),{id:'equipment',status:'recorded',categoryName:'Equipment',description:'Cones',supplierName:'Sports shop',seasonId:'season',teamId:'team',
             currency:'GBP',amount:20,taxAmount:4,expenseDate:'2026-12-24',receiptPath:window.receiptPath}],
         uploadExpenseReceipt:async(org,file)=>{window.uploads=(window.uploads||0)+1;return org+'/'+file.name},
         attachExpenseReceipt:async(org,id,path)=>{window.attached=[org,id,path];window.receiptPath=path},
@@ -86,7 +86,7 @@ financeJourney('FIN-UAT-004 Report scope and decimal totals distinguish category
 })
 
 financeJourney('FIN-UAT-002 Receipt capture, review, removal and existing expense association','receipts',async({page,width,base})=>{
-    await page.getByRole('button',{name:'Receipts',exact:true}).click()
+    await page.getByRole('button',{name:'Expenses & receipts',exact:true}).click()
     const camera=page.getByLabel('Camera receipt file')
     assert.equal(await camera.getAttribute('capture'),'environment')
     await camera.setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:await page.screenshot()})
@@ -105,7 +105,7 @@ financeJourney('FIN-UAT-002 Receipt capture, review, removal and existing expens
     assert.deepEqual(await page.evaluate(()=>window.attached),['club','equipment','club/kit.pdf'])
     assert.equal(await page.evaluate(()=>window.created),undefined)
     assert.equal(await page.evaluate(()=>window.uploads),1)
-    await page.getByRole('button',{name:'Log expense manually'}).click()
+    await page.getByRole('button',{name:'Log expense',exact:true}).last().click()
     await page.getByText('Receipt (optional)',{exact:true}).waitFor()
     await page.getByRole('button',{name:'Cancel'}).click()
 })
@@ -201,7 +201,7 @@ financeJourney('FCFS-06/13 Finance dashboard displays synthetic totals and limit
 })
 
 financeJourney('FIN-UAT-002 New receipt posts only after explicit expense submission','new-receipt',async({page})=>{
-    await page.getByRole('button',{name:'Receipts',exact:true}).click()
+    await page.getByRole('button',{name:'Expenses & receipts',exact:true}).click()
     await page.getByLabel('Upload receipt file').setInputFiles({name:'new.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic')})
     await page.getByText('Preview PDF',{exact:true}).waitFor()
     await page.getByLabel('Description',{exact:true}).fill('Synthetic hall hire')
@@ -242,4 +242,53 @@ financeJourney('THQ-30 manual setup has no approval loop and never visits a prov
     await page.getByText('Disabled',{exact:true}).waitFor()
     assert.equal(await page.evaluate(()=>window.methods[0].enabled),false)
     assert.deepEqual(await page.evaluate(()=>window.linkCalls),['list'])
+})
+
+financeJourney('THQ-31 and THQ-67 combined ledger, scoped attachment and custom categories','ledger',async({page,width})=>{
+    await page.evaluate(()=>window.moreExpenses=[80,45].map((amount,i)=>({id:String(i),description:i?'Training bibs':'Court hire',supplierName:i?'Sports supplier':'Sports centre',amount,taxAmount:0,status:'recorded',currency:'GBP',expenseDate:'2026-12-22',receiptPath:'club/sample'+i})))
+    await page.getByRole('button',{name:'Expenses & receipts'}).click()
+    const ledger=page.locator('section').filter({has:page.getByRole('heading',{name:'Expenses & receipts'})}).last()
+    await ledger.getByText(/149.00/).waitFor()
+    await capture(page,width,'expenses',ledger)
+    await ledger.getByRole('button',{name:'Missing receipts'}).click()
+    assert.equal(await ledger.locator('article').count(),1)
+    await ledger.getByRole('button',{name:'Add receipt'}).click()
+    assert.ok(await page.getByRole('button',{name:'Attach receipt',exact:true}).isDisabled())
+    await page.getByLabel('Attach file').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 synthetic')})
+    await page.getByRole('button',{name:'Attach receipt',exact:true}).click()
+    await ledger.getByText('No matching expenses.').waitFor()
+    assert.equal(await page.evaluate(()=>window.created),undefined)
+    await ledger.getByRole('button',{name:'Log expense'}).click()
+    await page.getByLabel('Category',{exact:true}).selectOption('kit')
+    await page.getByLabel('Description',{exact:true}).fill('Training equipment')
+    await page.getByLabel('Amount',{exact:true}).fill('25.00')
+    await page.getByLabel('Payment method',{exact:true}).selectOption('cash')
+    const modal=page.locator('div.max-w-2xl').filter({has:page.getByLabel('Attach file')}).last()
+    await modal.evaluate(el=>el.scrollTop=0)
+    await capture(page,width,'expense-form',modal)
+    await page.getByRole('button',{name:'Add category'}).click()
+    await page.getByLabel('New category name').fill('Training aids')
+    await page.getByRole('button',{name:'Save category'}).click()
+    await page.getByRole('button',{name:'Archive category'}).waitFor()
+    await page.getByRole('button',{name:'Log expense',exact:true}).last().click()
+    await page.getByText('Expense logged successfully.').waitFor()
+    const [row]=await page.evaluate(()=>window.created)
+    assert.equal(row.categoryId,'new-category')
+    assert.equal(row.paymentMethod,'cash')
+    assert.equal(row.receiptPath,null)
+})
+
+financeJourney('THQ-67 Income defaults and archive preserve the draft','income-category',async({page})=>{
+    await page.getByRole('button',{name:'Income',exact:true}).click()
+    await page.getByRole('button',{name:'Add income'}).last().click()
+    const category=page.getByRole('combobox',{name:'Category',exact:true})
+    await category.selectOption('sponsor')
+    await page.getByRole('button',{name:'Add category'}).click()
+    await page.getByLabel('New category name').fill('Community grants')
+    await page.getByRole('button',{name:'Save category'}).click()
+    page.once('dialog',dialog=>dialog.accept())
+    await page.getByRole('button',{name:'Archive category'}).click()
+    await page.getByRole('button',{name:'Archive category'}).waitFor({state:'detached'})
+    assert.equal(await category.inputValue(),'')
+    assert.equal(await page.evaluate(()=>window.category.p_group),'income')
 })
