@@ -65,14 +65,14 @@ type Preview = Parameters<typeof financeRequestMessage>[0] & {
     history:{at:string;reason:string;actor:string;balance:number;version:string}[]
 }
 
-export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
+export function RequestPreview({charge,readOnly=false}:{charge:ClubFinanceCharge;readOnly?:boolean}){
     const [open,show]=useState(false)
     const [preview,setPreview]=useState<Preview|null>()
     const [busy,setBusy]=useState(false)
     const [notice,setNotice]=useState('')
     const [reason,setReason]=useState('')
     async function load(reissue=false) {
-        if(busy) return
+        if(busy || (readOnly && reissue)) return
         const scope={p_org:charge.organisationId,p_charge:charge.id}
         setBusy(true)
         show(true)
@@ -96,7 +96,7 @@ export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
     }
     const target=preview?.replacement
     return <>
-        <button className="text-xs font-bold text-lime-200" onClick={()=>load()}>Request details</button>
+        <button className="text-xs font-bold text-lime-200" onClick={()=>load()}>{readOnly?'Preview reminder':'Request details'}</button>
         {open && <Modal title="Payment request" onClose={()=>{if(!busy){show(false);setReason('')}}}>
             {notice && <p role="status" className="mb-3 text-lime-200">{notice}</p>}
             {preview===undefined?'Loading…':!preview?'No private issue available.':<>
@@ -105,7 +105,7 @@ export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
                 {preview.pending ? <p>Awaiting independent payment verification. Reissue and reminders paused.</p> :
                     preview.eligible>0 && <>
                         <PayerMethods key={preview.issue} issue={preview.issue} org={charge.organisationId}/>
-                        {target?.version ? <form className="mb-3 space-y-2 rounded-xl border border-white/20 p-3" onSubmit={e=>{e.preventDefault();void load(true)}}>
+                        {readOnly?null:target?.version ? <form className="mb-3 space-y-2 rounded-xl border border-white/20 p-3" onSubmit={e=>{e.preventDefault();void load(true)}}>
                             <h3 className="font-bold">Replace private link</h3>
                             <p>{preview.current===target.version?'Same approved destination':'New approved destination'} · {target.label} · {target.provider} · {target.host} · {target.route.slice(-8)}</p>
                             <p>The old link will stop working. The payment reference, charge and verified audience stay unchanged.</p>

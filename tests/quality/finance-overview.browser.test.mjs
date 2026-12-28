@@ -20,13 +20,13 @@ const modules={
             fixtures:[],expenseCategories:[{id:'kit',active:true,name:'Equipment',systemDefined:true}],incomeCategories:[{id:'sponsor',name:'Sponsorship',active:true,systemDefined:true}],chargeTypes:[],accounts:[]}),
         getDashboard:async()=>({summary:location.search==='?mixed'?null:summary,currencyWarning:location.search==='?mixed'?'Mixed currencies':null,access:{role:location.search.slice(1)},operatingCurrency:'GBP',
             owing:[{playerName:member.fullName,playerId:'player',id:'fee',overdue:false,outstandingAmount:35,chargeType:'Monthly subscription',dueDate:'2027-01-05'}],
-            trend:[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
+            trend:window.months||[1850,2750,2100,3050,2700].map((total_income,i)=>({month_start:'2026-'+String(i+8).padStart(2,'0')+'-01',total_income,member_income:total_income-50,other_income:50,expenses:[590,940,725,1130,795][i],net:total_income-[590,940,725,1130,795][i]})),
             recentExpenses:[]}), getReport:async(org,filters)=>({period:{fromDate:filters.fromDate,toDate:filters.toDate},currency:'GBP',
             incomeByCategory:[{category:'=untrusted',amount:0.1}],expensesByCategory:[],
             outstandingBalances:[{playerName:'Synthetic',chargeType:'Fee',status:'due',outstandingAmount:3.71}],
             trend:[0.10,0.20].map((total_income,i)=>({month_start:'2026-'+(11+i)+'-01',total_income,
                 member_income:total_income,other_income:0,expenses:0.01,net:total_income-0.01}))}),
-        getIncome:async()=>[],getFeeRules:async()=>[], getPayments:async()=>[],getExpenses:async()=>[...(window.moreExpenses||[]),{id:'equipment',status:'recorded',categoryName:'Equipment',description:'Cones',supplierName:'Sports shop',seasonId:'season',teamId:'team',
+        getIncome:async()=>[],getFeeRules:async()=>[], getCharges:async()=>window.fees||[],getPayments:async()=>window.payments||[],getExpenses:async()=>window.expenses||[...(window.moreExpenses||[]),{id:'equipment',status:'recorded',categoryName:'Equipment',description:'Cones',supplierName:'Sports shop',seasonId:'season',teamId:'team',
             currency:'GBP',amount:20,taxAmount:4,expenseDate:'2026-12-24',receiptPath:window.receiptPath}],
         uploadExpenseReceipt:async(org,file)=>{window.uploads=(window.uploads||0)+1;return org+'/'+file.name},
         attachExpenseReceipt:async(org,id,path)=>{window.attached=[org,id,path];window.receiptPath=path},
@@ -291,4 +291,59 @@ financeJourney('THQ-67 Income defaults and archive preserve the draft','income-c
     await page.getByRole('button',{name:'Archive category'}).waitFor({state:'detached'})
     assert.equal(await category.inputValue(),'')
     assert.equal(await page.evaluate(()=>window.category.p_group),'income')
+})
+
+financeJourney('THQ-68 empty, unpaid, break-even and matched records','empty-briefing',async({page,width})=>{
+    await page.addInitScript(()=>{
+        const unpaid=!!sessionStorage.unpaid
+        window.expenses=[]
+        window.months=[{month_start:'2026-12-01',net:0,total_income:unpaid?20:0,expenses:unpaid?20:0,member_income:0,other_income:unpaid?20:0}]
+        window.fees=unpaid?[{amountDue:50,waivedAmount:0,amountPaid:0,outstandingAmount:50,status:'due',currency:'GBP'}]:[]
+        window.payments=unpaid?[{amount:20,allocatedAmount:20,unallocatedAmount:0,currency:'GBP',status:'recorded'}]:[]
+    })
+    const assistant=page.getByRole('region',{name:'AI Finance Assistant'})
+    async function open(){
+        await page.reload()
+        await page.getByRole('button',{name:'AI Finance',exact:true}).click()
+        await assistant.getByText('Your financial briefing').waitFor()
+        return assistant.innerText()
+    }
+    const empty=await open()
+    for(const text of ['No fees due','N/A','No recorded payments','No activity'])assert.ok(empty.includes(text),text)
+    assert.doesNotMatch(empty,/positive|matched|Recommended actions/i)
+    await capture(page,width,'empty',assistant)
+    await page.evaluate(()=>sessionStorage.unpaid='yes')
+    const due=await open()
+    assert.match(due,/0%/)
+    assert.match(due,/Break-even/)
+    assert.match(due,/All recorded payments matched/)
+})
+
+financeJourney('THQ-69 scoped briefing handles partial refunds, waivers, overdue and read-only preview','briefing',async({page,width})=>{
+    await page.evaluate(()=>{
+        window.effects={otherRpc:0,provider:0,reads:0,direct:0}
+        const fee={id:'fee',organisationId:'club',chargeType:'custom',dueDate:'2020-12-01',description:'Subscription',status:'part_paid',amountDue:110,waivedAmount:10,amountPaid:70,outstandingAmount:30,currency:'GBP'}
+        window.fees=[fee,{...fee,status:'waived',amountDue:30,waivedAmount:10,amountPaid:20,outstandingAmount:0},{...fee,status:'cancelled',amountDue:700}]
+        window.payments=[{status:'part_refunded',amount:100,allocatedAmount:70,unallocatedAmount:30,currency:'GBP'}]
+    })
+    await page.getByRole('button',{name:'AI Finance',exact:true}).click()
+    const assistant=page.getByRole('region',{name:'AI Finance Assistant'})
+    await assistant.getByText('75%',{exact:true}).waitFor()
+    const text=await assistant.innerText()
+    assert.match(text,/30.00 overdue/)
+    assert.match(text,/8,270.00/)
+    assert.match(text,/partial refunds/)
+    assert.doesNotMatch(text,/All recorded payments matched/)
+    await capture(page,width,'assistant',assistant)
+    await assistant.getByText(/Payment reminder drafts/).click()
+    await assistant.getByRole('button',{name:'Preview reminder'}).click()
+    await page.frameLocator('iframe').getByText('Subscription').waitFor()
+    assert.equal(await page.getByRole('button',{name:/send|reissue/i}).count(),0)
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(()=>window.effects),{reads:3,provider:0,direct:0,otherRpc:0})
+    await assistant.getByRole('button',{name:/Complete expense records/}).click()
+    await page.locator('button[aria-pressed=true]').filter({hasText:'Missing receipts'}).waitFor()
+    await page.getByRole('button',{name:'AI Finance',exact:true}).click()
+    await assistant.getByRole('button',{name:/treasurer report/}).click()
+    await page.getByRole('button',{name:'Generate report'}).waitFor()
 })
