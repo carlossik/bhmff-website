@@ -9,7 +9,7 @@ import {withEvidence} from '../regression/evidence.mjs'
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
     communicationsService:"export const communicationsService=new Proxy({},{get(){window.providerCalled=true;window.effects.provider++;throw Error('No provider calls')}})",
-    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');(window.linkCalls??=[]).push(p.p_action);return {data:{routes:window.emptyRoutes?[]:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
+    supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_issue_methods'){if(window.effects)window.effects.reads++;return {data:[{kind:'cash',details:{instructions:'Quote your reference at training'}}]}}if(n==='finance_manual_methods'){if(p.p_action==='save'){window.methods=[{...p.p_data,id:'manual',revision:(p.p_data.revision??0)+1}]}return {data:window.methods??[]}}if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');(window.linkCalls??=[]).push(p.p_action);return {data:{routes:window.emptyRoutes?[]:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
     const member={id:'player',playerId:'player',teamId:team.id,seasonId:team.seasonId,fullName:'Sample Player',active:true}
@@ -124,7 +124,8 @@ financeJourney('FCFS-06/13 Finance dashboard displays synthetic totals and limit
     assert.match(await page.locator('body').innerText(),/12,450/)
     await page.getByRole('button',{name:/new payment request/i}).first().waitFor()
     await page.evaluate(()=>{window.emptyRoutes=true})
-    await page.getByRole('button',{name:'Payment links'}).click()
+    await page.getByRole('button',{name:'Payment methods'}).click()
+    await page.getByText(/Advanced .*verified collection routes/).click()
     await page.getByRole('button',{name:'+ Add link'}).click()
     await page.getByText('Set up a club payment destination').waitFor()
     assert.equal(await page.getByLabel('Verified destination').count(),0)
@@ -145,7 +146,7 @@ financeJourney('FCFS-06/13 Finance dashboard displays synthetic totals and limit
     await page.getByText(/Outstanding fees.*2,340/).waitFor()
     assert.equal(await page.getByText('Net income').count(),0)
     assert.equal(await page.getByRole('button',{name:/new payment request/i}).count(),0)
-    assert.equal(await page.getByRole('button',{name:'Payment links'}).count(),0)
+    assert.equal(await page.getByRole('button',{name:'Payment methods'}).count(),0)
     await page.getByText(/Contact your club treasurer/).waitFor()
     await page.goto(base+'/fixture?mixed')
     await page.getByText('Mixed currencies').waitFor()
@@ -176,9 +177,9 @@ financeJourney('FCFS-06/13 Finance dashboard displays synthetic totals and limit
     await page.keyboard.press('Escape')
     await composer.waitFor({state:'detached'})
     const counters=await page.evaluate(()=>window.effects)
-    assert.deepEqual(counters,{provider:0,otherRpc:0,direct:0,reads:5})
+    assert.deepEqual(counters,{provider:0,otherRpc:0,direct:0,reads:6})
     assert.deepEqual(external,[])
-    console.log('FIN-008',width,'open, preview, refresh and close: 5 reads, zero other RPCs, direct table calls, provider calls or external requests')
+    console.log('FIN-008',width,'open, preview, refresh and close: 6 reads, zero other RPCs, direct table calls, provider calls or external requests')
     page.off('request',outbound)
     await page.evaluate(()=>{window.block='';window.effects=null})
     await page.getByRole('button',{name:'Request details'}).click()
@@ -192,7 +193,7 @@ financeJourney('FCFS-06/13 Finance dashboard displays synthetic totals and limit
     await page.getByText(/Verified replacement/).waitFor()
     await page.goto(base+'/fixture?private#'+'a'.repeat(36))
     await page.getByText('THQ-0001').waitFor()
-    assert.ok(await page.getByRole('button',{name:/Pay .*30/}).isDisabled())
+    await page.getByText('Quote your reference at training').waitFor()
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.goto(base+'/fixture?private#'+'b'.repeat(36))
     await page.getByText(/Request unavailable/).waitFor()
@@ -213,4 +214,32 @@ financeJourney('FIN-UAT-002 New receipt posts only after explicit expense submis
     assert.equal(posted[0].amount,12.34)
     assert.equal(posted[0].receiptPath,'club/new.pdf')
     assert.equal(await page.evaluate(()=>window.attached),undefined)
+})
+
+async function capture(page,width,name,locator){
+    const dir=process.env.THQ_INC2_CAPTURE
+    if(!dir)return
+    await mkdir(dir,{recursive:true})
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await (locator??page).screenshot({path:dir+'/'+name+'-'+width+'.png',...(locator?{}:{fullPage:true})})
+}
+
+financeJourney('THQ-30 manual setup has no approval loop and never visits a provider', 'methods',async({page,width})=>{
+    await page.getByRole('button',{name:'Payment methods'}).click()
+    await page.getByLabel('Display name').fill('Pay the club')
+    const url=page.getByLabel('Public HTTPS payment link')
+    await url.fill('https://name@pay.example/unsafe')
+    await page.getByText(/Use a public HTTPS/).waitFor()
+    await url.fill('https://pay.example/club')
+    assert.equal(await page.getByRole('link',{name:'Preview link'}).getAttribute('rel'),'noopener noreferrer')
+    await page.getByRole('button',{name:'Save payment link'}).click()
+    await page.getByText(/Saved. Enabled/).waitFor()
+    await page.getByLabel('Account holder name').fill('Synthetic Academy')
+    await page.getByLabel('Payment reference instructions').fill('Use the fee request reference')
+    await page.getByLabel('Cash instructions').fill('Pay the team treasurer and request a receipt.')
+    await capture(page,width,'methods',page.locator('section').filter({hasText:'Payment methods · Club-wide'}).last())
+    await page.getByRole('button',{name:'Disable Pay the club'}).click()
+    await page.getByText('Disabled',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>window.methods[0].enabled),false)
+    assert.deepEqual(await page.evaluate(()=>window.linkCalls),['list'])
 })
