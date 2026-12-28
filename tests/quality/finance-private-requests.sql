@@ -45,7 +45,12 @@ begin
     issue:=(j->>'issue')::uuid;
     if issue is null or j->>'eligible' is distinct from '1' then raise exception 'Audience mismatch'; end if;
     if public.private_finance_request(issue) is not null then raise exception 'Forwarded link'; end if;
+    perform public.finance_manual_methods(org,'save','{"kind":"cash","details":{"instructions":"Use reference"}}');
+    if public.finance_issue_methods(issue)<>'[]'::jsonb or jsonb_array_length(public.finance_issue_methods(issue,org))<>1
+        then raise exception 'Staff preview or unrelated payer scope incorrect'; end if;
     perform set_config('request.jwt.claim.sub',guardian::text,true);
+    if public.finance_issue_methods(issue)->0->>'kind' is distinct from 'cash' then raise exception 'Missing private instructions'; end if;
+
     j:=public.private_finance_request(issue);
     if j->>'host' is distinct from 'bank.example' or (j->>'amount')::numeric<>35 then raise exception 'Missing guardian view'; end if;
     reset role;
@@ -123,7 +128,7 @@ begin
     perform set_config('request.jwt.claim.sub',guardian::text,true);
     if public.private_finance_request(issue)->>'host' is distinct from 'replacement.example' then raise exception 'Adult route mismatch'; end if;
     update public.club_players set squad_email_consent=false where id=member.player_id;
-    if public.private_finance_request(issue) is not null then raise exception 'Adult consent withdrawal'; end if;
+    if public.private_finance_request(issue) is not null or public.finance_issue_methods(issue)<>'[]'::jsonb then raise exception 'Adult consent withdrawal'; end if;
 end $$;
 rollback;
 select 'FIN-005/006/010 passed';
