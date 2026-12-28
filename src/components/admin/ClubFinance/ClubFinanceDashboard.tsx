@@ -1,3 +1,4 @@
+import {FinanceAssistant,openFee} from './FinanceAssistant'
 import {CategoryPicker,ExpenseLedger,type CategoryContext} from './ExpenseLedger'
 import { ReceiptPreview } from './ReceiptTools'
 import { RequestPreview } from './PrivateFinanceRequest'
@@ -18,7 +19,6 @@ import {
 } from 'react'
 import {
     Banknote,
-    BrainCircuit,
     CircleAlert,
     CircleCheck,
     CreditCard,
@@ -245,6 +245,7 @@ export function ClubFinanceDashboard() {
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [notice, setNotice] = useState<string | null>(null)
+    const [owingOnly,setOwingOnly]=useState(false)
     const [search, setSearch] = useState('')
 
     const [communicationOpen, setCommunicationOpen] = useState(false)
@@ -362,8 +363,9 @@ export function ClubFinanceDashboard() {
 
     const filteredCharges = useMemo(() => {
         const term = search.trim().toLowerCase()
-        if (!term) return charges
-        return charges.filter((charge) =>
+        const rows=owingOnly?charges.filter(openFee):charges
+        if (!term) return rows
+        return rows.filter((charge) =>
             [
                 charge.playerName,
                 charge.chargeType,
@@ -371,7 +373,7 @@ export function ClubFinanceDashboard() {
                 charge.status,
             ].some((value) => value.toLowerCase().includes(term)),
         )
-    }, [charges, search])
+    }, [charges, search, owingOnly])
 
     const fullFinanceAccess =
         dashboard?.access.role === 'super_admin' ||
@@ -606,7 +608,11 @@ export function ClubFinanceDashboard() {
         setCommunicationOpen(true)
     }, [communicationPlayer, currency, dashboard])
 
+    const coreRead=useRef(0)
+    const activeScope=[organisationId,selectedSeasonId,selectedTeamId].join(':')
+    const [summaryScope,setSummaryScope]=useState('')
     const loadCore = useCallback(async (soft = false) => {
+        const request=++coreRead.current
         if (!organisationId) return
 
         try {
@@ -617,6 +623,7 @@ export function ClubFinanceDashboard() {
             const refs = await clubFinanceService.getReferenceData(
                 organisationId,
             )
+            if(request!==coreRead.current)return
             setReferenceData(refs)
 
             if (!selectedSeasonId && refs.seasons.length > 0) {
@@ -631,8 +638,11 @@ export function ClubFinanceDashboard() {
                 selectedSeasonId,
                 selectedTeamId,
             )
+            if(request!==coreRead.current)return
+            setSummaryScope(activeScope)
             setDashboard(summary)
         } catch (caughtError) {
+            if(request!==coreRead.current)return
             console.error(caughtError)
             setError(
                 caughtError instanceof Error
@@ -640,10 +650,9 @@ export function ClubFinanceDashboard() {
                     : 'Unable to load Club Finance.',
             )
         } finally {
-            setLoading(false)
-            setRefreshing(false)
+            if(request===coreRead.current){setLoading(false);setRefreshing(false)}
         }
-    }, [organisationId, selectedSeasonId, selectedTeamId])
+    }, [organisationId, selectedSeasonId, selectedTeamId,activeScope])
 
     const expenseRead = useRef(0)
     useEffect(()=>{
@@ -659,7 +668,7 @@ export function ClubFinanceDashboard() {
 
             if (tab === 'charges') {
                 if (
-                    canCollectPayments &&
+                    !owingOnly && canCollectPayments &&
                     selectedSeasonId &&
                     (selectedTeamId || fullFinanceAccess)
                 ) {
@@ -726,6 +735,7 @@ export function ClubFinanceDashboard() {
         selectedTeamId,
         fullFinanceAccess,
         canCollectPayments,
+        owingOnly,
     ])
 
     useEffect(() => {
@@ -1855,23 +1865,6 @@ export function ClubFinanceDashboard() {
     }
 
     const summary = dashboard?.summary
-    const intelligence = summary
-        ? [
-            summary.overdueTotal > 0
-                ? `${money(summary.overdueTotal, currency)} is overdue across ${summary.overdueMembers} member${summary.overdueMembers === 1 ? '' : 's'}.`
-                : 'There are currently no overdue member balances.',
-            summary.collectionRate >= 90
-                ? `Collection performance is strong at ${summary.collectionRate.toFixed(1)}%.`
-                : `Collection performance is ${summary.collectionRate.toFixed(1)}%; review outstanding balances and reminder activity.`,
-            summary.expensesThisMonth > summary.incomeThisMonth
-                ? `This month is running at a ${money(summary.expensesThisMonth - summary.incomeThisMonth, currency)} operating deficit before other expected income.`
-                : `This month is running at a ${money(summary.incomeThisMonth - summary.expensesThisMonth, currency)} positive operating margin.`,
-            summary.unallocatedPayments > 0
-                ? `${money(summary.unallocatedPayments, currency)} of recorded payments has not yet been matched to a player or member fee.`
-                : 'All recorded member payments are matched to the correct fees.',
-        ]
-        : []
-
     return (
         <div className="space-y-5" style={{ fontFamily: "'Inter', Arial, sans-serif" }}>
             <section className="overflow-hidden rounded-3xl border border-white/10 bg-[#08120c] shadow-2xl shadow-black/20">
@@ -1988,7 +1981,7 @@ export function ClubFinanceDashboard() {
                         <button
                             key={value}
                             type="button"
-                            aria-current={tab === value ? "page" : undefined} onClick={() => {setMissingFirst(false);setTab(value)}}
+                            aria-current={tab === value ? "page" : undefined} onClick={() => {setMissingFirst(false);setOwingOnly(false);setTab(value)}}
                             className={classNames(
                                 'min-h-11 rounded-2xl px-2 py-2 text-xs font-bold transition sm:text-sm',
                                 tab === value
@@ -2030,7 +2023,7 @@ export function ClubFinanceDashboard() {
             )}
 
             {tab === 'overview' && summary && dashboard && (fullFinanceAccess
-                ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={value=>{setMissingFirst(false);setTab(value)}} />
+                ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={value=>{setMissingFirst(false);setOwingOnly(false);setTab(value)}} />
                 : <p className="rounded-2xl border border-white/15 p-4">Outstanding fees {money(summary.outstandingTotal,currency)} · Overdue {money(summary.overdueTotal,currency)}. Contact your club treasurer or Finance administrator for payment link setup.</p>)}
             {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
                 <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
@@ -2209,6 +2202,7 @@ export function ClubFinanceDashboard() {
                             <h3 className="mt-1 text-xl font-black text-white">Member fees & dues</h3>
                         </div>
                         <div className="flex flex-wrap gap-2">
+                            {owingOnly && <button className="text-lime-200" onClick={()=>setOwingOnly(false)}>Outstanding only - Show all</button>}
                             <label className="relative">
                                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                                 <input
@@ -2443,18 +2437,15 @@ export function ClubFinanceDashboard() {
                 </section>
             )}
 
-            {tab === 'intelligence' && fullFinanceAccess && summary && (
-                <section className="overflow-hidden rounded-3xl border border-[#8cf566]/20 bg-[radial-gradient(circle_at_top_right,rgba(140,245,102,0.12),transparent_40%),#08120c]">
-                    <div className="border-b border-white/10 p-6 lg:p-7">
-                        <div className="flex items-start gap-4">
-                            <div className="rounded-2xl bg-[#d6fa69] p-3 text-[#061008]"><BrainCircuit className="h-6 w-6" /></div>
-                            <div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#8cf566]">AI Finance briefing</p><h3 className="mt-1 text-2xl font-black text-white">Your finance snapshot</h3><p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">A quick summary of member payments, money coming in and club spending, highlighting anything that may need your attention.</p></div>
-                        </div>
-                    </div>
-                    <div className="grid gap-4 p-6 lg:grid-cols-2 lg:p-7">
-                        {intelligence.map((item, index) => <article key={item} className="rounded-2xl border border-white/10 bg-black/20 p-5"><div className="flex gap-3"><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#d6fa69]/10 text-xs font-black text-[#8cf566]">{index + 1}</span><p className="text-sm font-semibold leading-6 text-slate-200">{item}</p></div></article>)}
-                    </div>
-                </section>
+            {tab === 'intelligence' && fullFinanceAccess && dashboard && organisationId && (
+                summaryScope!==activeScope?<p>Waiting for scoped figures...</p>:summary ? <FinanceAssistant key={activeScope}
+                    org={organisationId} team={selectedTeamId} season={selectedSeasonId} refs={referenceData}
+                    trend={dashboard.trend} currency={currency} visit={(target,filtered=false)=>{
+                        setMissingFirst(target==='expenses'&&filtered)
+                        setOwingOnly(target==='charges'&&filtered)
+                        setSearch('')
+                        setTab(target)
+                    }}/> : <p role="alert">{dashboard.currencyWarning || 'Financial summary unavailable.'}</p>
             )}
 
             {modal && (
