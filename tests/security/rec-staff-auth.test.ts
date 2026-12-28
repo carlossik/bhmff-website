@@ -56,6 +56,27 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     ] as const
   ) await insert('organisation_memberships', { organisation_id, user_id: account.id, role, active: true })
   await insert('club_finance_access', { organisation_id: club, user_id: finance.id, role: 'treasurer' })
+  if (Deno.args.includes('--links')) {
+    const platform=await user()
+    ok(await root.from('profiles').update({role:'super_admin'}).eq('id',platform.id))
+    const rpc='finance_manual_methods'
+    const args={p_org:club,p_action:'save',p_data:{kind:'link',enabled:false,details:{provider:'Test bank',label:'Fees',url:'https://pay.example/fee'}}}
+    const [link]=ok(await staff.client.rpc(rpc,args))
+    assert.equal(link.enabled,false)
+    const change={...args,p_data:{...link,enabled:true}}
+    ok(await finance.client.rpc(rpc,change))
+    assert.match((await staff.client.rpc(rpc,change)).error!.message,/Refresh payment methods/)
+    ok(await root.from('organisation_memberships').update({active:false}).eq('organisation_id',club).eq('user_id',finance.id))
+    for(const client of [guest,visitor.client,limited.client,finance.client,platform.client]){
+      assert.ok((await client.rpc(rpc,{p_org:club})).error)
+      assert.ok((await client.rpc(rpc,args)).error)
+      const result=await client.rpc('finance_issue_methods',{p_issue:uuid(),p_staff_org:club})
+      assert.ok(result.error||result.data.length===0)
+    }
+    assert.equal(ok(await staff.client.rpc(rpc,{p_org:club}))[0].enabled,true)
+    console.log('Link revision, persistence, revoked, unrelated, unauthorised and platform-only denial passed')
+    return
+  }
   if (Deno.args.includes('--methods')) {
     const api='finance_manual_methods'
     const link={kind:'link',details:{provider:'Local Bank',label:'Pay fees',url:'https://pay.example/club?token=synthetic'}}

@@ -6,6 +6,9 @@ declare
     guardian uuid;
     address text;
     contact uuid;
+    method jsonb;
+    category text;
+    test_charge uuid;
     old_handle uuid;
     ref text;
     sid uuid:=gen_random_uuid();
@@ -55,6 +58,47 @@ begin
     if j->>'host' is distinct from 'bank.example' or (j->>'amount')::numeric<>35 then raise exception 'Missing guardian view'; end if;
     reset role;
     if (select amount_paid from public.club_player_charges where id=charge)<>0 then raise exception 'Credit on read'; end if;
+    if current_setting('test.link_only',true)='on' then
+        insert into public.club_finance_charge_types(organisation_id,code,name,canonical_type)
+            select org,'fixture_'||c,c,c from unnest(array['monthly_fee','sign_on','matchday_sub']) c;
+        set local role authenticated;
+        perform set_config('request.jwt.claim.sub',staff::text,true);
+        foreach category in array array['monthly_fee','sign_on','matchday_sub','custom'] loop
+            test_charge:=gen_random_uuid();
+            insert into public.club_player_charges(id,organisation_id,player_id,squad_member_id,season_id,team_id,amount_due,amount_paid,
+                currency,charge_type,description,due_date,payment_status,metadata,created_by)
+            values(test_charge,org,member.player_id,member.id,member.season_id,member.team_id,35,0,'GBP','custom',category,current_date,
+                'due',jsonb_build_object('payment_request_id',test_charge,'collection_category',category),staff);
+            j:=public.finance_request_preview(org,test_charge);
+            if j->>'eligible' is distinct from '1' or j->>'title' is distinct from category or (j->>'amount')::numeric is distinct from 35
+              or j->>'due' is distinct from current_date::text or coalesce(j->>'reference','') !~ '^THQ-[0-9A-F]{16}$'
+              or j->>'pending' is distinct from 'false' or j->>'club' is null then raise exception 'Preview mismatch %',category; end if;
+            perform set_config('request.jwt.claim.sub',guardian::text,true);
+            if public.private_finance_request((j->>'issue')::uuid)->>'reference' is distinct from j->>'reference' then raise exception 'Wrong recipient preview'; end if;
+            perform set_config('request.jwt.claim.sub',staff::text,true);
+        end loop;
+        perform public.finance_manual_methods(org,'save','{"kind":"link","enabled":false,"details":{"label":"Fees","provider":"Fixture","url":"https://pay.example/fees"}}');
+        select x into strict method from jsonb_array_elements(public.finance_manual_methods(org)) x where x->>'kind'='link';
+        for n in 1..4 loop
+            perform set_config('request.jwt.claim.sub',guardian::text,true);
+            if jsonb_array_length(public.finance_issue_methods(issue)) is distinct from (2-n%2) or
+                (public.private_finance_request(issue)->>'amount')::numeric is distinct from 35 then raise exception 'Incorrect private scope %',n; end if;
+            perform set_config('request.jwt.claim.sub',staff::text,true);
+            if n<4 then
+                select x into strict method from jsonb_array_elements(public.finance_manual_methods(org,'save',
+                    method||jsonb_build_object('enabled',n%2=1))) x where x->>'kind'='link';
+            end if;
+        end loop;
+        reset role;
+        update public.club_calendar_guardians set revoked_at=now() where contact_id=contact;
+        perform set_config('request.jwt.claim.sub',guardian::text,true);
+        set local role authenticated;
+        if public.finance_issue_methods(issue)<>'[]'::jsonb or public.private_finance_request(issue) is not null then raise exception 'Revoked access'; end if;
+        reset role;
+        if (select amount_paid from public.club_player_charges where id=charge)<>0 then raise exception 'Ledger changed'; end if;
+        raise notice 'Verified four custom request categories, guardian visibility on enable/disable/re-enable, revocation and unchanged balance';
+        return;
+    end if;
     update public.club_player_charges set amount_paid=5,payment_status='part_paid' where id=charge;
     j:=public.private_finance_request(issue);
     if j->>'manual' is distinct from 'true' or (j->>'amount')::numeric<>30 then raise exception 'Unsafe partial'; end if;
@@ -131,4 +175,4 @@ begin
     if public.private_finance_request(issue) is not null or public.finance_issue_methods(issue)<>'[]'::jsonb then raise exception 'Adult consent withdrawal'; end if;
 end $$;
 rollback;
-select 'FIN-005/006/010 passed';
+select case when current_setting('test.link_only',true)='on' then 'Payment links passed' else 'FIN-005/006/010 passed' end;
