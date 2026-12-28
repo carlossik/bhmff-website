@@ -56,6 +56,46 @@ Deno.test('REC-001 and REC-003 authenticated staff acceptance on disposable Supa
     ] as const
   ) await insert('organisation_memberships', { organisation_id, user_id: account.id, role, active: true })
   await insert('club_finance_access', { organisation_id: club, user_id: finance.id, role: 'treasurer' })
+  if (Deno.args.includes('--methods')) {
+    const api='finance_manual_methods'
+    const link={kind:'link',details:{provider:'Local Bank',label:'Pay fees',url:'https://pay.example/club?token=synthetic'}}
+    const args={p_org:club,p_action:'save',p_data:link}
+    for(const c of [guest,visitor.client,limited.client]){
+      assert.ok((await c.rpc(api,args)).error)
+      assert.ok((await c.rpc('finance_category',{p_org:club,p_group:'income',p_name:'Blocked'})).error)
+    }
+    for(const url of ['http://pay.example','https://a@pay.example','javascript:alert(1)','https://bad','https://127.0.0.1/','https://pay.example/%0a','https://xn--bad.example/']){
+      assert.ok((await staff.client.rpc(api,{...args,p_data:{...link,details:{...link.details,url}}})).error)
+    }
+    const [saved]=ok(await staff.client.rpc(api,args))
+    const edited={...saved,enabled:false,details:{...saved.details,label:'Revised'}}
+    ok(await finance.client.rpc(api,{...args,p_data:edited}))
+    assert.ok((await staff.client.rpc(api,{...args,p_data:edited})).error)
+    const bank={kind:'bank',details:{holder:'Test club',instructions:'Use reference',sort:'000000',account:'00000000',currency:'GBP'}}
+    ok(await staff.client.rpc(api,{...args,p_data:bank}))
+    ok(await staff.client.rpc(api,{...args,p_data:{kind:'cash',details:{instructions:'At training'}}}))
+    const methods=ok(await finance.client.rpc(api,{p_org:club}))
+    assert.equal(methods.length,3)
+    assert.equal(methods.find((x:{kind:string})=>x.kind==='link').enabled,false)
+    assert.ok((await staff.client.from('club_manual_methods').select('*')).error)
+    const logs=ok(await root.from('club_finance_audit_log').select('*').eq('organisation_id',club).eq('action','manual_method_saved'))
+    assert.equal(logs.length,4)
+    assert.doesNotMatch(JSON.stringify(logs.map(row=>row.after_state)),/00000000|token=synthetic/)
+    for(const [group,count] of [['income',10],['expense',13]] as const){
+      const table='club_finance_'+group+'_categories'
+      const base=ok(await finance.client.from(table).select('id').eq('organisation_id',club))
+      assert.equal(base.length,count)
+      const category={p_org:club,p_group:group,p_name:'  Special   award '}
+      const id=ok(await finance.client.rpc('finance_category',category))
+      assert.ok((await staff.client.rpc('finance_category',{...category,p_name:'special award'})).error)
+      assert.ok((await staff.client.rpc('finance_category',{...category,p_name:'  '})).error)
+      assert.ok((await staff.client.from(table).delete().eq('id',id)).error)
+      ok(await staff.client.rpc('finance_category',{p_org:club,p_group:group,p_archive:id}))
+      assert.equal(ok(await staff.client.from(table).select('active').eq('id',id).single()).active,false)
+    }
+    console.log('THQ-30/67 synthetic Auth and PostgREST: role, privacy, malformed URLs, revision, audit and category guards passed')
+    return
+  }
   if (Deno.args.includes('--receipts')) {
     const {receiptIdentity} = await import('../../supabase/functions/_shared/financeReceipt.ts')
     const original = Deno.serve
