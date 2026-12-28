@@ -16,7 +16,14 @@ grant select,insert on public.finance_retired_receipts to service_role;
 
 create function public.finance_receipt_visible(p_key text)
 returns boolean language sql stable security definer set search_path='' as $$
-    select not exists(select from public.finance_retired_receipts where object_key=p_key)
+    -- This helper is also callable as an RPC. Give the same answer for
+    -- retired and unknown keys outside the caller's Finance scope.
+    select case when public.club_finance_has_full_access(
+        case when split_part(p_key,'/',1) ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+            then split_part(p_key,'/',1)::uuid end
+    ) is true then
+        not exists(select from public.finance_retired_receipts where object_key=p_key)
+    else false end
 $$;
 revoke all on function public.finance_receipt_visible(text) from public,anon;
 grant execute on function public.finance_receipt_visible(text) to authenticated;
