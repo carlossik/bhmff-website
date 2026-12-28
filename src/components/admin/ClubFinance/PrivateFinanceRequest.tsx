@@ -1,3 +1,4 @@
+import { PayerMethods } from './ManualMethods'
 import { CommunicationComposerModal } from '../Communications/CommunicationComposerModal'
 import type { financeRequestMessage } from '../../../../supabase/functions/_shared/financeRequestMessage'
 import { useEffect, useState } from 'react'
@@ -12,7 +13,7 @@ type Request = {
     amount:number; currency:string; reference:string; host?:string; provider?:string
 }
 
-function RequestCard({request:r}:{request:Request}) {
+function RequestCard({request:r}:{request:Request & {issue:string}}) {
     const brand=resolveClubBranding({name:r.club,primaryColour:r.colour})
     const amount=formatCurrency(r.amount,r.currency,'en-GB')
     return <article className="mx-auto max-w-lg space-y-4 rounded-3xl border border-white/15 bg-[#060e09] p-4 text-left text-sm font-normal text-white">
@@ -25,13 +26,12 @@ function RequestCard({request:r}:{request:Request}) {
             ['Reference',r.reference],['Destination',r.provider && r.provider+' · '+r.host]
         ].map(([label,value])=>value && <div key={label} className="flex flex-wrap justify-between gap-2"><dt className="text-slate-300">{label}</dt><dd className="break-all font-semibold">{value}</dd></div>)}</dl>
         <p className="border-t border-white/15 pt-3">Amount outstanding<strong className="block text-2xl">{amount}</strong></p>
-        <button disabled className="w-full rounded-2xl bg-[#d6fa69] p-3 font-bold text-black">Pay {amount} now</button>
-        <p>Online payment is disabled. Contact your club about bank transfer or cash and quote the reference above.</p>
+        <PayerMethods key={r.issue} issue={r.issue}/>
     </article>
 }
 
 export function PrivateFinanceRequest(){
-    const [request,setRequest]=useState<Request|null>(null)
+    const [request,setRequest]=useState<(Request & {issue:string})|null>(null)
     const [busy,setBusy]=useState(true)
     useEffect(()=>{
         let guard=0
@@ -43,7 +43,7 @@ export function PrivateFinanceRequest(){
             setBusy(true)
             try{
                 const {data,error}=await supabase.rpc('private_finance_request',{p_issue:issue})
-                if(ticket===guard && !error) setRequest(data)
+                if(ticket===guard && !error && data) setRequest({...data,issue})
             } catch { /* Keep the unavailable state indistinguishable from an invalid ID. */ }
             finally {if(ticket===guard) setBusy(false)}
         }
@@ -104,6 +104,7 @@ export function RequestPreview({charge}:{charge:ClubFinanceCharge}){
                 <p className="mb-2 break-all">{preview.reference} · {formatCurrency(preview.amount,preview.currency)}</p>
                 {preview.pending ? <p>Awaiting independent payment verification. Reissue and reminders paused.</p> :
                     preview.eligible>0 && <>
+                        <PayerMethods key={preview.issue} issue={preview.issue} org={charge.organisationId}/>
                         {target?.version ? <form className="mb-3 space-y-2 rounded-xl border border-white/20 p-3" onSubmit={e=>{e.preventDefault();void load(true)}}>
                             <h3 className="font-bold">Replace private link</h3>
                             <p>{preview.current===target.version?'Same approved destination':'New approved destination'} · {target.label} · {target.provider} · {target.host} · {target.route.slice(-8)}</p>

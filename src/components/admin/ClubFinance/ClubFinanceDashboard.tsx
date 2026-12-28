@@ -1,6 +1,6 @@
 import { ReceiptActions, ReceiptPreview } from './ReceiptTools'
 import { RequestPreview } from './PrivateFinanceRequest'
-import { PaymentLinks } from './PaymentLinks'
+import { PaymentMethods } from './ManualMethods'
 import { FinanceTrend } from './FinanceTrend'
 import { loadFinanceReport } from './financeReport'
 import { ManualClaims } from './ManualClaims'
@@ -1969,7 +1969,7 @@ export function ClubFinanceDashboard() {
                         ['overview', 'Overview'],
                         ['charges', 'Fees & approvals'],
                         ['payments', 'Payments'],
-                        ['links','Payment links'],
+                        ['links','Payment methods'],
                         ['income', 'Income'],
                         ['expenses', 'Expenses'],
                         ['receipts', 'Receipts'],
@@ -2022,7 +2022,7 @@ export function ClubFinanceDashboard() {
                 </div>
             )}
 
-            {tab === 'links' && fullFinanceAccess && organisationId && <PaymentLinks key={organisationId} org={organisationId} refs={referenceData} />}
+            {tab === 'links' && fullFinanceAccess && organisationId && <PaymentMethods currency={currentOrganisation.currency || currency} key={organisationId} org={organisationId} refs={referenceData} />}
             {tab === 'overview' && dashboard?.currencyWarning && (
                 <div className="space-y-4">
                     <p role="status">{dashboard.currencyWarning}</p>
