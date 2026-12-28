@@ -5,20 +5,20 @@ import { supportedReceipt } from '../../../../supabase/functions/_shared/finance
 const formats = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf'
 const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 px-3 py-2 font-bold text-lime-200 hover:bg-white/10 focus-visible:ring-2'
 
-export function ReceiptActions({open}:{open:(file:File|null)=>void}) {
+export function ReceiptActions({open,inline=false}:{inline?:boolean;open:(file:File|null)=>void}) {
     const upload = useRef<HTMLInputElement>(null)
     const camera = useRef<HTMLInputElement>(null)
     return <div className="my-4 space-y-2 text-sm">
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className={inline?"flex flex-wrap justify-center gap-2":"grid gap-2 sm:grid-cols-3"}>
             <button type="button" className={button} onClick={()=>upload.current?.click()}><FileUp size={18}/>Upload receipt</button>
             <button type="button" className={button} onClick={()=>camera.current?.click()}><Camera size={18}/>Scan receipt</button>
-            <button type="button" className={button} onClick={()=>open(null)}><Plus size={18}/>Log expense manually</button>
+            {!inline&&<button type="button" className="flex min-h-11 items-center justify-center rounded-xl bg-[#d6fa69] font-bold text-[#08140d]" onClick={()=>open(null)}><Plus size={18}/>Log expense</button>}
         </div>
-        <input hidden ref={upload} aria-label="Upload receipt file" type="file" accept={formats}
+        <input hidden ref={upload} aria-label={inline?"Attach file":"Upload receipt file"} type="file" accept={formats}
             onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)open(file)}}/>
-        <input hidden ref={camera} aria-label="Camera receipt file" type="file" capture="environment" accept="image/*"
+        <input hidden ref={camera} aria-label={inline?"Take photo":"Camera receipt file"} type="file" capture="environment" accept="image/*"
             onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)open(file)}}/>
-        <p className="text-slate-300">Scan takes a photo. If the camera is unavailable, upload an image or PDF up to 10 MB, or log the expense manually.</p>
+        <p className="text-slate-300">Scan takes a photo only. Enter details manually. If the camera is unavailable, upload an image or PDF up to 10 MB, or log the expense manually.</p>
     </div>
 }
 
@@ -36,10 +36,15 @@ export function ReceiptPreview({file,change}:{file:File|null;change:(file:File|n
         return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
     },[file])
     return <div className="space-y-2 text-sm text-white">
-        <label className="block">{file?'Choose another receipt':'Receipt (optional)'}
-            <input type="file" accept={formats} className="mt-2 block min-h-11 w-full min-w-0 rounded-xl border border-white/20 p-2"
-                onChange={e=>{const next=e.target.files?.[0];e.target.value='';if(next)change(next)}}/>
-        </label>
+        <div className="rounded-xl border border-dashed border-lime-200/60 p-3 text-center" onDragOver={event=>event.preventDefault()} onDrop={event=>{
+            event.preventDefault()
+            const next=event.dataTransfer.files[0]
+            if(next)change(next)
+        }}>
+            <strong>{file?'Choose another receipt':'Add a receipt'}</strong>
+            <p>Drop an image or PDF here (up to 10 MB)</p>
+            <ReceiptActions inline open={change}/>
+        </div>
         {file && <>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all">{file.name}</span>

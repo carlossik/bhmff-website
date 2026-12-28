@@ -1,4 +1,5 @@
-import { ReceiptActions, ReceiptPreview } from './ReceiptTools'
+import {CategoryPicker,ExpenseLedger,type CategoryContext} from './ExpenseLedger'
+import { ReceiptPreview } from './ReceiptTools'
 import { RequestPreview } from './PrivateFinanceRequest'
 import { PaymentMethods } from './ManualMethods'
 import { FinanceTrend } from './FinanceTrend'
@@ -59,7 +60,6 @@ type FinanceTab =
     | 'payments'
     | 'income'
     | 'expenses'
-    | 'receipts'
     | 'reports'
     | 'links'
     | 'intelligence'
@@ -290,7 +290,8 @@ export function ClubFinanceDashboard() {
     const [expenseReceiptFile, setExpenseReceiptFile] =
         useState<File | null>(null)
     const [attachTo,setAttachTo] = useState('')
-    const [receiptSearch,setReceiptSearch] = useState('')
+    const [missingFirst,setMissingFirst] = useState(false)
+    const [expenseMethod,setExpenseMethod] = useState<'bank_transfer'|'cash'|'card'|'other'>('bank_transfer')
     const postingExpense = useRef(false)
     const [receiptOpeningId, setReceiptOpeningId] = useState<string | null>(null)
 
@@ -696,7 +697,7 @@ export function ClubFinanceDashboard() {
                 ))
             }
 
-            if ((tab === 'expenses' || tab === 'receipts') && fullFinanceAccess) {
+            if ((tab === 'expenses') && fullFinanceAccess) {
                 const request = ++expenseRead.current
                 const result = await clubFinanceService.getExpenses(organisationId,selectedSeasonId,selectedTeamId)
                 if (request===expenseRead.current) setExpenses(result)
@@ -736,7 +737,7 @@ export function ClubFinanceDashboard() {
         setFeeRules([])
         setPayments([])
         setExpenses([])
-        setReceiptSearch('')
+        setMissingFirst(false)
         setModal(null)
         setExpenseReceiptFile(null)
         setAttachTo('')
@@ -1401,6 +1402,7 @@ export function ClubFinanceDashboard() {
     function openExpense(file:File|null) {
         setError(null)
         setAttachTo('')
+        setExpenseMethod('bank_transfer')
         setExpenseReceiptFile(file)
         setExpenseTeamId(selectedTeamId ?? '')
         setModal('expense')
@@ -1439,7 +1441,7 @@ export function ClubFinanceDashboard() {
                     amount,
                     expenseDate,
                     status: 'paid',
-                    paymentMethod: 'bank_transfer',
+                    paymentMethod: expenseMethod,
                     receiptPath,
                     currency,
                 })
@@ -1452,7 +1454,7 @@ export function ClubFinanceDashboard() {
             setExpenseAmount('')
             setExpenseReceiptFile(null)
             await loadCore(true)
-            if (tab === 'expenses' || tab === 'receipts') await loadTabData()
+            if (tab === 'expenses') await loadTabData()
             else setExpenses([])
         } catch (caughtError) {
             setError(
@@ -1833,8 +1835,7 @@ export function ClubFinanceDashboard() {
                     : ''
 
     const targetExpense = expenses.find(item=>item.id===attachTo && !item.receiptPath)
-    const receiptExpenses = expenses.filter(expense => expense.receiptPath &&
-        [expense.description,expense.supplierName].join(' ').toLowerCase().includes(receiptSearch.trim().toLowerCase()))
+
 
     if (!currentOrganisation) {
         return null
@@ -1971,8 +1972,7 @@ export function ClubFinanceDashboard() {
                         ['payments', 'Payments'],
                         ['links','Payment methods'],
                         ['income', 'Income'],
-                        ['expenses', 'Expenses'],
-                        ['receipts', 'Receipts'],
+                        ['expenses', 'Expenses & receipts'],
                         ['reports', 'Reports'],
                         ['intelligence', 'AI Finance'],
                     ] as const)
@@ -1981,7 +1981,6 @@ export function ClubFinanceDashboard() {
                             !(
                                 value === 'income' ||
                                 value === 'expenses' ||
-                                value === 'receipts' ||
                                 value === 'links' || value === 'reports' || value === 'intelligence'
                             ),
                         )
@@ -1989,7 +1988,7 @@ export function ClubFinanceDashboard() {
                         <button
                             key={value}
                             type="button"
-                            aria-current={tab === value ? "page" : undefined} onClick={() => setTab(value)}
+                            aria-current={tab === value ? "page" : undefined} onClick={() => {setMissingFirst(false);setTab(value)}}
                             className={classNames(
                                 'min-h-11 rounded-2xl px-2 py-2 text-xs font-bold transition sm:text-sm',
                                 tab === value
@@ -2031,7 +2030,7 @@ export function ClubFinanceDashboard() {
             )}
 
             {tab === 'overview' && summary && dashboard && (fullFinanceAccess
-                ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={setTab} />
+                ? <FinanceTrend summary={summary} points={dashboard.trend} currency={currency} open={value=>{setMissingFirst(false);setTab(value)}} />
                 : <p className="rounded-2xl border border-white/15 p-4">Outstanding fees {money(summary.outstandingTotal,currency)} · Overdue {money(summary.overdueTotal,currency)}. Contact your club treasurer or Finance administrator for payment link setup.</p>)}
             {tab === 'overview' && organisationId && summary && fullFinanceAccess && dashboard?.operatingCurrency === currency && (
                 <PaymentRequestDraft key={[organisationId,selectedSeasonId,selectedTeamId,currency].join(':')}
@@ -2417,77 +2416,9 @@ export function ClubFinanceDashboard() {
                 </section>
             )}
 
-            {tab === 'expenses' && (
-                <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Expenditure</p><h3 className="mt-1 text-xl font-black text-white">Club & team expenses</h3></div>{fullFinanceAccess && <button type="button" onClick={() => openExpense(null)} className="inline-flex items-center gap-2 rounded-xl bg-[#d6fa69] px-4 py-2 text-sm font-black text-[#061008]"><Plus className="h-4 w-4" /> Log expense</button>}</div>
-                    {!fullFinanceAccess ? <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Club-wide expenditure is private and restricted to full finance roles.</p> : <div className="mt-5 overflow-x-auto"><table className="min-w-full text-left text-sm"><thead className="text-xs uppercase text-slate-500"><tr><th className="pb-3 pr-4">Date</th><th className="pb-3 pr-4">Description</th><th className="pb-3 pr-4">Supplier</th><th className="pb-3 pr-4">Category</th><th className="pb-3 pr-4">Amount</th><th className="pb-3">Status</th></tr></thead><tbody className="divide-y divide-white/5">{expenses.map((item) => <tr key={item.id}><td className="py-3 pr-4 text-slate-400">{shortDate(item.expenseDate)}</td><td className="py-3 pr-4 font-bold text-white">{item.description}</td><td className="py-3 pr-4 text-slate-300">{item.supplierName ?? '—'}</td><td className="py-3 pr-4 text-slate-300">{item.categoryName ?? 'Uncategorised'}</td><td className="py-3 pr-4 font-black text-white">{money(item.amount + item.taxAmount, item.currency)}</td><td className="py-3"><StatusBadge status={item.status} label={label(item.status)} theme="dark" /></td></tr>)}{expenses.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No expenses recorded yet.</td></tr>}</tbody></table></div>}
-                </section>
-            )}
-
-            {tab === 'receipts' && (
-                <section className="rounded-2xl border border-white/10 bg-[#08120c] p-5">
-                    <div>
-                        <p className="text-xs font-black uppercase tracking-[0.16em] text-[#8cf566]">Receipts folder</p>
-                        <h3 className="mt-1 text-xl font-black text-white">Expense receipts</h3>
-                        <p className="mt-2 text-sm leading-6 text-slate-400">Receipts uploaded with expenses are kept here so they are easy to find when reviewing club finances.</p>
-                    </div>
-                    {fullFinanceAccess && <>
-                        <ReceiptActions open={openExpense}/>
-                        <input type="search" aria-label="Search receipts" placeholder="Search supplier or expense"
-                            className={inputClass} value={receiptSearch} onChange={event=>setReceiptSearch(event.target.value)}/>
-                    </>}
-                    {!fullFinanceAccess ? (
-                        <p className="mt-5 rounded-xl border border-amber-300/15 bg-amber-300/5 p-4 text-sm text-amber-100">Receipts are restricted to authorised club finance roles.</p>
-                    ) : (
-                        <div className="mt-5 overflow-x-auto">
-                            <table className="min-w-full text-left text-sm">
-                                <thead className="text-xs uppercase text-slate-500">
-                                    <tr>
-                                        <th className="pb-3 pr-4">Date</th>
-                                        <th className="pb-3 pr-4">Expense</th>
-                                        <th className="pb-3 pr-4">For</th>
-                                        <th className="pb-3 pr-4">Supplier</th>
-                                        <th className="pb-3 pr-4">Amount</th>
-                                        <th className="pb-3 text-right">Receipt</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-white/5">
-                                    {receiptExpenses.map((expense) => {
-                                        const teamName = expense.teamId
-                                            ? referenceData.teams.find((team) => team.id === expense.teamId)?.name ?? 'Team'
-                                            : 'Entire club'
-                                        return (
-                                            <tr key={expense.id}>
-                                                <td className="py-3 pr-4 text-slate-400">{shortDate(expense.expenseDate)}</td>
-                                                <td className="py-3 pr-4 font-bold text-white">{expense.description}</td>
-                                                <td className="py-3 pr-4 text-slate-300">{teamName}</td>
-                                                <td className="py-3 pr-4 text-slate-300">{expense.supplierName ?? '—'}</td>
-                                                <td className="py-3 pr-4 font-black text-white">{money(expense.amount + expense.taxAmount, expense.currency)}</td>
-                                                <td className="py-3 text-right">
-                                                    <button
-                                                        type="button"
-                                                        disabled={receiptOpeningId === expense.id}
-                                                        onClick={() => void openReceipt(expense)}
-                                                        className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-black text-[#8cf566] hover:bg-white/10 disabled:opacity-50"
-                                                    >
-                                                        {receiptOpeningId === expense.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ReceiptText className="h-4 w-4" />}
-                                                        View receipt
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        )
-                                    })}
-                                    {receiptExpenses.length === 0 && (
-                                        <tr>
-                                            <td colSpan={6} className="py-12 text-center text-slate-500">{receiptSearch ? 'No matching receipts.' : 'No receipts have been uploaded yet.'}</td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </section>
-            )}
+            {tab === 'expenses' && fullFinanceAccess && <ExpenseLedger rows={expenses} teams={referenceData.teams}
+                open={openExpense} view={openReceipt} busy={receiptOpeningId} missing={missingFirst} money={money}
+                attach={id=>{openExpense(null);setAttachTo(id)}}/>}
 
             {tab === 'reports' && (
                 <section className="space-y-5 rounded-2xl border border-white/10 bg-[#08120c] p-5">
@@ -2604,11 +2535,11 @@ export function ClubFinanceDashboard() {
                                 loading={matchOptionsLoading}
                             />}
                             {modal === 'expense' && fullFinanceAccess && <fieldset disabled={saving} className="min-w-0 space-y-4">
-                                <ReceiptPreview file={expenseReceiptFile} change={file=>{setExpenseReceiptFile(file);setError(null);if(!file)setAttachTo('')}}/>
+
                                 {expenseReceiptFile && <label className="block text-sm font-semibold text-white">Associate receipt with
                                     <select className={inputClass} value={attachTo} onChange={event=>setAttachTo(event.target.value)}>
                                         <option value="">Create new expense</option>
-                                        {expenses.filter(item=>!item.receiptPath).map(item=><option key={item.id} value={item.id}>
+                                        {expenses.filter(item=>!item.receiptPath && item.status!=='void').map(item=><option key={item.id} value={item.id}>
                                             {item.expenseDate} - {item.description} - {money(item.amount+item.taxAmount,item.currency)}
                                         </option>)}
                                     </select>
@@ -2619,10 +2550,15 @@ export function ClubFinanceDashboard() {
                                     <p>{targetExpense.supplierName || 'No supplier'} / {targetExpense.expenseDate}</p>
                                     <p>{targetExpense.teamId ? referenceData.teams.find(t=>t.id===targetExpense.teamId)?.name ?? 'Selected team' : 'Entire club'} / {targetExpense.seasonId ? referenceData.seasons.find(v=>v.id===targetExpense.seasonId)?.label ?? 'Selected season' : 'No season'}</p>
                                     <p>No additional expense will be created.</p>
-                                </div> : <ExpenseForm referenceData={referenceData} categoryId={expenseCategoryId} setCategoryId={setExpenseCategoryId} supplier={expenseSupplier} setSupplier={setExpenseSupplier} description={expenseDescription} setDescription={setExpenseDescription} amount={expenseAmount} setAmount={setExpenseAmount} date={expenseDate} setDate={setExpenseDate} teamId={expenseTeamId} setTeamId={setExpenseTeamId} />}
+                                </div> : <ExpenseForm org={currentOrganisation.id} update={setReferenceData} referenceData={referenceData} categoryId={expenseCategoryId} setCategoryId={setExpenseCategoryId} supplier={expenseSupplier} setSupplier={setExpenseSupplier} description={expenseDescription} setDescription={setExpenseDescription} amount={expenseAmount} setAmount={setExpenseAmount} date={expenseDate} setDate={setExpenseDate} teamId={expenseTeamId} setTeamId={setExpenseTeamId} />}
+                                {!attachTo && <Field title="Payment method"><select aria-label="Payment method" className={inputClass} value={expenseMethod} onChange={event=>setExpenseMethod(event.target.value as typeof expenseMethod)}>
+                                    <option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="other">Other</option>
+                                </select></Field>}
+                                <p>{attachTo?'Receipt required':'Receipt (optional)'}</p>
+                                <ReceiptPreview file={expenseReceiptFile} change={file=>{setExpenseReceiptFile(file);setError(null)}}/>
                                 {saving && <p role="status">Saving expense evidence...</p>}
                             </fieldset>}
-                            {modal === 'income' && <IncomeForm referenceData={referenceData} categoryId={incomeCategoryId} setCategoryId={setIncomeCategoryId} source={incomeSource} setSource={setIncomeSource} description={incomeDescription} setDescription={setIncomeDescription} expected={incomeExpected} setExpected={setIncomeExpected} received={incomeReceived} setReceived={setIncomeReceived} date={incomeDate} setDate={setIncomeDate} teamId={incomeTeamId} setTeamId={setIncomeTeamId} />}
+                            {modal === 'income' && <IncomeForm org={currentOrganisation.id} update={setReferenceData} referenceData={referenceData} categoryId={incomeCategoryId} setCategoryId={setIncomeCategoryId} source={incomeSource} setSource={setIncomeSource} description={incomeDescription} setDescription={setIncomeDescription} expected={incomeExpected} setExpected={setIncomeExpected} received={incomeReceived} setReceived={setIncomeReceived} date={incomeDate} setDate={setIncomeDate} teamId={incomeTeamId} setTeamId={setIncomeTeamId} />}
                             {modal === 'charge' && <ChargeForm
                                 referenceData={referenceData}
                                 seasonId={chargeSeasonId}
@@ -2685,7 +2621,7 @@ export function ClubFinanceDashboard() {
                                     <button
                                         type="button"
                                         disabled={
-                                            saving ||
+                                            saving || (modal==='expense' && !!attachTo && !expenseReceiptFile) ||
                                             (modal === 'charge' && (
                                                 !chargeSeasonId ||
                                                 chargeTeamIds.length === 0 ||
@@ -3069,10 +3005,10 @@ function MatchPaymentForm(props: {
     </>
 }
 
-function ExpenseForm(props: { referenceData: ClubFinanceReferenceData; categoryId: string; setCategoryId: (value: string) => void; supplier: string; setSupplier: (value: string) => void; description: string; setDescription: (value: string) => void; amount: string; setAmount: (value: string) => void; date: string; setDate: (value: string) => void; teamId: string; setTeamId: (value: string) => void }) {
+function ExpenseForm(props: CategoryContext & { referenceData: ClubFinanceReferenceData; categoryId: string; setCategoryId: (value: string) => void; supplier: string; setSupplier: (value: string) => void; description: string; setDescription: (value: string) => void; amount: string; setAmount: (value: string) => void; date: string; setDate: (value: string) => void; teamId: string; setTeamId: (value: string) => void }) {
     return <>
         <div className="grid gap-4 sm:grid-cols-2">
-            <Field title="Category"><select value={props.categoryId} onChange={(event) => props.setCategoryId(event.target.value)} className={inputClass}><option value="">Uncategorised</option>{props.referenceData.expenseCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+            <CategoryPicker {...props} group="expense"/>
             <div>
                 <Field title="Expense for"><select value={props.teamId} onChange={(event) => props.setTeamId(event.target.value)} className={inputClass}><option value="">Entire club</option>{props.referenceData.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
                 <p className="mt-1 text-xs leading-5 text-slate-500">Choose the whole club or the team this expense relates to.</p>
@@ -3082,14 +3018,14 @@ function ExpenseForm(props: { referenceData: ClubFinanceReferenceData; categoryI
         </div>
         <Field title="Description"><input value={props.description} onChange={(event) => props.setDescription(event.target.value)} className={inputClass} /></Field>
         <Field title="Amount"><input type="number" min="0" step="0.01" value={props.amount} onChange={(event) => props.setAmount(event.target.value)} className={inputClass} /></Field>
-        <p className="text-xs leading-5 text-slate-500">Any receipt you upload will be saved with this expense and available in the Receipts section.</p>
+
     </>
 }
 
-function IncomeForm(props: { referenceData: ClubFinanceReferenceData; categoryId: string; setCategoryId: (value: string) => void; source: string; setSource: (value: string) => void; description: string; setDescription: (value: string) => void; expected: string; setExpected: (value: string) => void; received: string; setReceived: (value: string) => void; date: string; setDate: (value: string) => void; teamId: string; setTeamId: (value: string) => void }) {
+function IncomeForm(props: CategoryContext & { referenceData: ClubFinanceReferenceData; categoryId: string; setCategoryId: (value: string) => void; source: string; setSource: (value: string) => void; description: string; setDescription: (value: string) => void; expected: string; setExpected: (value: string) => void; received: string; setReceived: (value: string) => void; date: string; setDate: (value: string) => void; teamId: string; setTeamId: (value: string) => void }) {
     return <>
         <div className="grid gap-4 sm:grid-cols-2">
-            <Field title="Category"><select value={props.categoryId} onChange={(event) => props.setCategoryId(event.target.value)} className={inputClass}><option value="">Uncategorised</option>{props.referenceData.incomeCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+            <CategoryPicker {...props} group="income"/>
             <div>
                 <Field title="Income for"><select value={props.teamId} onChange={(event) => props.setTeamId(event.target.value)} className={inputClass}><option value="">Entire club</option>{props.referenceData.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></Field>
                 <p className="mt-1 text-xs leading-5 text-slate-500">Choose the whole club or the team this income relates to.</p>
