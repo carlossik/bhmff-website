@@ -1,7 +1,8 @@
+import { masterWhatsAppCatalogue } from '../../supabase/functions/_shared/whatsapp/masterCatalogue.ts'
 import { buildMetaTemplate, metaTemplateAdapter, metaTemplateMatchesDraft, parseMetaTemplateNotice, parseMetaWebhookPayload } from '../../supabase/functions/_shared/whatsapp/metaTemplates.ts'
 import { emptyTemplateDraft, sampleMessage, templateCanSend, templateState, validateTemplate } from '../../supabase/functions/_shared/whatsapp/templates.ts'
 import { parseEmbeddedSignupEvent } from '../../supabase/functions/_shared/whatsapp/embeddedSignupProtocol.ts'
-import { manageWorkspaceTemplates, WorkspaceTemplateError } from '../../supabase/functions/_shared/workspaceWhatsAppTemplates.ts'
+import { listSendableWorkspaceTemplates, manageWorkspaceTemplates, WorkspaceTemplateError } from '../../supabase/functions/_shared/workspaceWhatsAppTemplates.ts'
 import { strict as assert } from 'node:assert'
 
 const draft = {
@@ -110,4 +111,55 @@ Deno.test('inactive actors and cross-tenant or unentitled membership cannot reac
         { profiles:{id:'operator'}, organisation_memberships:{role:'super_admin'}, organisations:{status:'active',enabled_modules:['Dashboard']} },
     ]) await assert.rejects(manageWorkspaceTemplates(db(values), 'org-fixture','actor-fixture',null,
         'whatsapp_workspace_template_list', {}), (err: unknown) => err instanceof WorkspaceTemplateError && err.status === 403)
+})
+
+Deno.test('master catalogue preserves revisioned historical starters without duplicate keys', () => {
+    const keys = masterWhatsAppCatalogue.map(item => item.key)
+    assert.equal(new Set(keys).size, keys.length)
+    for (const key of ['club_event_rsvp_invitation','club_payment_request','training_session_invitation','club_trial_update']) {
+        assert.ok(keys.includes(key))
+    }
+    for (const item of masterWhatsAppCatalogue) {
+        assert.ok(item.revision > 0)
+        assert.deepEqual(validateTemplate(item.draft).errors, [], item.key)
+    }
+})
+
+Deno.test('WA-03–05 inventory reports exact account copies, conflicts and partial reads separately', async () => {
+    const payload = buildMetaTemplate(draft)
+    const account = (id: string, category: string, status: string) => metaTemplateAdapter(async (path, _token, method = 'GET') => {
+        assert.equal(method,'GET')
+        assert.ok(path.startsWith(id+'/message_templates?'))
+        return { data:[{ id:'731',name:draft.name,language:draft.locale,
+            category,status,components:payload.components }] }
+    },id,'synthetic-token')
+    const [approved] = await account('100','UTILITY','APPROVED').inventory([draft])
+    const [pending] = await account('200','UTILITY','PENDING').inventory([draft])
+    assert.equal(approved.compatibility,'exact')
+    assert.equal(approved.status,'APPROVED')
+    assert.equal(pending.compatibility,'exact')
+    assert.equal(pending.status,'PENDING')
+    const [different] = await account('200','MARKETING','APPROVED').inventory([draft])
+    assert.equal(different.compatibility,'different')
+    const partial = metaTemplateAdapter(async () => ({ data:[],paging:{next:'next'} }), '200','synthetic-token')
+    await assert.rejects(() => partial.inventory([draft]), /pagination was incomplete/)
+})
+
+
+Deno.test('WA-12 sendable inventory rejects a WABA bound to another workspace before provider access', async () => {
+    const query = {
+        select: () => query,
+        eq: (key: string, value: string) => { assert.deepEqual([key,value],['waba_id','701']); return query },
+        neq: (key: string, value: string) => { assert.deepEqual([key,value],['organisation_id','own']); return query },
+        limit: async () => ({ data:[{organisation_id:'another'}],error:null }),
+    }
+    const admin = { from(table: string) {
+        assert.equal(table,'organisation_whatsapp_connections')
+        return query
+    } } as unknown as Parameters<typeof listSendableWorkspaceTemplates>[0]
+    const connection = { organisation_id:'own',waba_id:'701',phone_number_id:'801',
+        display_phone_number:'synthetic',verified_name:'Synthetic',token_ciphertext:'never-accessed',
+        token_expires_at:null,onboarding_mode:'platform' as const }
+    await assert.rejects(listSendableWorkspaceTemplates(admin, connection),
+        (error: unknown) => error instanceof WorkspaceTemplateError && error.status === 409)
 })

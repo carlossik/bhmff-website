@@ -1,3 +1,4 @@
+import { masterWhatsAppCatalogue } from '../../../supabase/functions/_shared/whatsapp/masterCatalogue'
 import { createRoot } from 'react-dom/client'
 import { WhatsAppConnectionReadiness, type ControlledTestStatus } from '../../../src/features/whatsapp/WhatsAppConnectionReadiness'
 import { WhatsAppTemplateManagement } from '../../../src/features/whatsapp/WhatsAppTemplateManagement'
@@ -41,7 +42,15 @@ function simulatedHost(hostId: string): TemplateManagementService {
 const app = document.getElementById('root')
 if (!app) throw new Error('Missing fixture host')
 const host = new URLSearchParams(window.location.search).get('host') === 'second' ? 'Second host' : 'First host'
-if (new URLSearchParams(window.location.search).has('readiness')) {
+if (new URLSearchParams(window.location.search).has('catalogue')) {
+    const status = host === 'Second host' ? 'PENDING' : 'APPROVED'
+    const service = { ...simulatedHost(host), async inventory() {
+        return [{ id: '71', name: 'payment_due_reminder', language: 'en_GB', status, category: 'UTILITY',
+            quality: null, compatibility: 'exact' as const }]
+    }}
+    createRoot(app).render(<WhatsAppTemplateManagement service={service} catalog={masterWhatsAppCatalogue}
+        accountLabel={host === 'Second host' ? 'Synthetic customer-owned WABA' : 'Synthetic managed WABA'} />)
+} else if (new URLSearchParams(window.location.search).has('readiness')) {
     let result: ControlledTestStatus = { configured: true, recipientEnding: '0456' }
     const approved: TemplateRecord = { id: 'approved-fixture', revision: 1, draft: booking.draft, localState: 'submitted',
         providerId: '12', providerState: 'APPROVED', providerCategory: 'UTILITY', quality: 'GREEN', reason: null,

@@ -216,8 +216,23 @@ export function WhatsAppConnectionPanel({
             <button type="button" aria-pressed={view === 'test'} className={view === 'test' ? 'font-bold text-lime-300' : 'text-[#a0b39b]'} onClick={() => setView('test')}>Readiness and test</button>
         </nav>}
         {!templatesOnly && view === 'setup' ? <>
-            <header><h3 className="text-2xl font-bold text-white sm:text-3xl">Connect WhatsApp Business</h3>
-                <p className="mt-1 text-sm text-[#a0b39b]">Set up your club’s own WhatsApp account.</p></header>
+            <header><h3 className="text-2xl font-bold text-white sm:text-3xl">WhatsApp Setup</h3>
+                <p className="mt-1 text-sm text-[#a0b39b]">Check how this organisation connects to WhatsApp.</p></header>
+            <div className="grid gap-4 sm:grid-cols-2" aria-label="WhatsApp connection models">
+                <section className="space-y-2 rounded-xl border border-[#30442e] bg-[#142017] p-4">
+                    <h4 className="text-lg font-bold">Use TournamentHQ WhatsApp</h4>
+                    <p className="text-sm text-[#a0b39b]">Requires an authorised TournamentHQ sender assigned to this organisation.</p>
+                    <p className="text-sm">Managed sender assignment is unverified.</p>
+                </section>
+                <section className={'space-y-2 rounded-xl border bg-[#142017] p-4 ' +
+                    (status?.sender?.onboardingMode === 'business_app' ? 'border-lime-400' : 'border-[#30442e]')}>
+                    <h4 className="text-lg font-bold">Connect your own WhatsApp</h4>
+                    <p className="text-sm text-[#a0b39b]">Use an eligible business account and a number you control.</p>
+                    <p className="text-sm">{!status ? 'Checking connection…' : !status.connected ? 'Not connected'
+                        : status.sender?.onboardingMode === 'business_app' ? 'Business App connection recorded'
+                            : 'Cloud API connection recorded. Ownership requires verification.'}</p>
+                </section>
+            </div>
             <div className="grid min-w-0 gap-4 min-[1000px]:grid-cols-[minmax(0,2fr)_minmax(12rem,1fr)]">
               <section className="min-w-0 rounded-xl border border-[#30442e] bg-[#142017] p-3 sm:p-4">
                 <div className="flex items-center justify-between gap-2"><h4 className="font-bold">Setup progress</h4><span className="text-sm text-lime-300">{completeCount} of 6 complete</span></div>

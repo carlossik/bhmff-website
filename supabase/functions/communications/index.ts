@@ -381,10 +381,9 @@ function preferredChannelOrder(
 
 function liveProviderAvailable(
     channel: ProviderChannel,
-    context: AccessContext,
     connection: WhatsAppConnection | null,
 ): boolean {
-    if (channel === 'whatsapp' && (context.organisationType === 'club' || Boolean(context.competitionId))) return connectionReady(connection)
+    if (channel === 'whatsapp') return connectionReady(connection)
     const provider = getSelectedProvider(channel)
     if (provider === 'mock' || provider === 'unconfigured') {
         return false
@@ -861,7 +860,7 @@ async function handleProviderStatus(
 ): Promise<Response> {
     const settings = await loadSettings(context)
     const connection = (context.organisationType === 'club' || Boolean(context.competitionId)) ? await loadWhatsAppConnection(context.admin, context.organisationId) : null
-    const statuses = getProviderStatuses().map((item) => item.channel === 'whatsapp' && (context.organisationType === 'club' || Boolean(context.competitionId)) ? {
+    const statuses = getProviderStatuses().map((item) => item.channel === 'whatsapp' ? {
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
@@ -2070,7 +2069,7 @@ async function handleSend(
             throw new CommunicationsError(400, 'Keep the original registration link in your email and provide a subject.')
         }
         registration = { ...data, url: parsed.href }
-        if (channelDryRunEnabled(channel) || !liveProviderAvailable(channel, context, channel === 'whatsapp' ? await loadWhatsAppConnection(context.admin,context.organisationId) : null)
+        if (channelDryRunEnabled(channel) || !liveProviderAvailable(channel, channel === 'whatsapp' ? await loadWhatsAppConnection(context.admin,context.organisationId) : null)
             || (channel === 'email' && getSelectedProvider('email') !== 'resend')) {
             throw new CommunicationsError(503, 'The club invitation channel is unavailable.')
         }
@@ -2111,11 +2110,11 @@ async function handleSend(
 
     const whatsappConnection = (context.organisationType === 'club' || Boolean(context.competitionId))
         ? await loadWhatsAppConnection(context.admin, context.organisationId) : null
-    const scopedProvider = (channel: ProviderChannel): ProviderName => channel === 'whatsapp' && (context.organisationType === 'club' || Boolean(context.competitionId))
+    const scopedProvider = (channel: ProviderChannel): ProviderName => channel === 'whatsapp'
         ? whatsappConnection ? 'meta' : 'unconfigured' : getSelectedProvider(channel)
     let whatsappTemplate: WhatsAppTemplate | null = null
     let whatsappSelection: WhatsAppSelection | null = null
-    const wantsClubWhatsApp = (context.organisationType === 'club' || Boolean(context.competitionId)) && explicitChannels.includes('whatsapp')
+    const wantsClubWhatsApp = explicitChannels.includes('whatsapp')
     // Club-owned API messages require an explicit review. Auto-routing never sends a different template silently.
     if (wantsClubWhatsApp) {
         if (!controlledWhatsAppTest && context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()) {
@@ -2300,8 +2299,8 @@ async function handleSend(
         const channels = routingMode === 'auto'
             ? preferredChannelOrder(settings).filter((channel) => {
                 if (!channelEnabled(settings, channel)) return false
-                if (channel === 'whatsapp' && (context.organisationType === 'club' || Boolean(context.competitionId))) return false
-                if (!liveProviderAvailable(channel, context, whatsappConnection)) return false
+                if (channel === 'whatsapp') return false
+                if (!liveProviderAvailable(channel, whatsappConnection)) return false
                 return Boolean(
                     targetForChannel(
                         channel,
@@ -2386,7 +2385,7 @@ async function handleSend(
 
             if (
                 routingMode === 'auto' &&
-                !liveProviderAvailable(channel, context, whatsappConnection)
+                !liveProviderAvailable(channel, whatsappConnection)
             ) {
                 continue
             }
@@ -2653,7 +2652,7 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
                 context={admin,user:actor.user,accessToken:'',organisationId:job.organisation_id,organisationName:job.club,
                     organisationType:'club',canSendGeneral:true,canSendFinance:false,isPlatformAdmin:false}
                 if (channelDryRunEnabled(channel)) return 'Live delivery is disabled for this channel.'
-                if (channel==='email') return getSelectedProvider('email')==='resend' && liveProviderAvailable(channel,context,null)
+                if (channel==='email') return getSelectedProvider('email')==='resend' && liveProviderAvailable(channel,null)
                     ? null : 'Email provider not configured.'
                 const connection=await loadWhatsAppConnection(admin,job.organisation_id)
                 if (!connectionReady(connection) || !connection ||

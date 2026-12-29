@@ -1,4 +1,4 @@
-import type { TemplateDraft } from './templates.ts'
+import type { ProviderTemplateSummary, TemplateDraft } from './templates.ts'
 
 export function buildMetaTemplate(draft: TemplateDraft) {
     const components: Record<string, unknown>[] = []
@@ -45,7 +45,9 @@ export function metaTemplateAdapter(request: MetaRequest, wabaId: string, token:
             for (const raw of data.data) {
                 const item = record(raw)
                 const id = metaNumericId(item.id)
-                if (!id || typeof item.name !== 'string' || typeof item.language !== 'string') continue
+                if (!id || typeof item.name !== 'string' || typeof item.language !== 'string') {
+                    throw new Error('Meta returned an incomplete template inventory.')
+                }
                 yield { id, name: item.name, language: item.language, status: safeProviderCode(item.status) ?? 'UNKNOWN',
                     category: safeProviderCode(item.category), quality: safeProviderCode(record(item.quality_score).score),
                     components: Array.isArray(item.components) ? item.components : undefined }
@@ -63,11 +65,13 @@ export function metaTemplateAdapter(request: MetaRequest, wabaId: string, token:
             for await (const item of rows(name)) if (item.name === name && item.language === locale) return item
             return null
         },
-        async inventory() {
-            const summaries = []
+        async inventory(catalog: readonly TemplateDraft[] = []): Promise<ProviderTemplateSummary[]> {
+            const summaries: ProviderTemplateSummary[] = []
             for await (const item of rows()) {
                 const { components: _components, ...summary } = item
-                summaries.push(summary)
+                const target = catalog.find(draft => draft.name === item.name && draft.locale === item.language)
+                summaries.push(target && item.components && item.category ? { ...summary, compatibility: metaTemplateCanReuse(item, target)
+                    ? 'exact' as const : 'different' as const } : summary)
             }
             return summaries
         },
@@ -98,6 +102,11 @@ export function metaTemplateMatchesDraft(components: unknown[] | undefined, draf
         return [item.type, item.type === 'HEADER' ? item.format ?? null : null, item.text ?? null]
     }
     return JSON.stringify(components.map(shape)) === JSON.stringify(buildMetaTemplate(draft).components.map(shape))
+}
+
+export function metaTemplateCanReuse(snapshot: MetaTemplateSnapshot, draft: TemplateDraft): boolean {
+    return snapshot.name === draft.name && snapshot.language === draft.locale
+        && snapshot.category === draft.category && metaTemplateMatchesDraft(snapshot.components, draft)
 }
 
 export async function parseMetaTemplateNotice(waba: unknown, field: unknown, change: unknown, entryTime: unknown) {
