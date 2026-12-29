@@ -917,23 +917,31 @@ async function requireClubWhatsAppInboxAccess(context: AccessContext) {
 
 async function handleClubWhatsAppInbox(context: AccessContext, connection: WhatsAppConnection | null) {
     await requireClubWhatsAppInboxAccess(context)
-    if (!connection || connection.organisation_id !== context.organisationId) {
+    const bindings = await context.admin.from('managed_whatsapp_inbound_bindings').select('phone_number_id')
+        .eq('organisation_id', context.organisationId)
+    if (bindings.error && !['42P01', 'PGRST205'].includes(bindings.error.code)) {
+        throw new CommunicationsError(503, 'Unable to verify WhatsApp inbox sender assignments.')
+    }
+    const senderIds = new Set((bindings.data ?? []).map(binding => binding.phone_number_id))
+    if (connection?.organisation_id === context.organisationId) senderIds.add(connection.phone_number_id)
+    if (!senderIds.size) {
         return jsonResponse({ connected: false, inbound: [], outbound: [] })
     }
     const [inbound, outbound] = await Promise.all([
         context.admin.from('organisation_whatsapp_replies').select('provider_message_id,sender_phone,body,created_at,media_type,provider_received_at')
-            .eq('organisation_id', context.organisationId).eq('phone_number_id', connection.phone_number_id)
+            .eq('organisation_id', context.organisationId).in('phone_number_id', [...senderIds])
             .order('created_at', { ascending: false }).limit(100),
         context.admin.from('communication_deliveries')
             .select('id,status,queued_at,communication_recipients!inner(organisation_id,recipient_name,phone_e164,whatsapp_e164),communication_messages!inner(organisation_id,body_template)')
             .eq('organisation_id', context.organisationId).eq('channel', 'whatsapp').eq('provider', 'meta')
-            .eq('whatsapp_phone_number_id', connection.phone_number_id)
+            .in('whatsapp_phone_number_id', [...senderIds])
             .eq('communication_recipients.organisation_id', context.organisationId)
             .eq('communication_messages.organisation_id', context.organisationId)
             .order('queued_at', { ascending: false }).limit(100),
     ])
     if (inbound.error || outbound.error) throw new CommunicationsError(503, 'Unable to load club WhatsApp conversations.')
-    return jsonResponse({ connected: true, inbound: inbound.data ?? [], outbound: outbound.data ?? [] })
+    return jsonResponse({ connected: true, sharedInboundOnly: Boolean(bindings.data?.length),
+        inbound: inbound.data ?? [], outbound: outbound.data ?? [] })
 }
 
 async function downloadClubWhatsAppMedia(context: AccessContext, connection: WhatsAppConnection | null, body: JsonRecord) {
