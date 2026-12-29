@@ -113,6 +113,63 @@ test('NAV-01 to NAV-13 scoped navigation',async()=>{
         const escape=()=>page.keyboard.press('Escape')
         const find=async term=>{await button('Find a feature').click();await search.fill(term)}
         const switcher=page.getByRole('button',{name:/^Switch workspace,/})
+        // THQ-70: the same eight authorised routes in two independent Club groups.
+        const content='Content & Commercial', settings='Club Settings'
+        const moved=[
+            ['Club Profile & Website','Articles','Media','Sponsors','Enquiries'],
+            ['Seasons','User Access','WhatsApp Setup'],
+        ]
+        const titles=()=>nav.locator('.wn-section').allTextContents()
+        const expanded=async title=>button(title,nav).getAttribute('aria-expanded')
+        await page.evaluate(()=>localStorage.clear())
+        await go({})
+        assert.deepEqual(await titles(),['People & Membership','Club Operations',content,settings])
+        for(const title of [content,settings])await button(title,nav).click()
+        await button(content,nav).click()
+        assert.equal(await expanded(settings),'true')
+        await button(content,nav).click()
+        await button(settings,nav).click()
+        assert.equal(await expanded(content),'true')
+        await button(settings,nav).click()
+        assert.deepEqual(await nav.locator('section').evaluateAll(nodes=>nodes.slice(-2).map(n=>
+            [...n.querySelectorAll('[data-module]')].map(item=>item.dataset.module))),moved)
+        for(const id of moved.flat()){
+            await route(id).click()
+            await current(id)
+            const main=await page.locator('main').innerText()
+            assert.ok(main.trim()&&!/access denied/i.test(main),id)
+        }
+        for(const id of ['Sponsors','Seasons','WhatsApp Setup']){
+            await find(id)
+            assert.ok((await results.first().innerText()).startsWith(id))
+            await search.press('Enter')
+            await current(id)
+        }
+        await button('Collapse navigation').click()
+        for(const [index,title] of [content,settings].entries()){
+            await button(title,nav).click()
+            assert.deepEqual(await modal.locator('[data-module]').evaluateAll(nodes=>nodes.map(n=>n.dataset.module)),moved[index])
+            await route(moved[index][0],modal).click()
+            assert.equal(await button(title,nav).getAttribute('data-active'),'true')
+        }
+        await button('Expand navigation').click()
+        await size(390)
+        for(const id of ['Articles','Seasons']){
+            await button('Open menu').tap()
+            await route(id,modal).tap()
+            await modal.waitFor({state:'hidden'})
+            await fit()
+        }
+        await size(1440)
+        await current('Seasons')
+        await go(cases.limited)
+        assert.deepEqual(await titles(),[content])
+        assert.equal(await nav.locator('[data-module="Seasons"]').count(),0)
+        await go(cases.tournament)
+        assert.deepEqual(await titles(),['Competition Management','Match Operations','Communications','Content & Commercial','Administration'])
+        await go(cases.platform)
+        assert.deepEqual(await titles(),['Customer Management','Operations & Support'])
+        console.log('THQ-70 relocation, search, independent sections, rail, touch and role boundaries passed')
         for(const [kind,group,id,term] of [
             ['club','People & Membership','Registrations','enrolment'],
             ['tournament','Match Operations','Fixtures','schedule'],

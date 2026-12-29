@@ -53,7 +53,8 @@ const groups:Record<Workspace,Group[]> = {
     club:[
         ['People & Membership',['Registrations','Squad','Teams','Trial Centre'],true],
         ['Club Operations',['Calendar','Fixtures','Match Centre','Results','Goals','Sports Officials','Communications','Club Finance'],true],
-        ['Management',['Club Profile & Website','Articles','Media','Sponsors','Enquiries','Seasons','User Access','WhatsApp Setup']],
+        ['Content & Commercial',['Club Profile & Website','Articles','Media','Sponsors','Enquiries']],
+        ['Club Settings',['Seasons','User Access','WhatsApp Setup']],
     ],
     tournament:[
         ['Competition Management',['Competitions','Competition Teams','Clubs','Teams','Tournament Rules','Groups','Venues'],true],
