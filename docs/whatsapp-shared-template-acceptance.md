@@ -15,6 +15,14 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 
 ## WA acceptance
 
+### Integrated review on Navigation UX v2
+
+The review branch is based on main `273ea022070d82a7974ad1bd29927bdbea6108ae`. The linked database reported 128 applied migrations through 125. The schema-only rehearsal preserves hosted definitions and uses local Auth, Storage and Realtime bootstrap objects. It excludes scheduler initialization and copies no customer rows. Migration 126 retains existing inbound media columns, stores Meta's provider timestamp separately from ingestion time and adds a WABA snapshot to new sent deliveries and new inbound records. Older records retain unknown attribution. A historical delivery without a matching recorded WABA cannot authorise a shared-number reply.
+
+**Unassigned handling.** Leave unmatched, unquoted and ambiguous replies out of tenant and platform inboxes. Retain only the WABA, sender-number identifier, provider event ID, outcome and receipt time for restricted operational review. Never infer a tenant from the recipient telephone number or automatically replay an unassigned event. Proposed retention is 90 days to align with existing WhatsApp inbox retention. Before automating removal, reject signed events older than the retention window and verify the retry/duplicate policy. Keep cleanup unscheduled until retention and operator access are approved.
+
+**Outbound assessment.** Dedicated managed and customer-owned sends use an explicit organisation binding. Template lookup requires a fresh approved Utility copy matching the bound WABA and language. Recipient consent, active guardian scope and existing activation checks remain in force. Shared inbound assignments do not confer outbound access. Shared outbound remains blocked pending an explicit authority model for organisation-to-shared-sender assignments, a review-bound template/version and recipient snapshot, worker revalidation, and a reviewed shared-number opt-out policy. Existing platform STOP still reaches the legacy preference writer. Tenant inbound has no pre-existing automatic STOP preference writer in the reviewed source. Unassigned shared STOP cannot safely change an individual tenant's preferences. Before enabling shared outbound, provide suppression that handles STOP without guessing a tenant. Keep the existing Finance private payment preview and payment permissions independent.
+
 ### Managed inbound review
 
 Migration 126 starts with no shared sender assignments. A shared inbound text needs a quoted outbound provider message ID, the same configured WABA and sender number, the same recipient, one matching delivery, and an active assigned organisation. A bare reply is left unassigned even if only one tenant has previously messaged that phone. The audit stores the outcome and, for routed replies, the delivery reference. Unassigned receipts keep neither message text nor the sender telephone number. A duplicate webhook cannot change the first routing decision. Customer-owned inbound uses its dedicated phone and WABA and does not require a quote. The tenant inbox retains active membership and existing staff permission checks. A shared-enabled inbox displays received messages but exposes no reply controls.
@@ -38,12 +46,12 @@ The candidate now displays Meta credential expiry and the configured application
 | WA-09 | Mocked template eligibility pass for pending, rejected, stale, paused and changed category. Post-preview binding and recipient changes are not fully covered. |
 | WA-10 | Focused browser pass for both read-only draft views. They show the authorized balance and due date and suppress an already pending claim. No provider calls, raw links, request issuance, sends or payment writes. Live approved URL-button binding and dispatch remain open. |
 | WA-11 | Source reviewed. Registration outcome matching, verified RSVP rules and fixture variable resolution are existing contracts. No new workflow dispatch added. End-to-end integration not rerun. |
-| WA-12 | Mocked pass for inactive/unauthorised staff and denial of a foreign WABA before provider access. Cross-tenant production sends not exercised. |
+| WA-12 | Mocked inbox handler pass for both sender models, with cross-organisation and inactive-profile denial, invalid session rejection, and scoping of both inbox reads. No production access or sends exercised. |
 | WA-13 | Open for end-to-end delivery and retry across both models. |
-| WA-14 | Mocked event normalisation and dedupe inputs passed. Shared-number reply correlation and quarantine remain open. |
+| WA-14 | Signed webhook mocks and disposable PostgreSQL passed quoted cross-organisation routing, duplicate denial, unassigned receipts, dedicated WABA routing, provider timestamps, media metadata and preservation of recorded WABA. Platform STOP handoff verified with a mocked webhook. Live delivery remains unverified. |
 | WA-15 | Partial. Actual catalogue rendered at 1440 and 390 with separate synthetic WABA states. Full visual acceptance of all eight reference states, setup and both payment previews is outstanding. |
 | WA-16 | Focused Deno tests, Chromium case and frontend build passed. No AdminPortal or navigation changes. Full suite and repository-wide diagnostic comparison were not rerun. |
-| WA-17 | Review only. No migrations in this candidate. Future rollout would require matching Communications Edge source and frontend, current Meta observations, and separate rollback-ready approval. Preserve the webhook, JWT settings, previous deploy and all historical mappings. Dispatch remains disabled. |
+| WA-17 | Review only. Migration 126 applied to the disposable schema-only baseline through 125. Apply the migration before the matching Communications and webhook changes in any separately approved rollout. No sender assignments, Meta mutations or deployment. |
 
 Provider policy requires recipient opt-in and approved templates for business-initiated platform conversations. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/).
 

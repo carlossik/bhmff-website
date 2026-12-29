@@ -2420,6 +2420,7 @@ async function handleSend(
                     if (optedOut?.length) throw new Error('This contact has opted out of WhatsApp service messages.')
                     const { error: snapshotError } = await context.admin.from('communication_deliveries').update({
                         whatsapp_phone_number_id: whatsappConnection.phone_number_id,
+                        whatsapp_waba_id: whatsappConnection.waba_id,
                         whatsapp_template_name: whatsappTemplate?.name ?? null, whatsapp_template_language: whatsappTemplate?.language ?? null,
                         whatsapp_consent_confirmed_by: automaticOutcome ? null : context.user.id,
                         whatsapp_consent_confirmed_at: automaticOutcome?.occurredAt ?? now,

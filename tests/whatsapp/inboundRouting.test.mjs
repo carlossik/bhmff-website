@@ -25,20 +25,23 @@ test('shared sender correlates explicit replies while dedicated sender routes in
         await db.query('insert into organisations(id) values ($1),($2),($3)', [a,b,customer])
         await db.query("insert into managed_whatsapp_inbound_bindings values ($1,'10','20'),($2,'10','20')", [a,b])
         await db.query("insert into organisation_whatsapp_connections values ($1,'11','21')", [customer])
-        const delivery = async (n, org, replyId, recipientOrg = org) => {
+        const delivery = async (n, org, replyId, recipientOrg = org, waba = '10') => {
             await db.query('insert into communication_messages values ($1,$2)', [id(n),org])
             await db.query('insert into communication_recipients values ($1,$2,$3,$4,null)', [id(n+1),id(n),recipientOrg,sender])
-            await db.query("insert into communication_deliveries values ($1,$2,$3,$4,'meta','whatsapp','20',$5)",
-                [id(n+2),id(n),id(n+1),org,replyId])
+            await db.query("insert into communication_deliveries values ($1,$2,$3,$4,'meta','whatsapp','20',$5,$6)",
+                [id(n+2),id(n),id(n+1),org,replyId,waba])
         }
         await delivery(10,a,'out-a')
         await delivery(20,b,'out-b')
         await delivery(30,b,'foreign-recipient',a)
         await delivery(40,a,'collision')
         await delivery(50,b,'collision')
-        const route = async (incoming, context, phone = '20', waba = '10', from = sender) =>
-            (await db.query('select route_workspace_whatsapp_reply($1,$2,$3,$4,$5,$6) as result',
-                [waba,phone,incoming,context,from,'Synthetic reply'])).rows[0].result
+        await delivery(60,b,'old-waba',b,'12')
+        await delivery(70,b,'unknown-waba',b,null)
+        const at = '2026-01-01T00:00:00Z'
+        const route = async (incoming, context, phone = '20', waba = '10', from = sender, timestamp = at, media = null) =>
+            (await db.query('select route_workspace_whatsapp_reply($1,$2,$3,$4,$5,$6,$7,$8,$9) as result',
+                [waba,phone,incoming,context,from,'Synthetic reply',timestamp,media,media ? '123' : null])).rows[0].result
         await db.exec('set role authenticated')
         await assert.rejects(route('forged','out-a'), /permission denied/)
         await assert.rejects(db.query('select * from managed_whatsapp_inbound_receipts'), /permission denied/)
@@ -52,8 +55,10 @@ test('shared sender correlates explicit replies while dedicated sender routes in
         assert.equal(await route('forged-recipient','foreign-recipient'), 'unmatched')
         assert.equal(await route('wrong-sender','out-a','20','10','+447700900002'), 'unmatched')
         assert.equal(await route('wrong-waba','out-a','20','12'), 'ambiguous')
+        assert.equal(await route('old-binding','old-waba'), 'unmatched')
+        assert.equal(await route('unknown-binding','unknown-waba'), 'unmatched')
         assert.equal(await route('dedicated-wrong-waba',null,'21','10'), 'ignored')
-        assert.equal(await route('dedicated',null,'21','11'), 'routed')
+        assert.equal(await route('dedicated',null,'21','11',sender,'2999-01-01T00:00:00Z','document'), 'routed')
         assert.equal(await route('dedicated',null,'21','11'), 'duplicate')
         await db.exec('reset role')
         assert.deepEqual((await db.query('select provider_message_id, organisation_id from organisation_whatsapp_replies order by 1')).rows, [
@@ -64,6 +69,13 @@ test('shared sender correlates explicit replies while dedicated sender routes in
         assert.deepEqual((await db.query("select delivery_id from managed_whatsapp_inbound_receipts where disposition='routed' order by 1")).rows,
             [{delivery_id:id(12)},{delivery_id:id(22)}])
         assert.equal((await db.query("select count(*)::int as total from managed_whatsapp_inbound_receipts where disposition<>'routed' and delivery_id is not null")).rows[0].total, 0)
+        const stored = (await db.query('select historical_waba_id, provider_received_at, media_type, provider_media_id from organisation_whatsapp_replies where provider_message_id=$1', ['dedicated'])).rows[0]
+        assert.equal(stored.historical_waba_id, '11')
+        assert.equal(new Date(stored.provider_received_at).toISOString(), '2026-01-01T00:00:00.000Z')
+        assert.equal(stored.media_type, 'document')
+        assert.equal(stored.provider_media_id, '123')
+        await db.query("update organisation_whatsapp_connections set waba_id='13' where organisation_id=$1", [customer])
+        assert.equal((await db.query("select historical_waba_id from organisation_whatsapp_replies where provider_message_id='dedicated'")).rows[0].historical_waba_id, '11')
     } finally {
         await db.close()
     }

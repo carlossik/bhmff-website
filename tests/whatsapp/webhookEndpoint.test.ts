@@ -58,10 +58,10 @@ Deno.test('signed tenant reply forwards WABA, sender and quoted message without 
         calls.push({ path:url.pathname, body:JSON.parse(String(init?.body)) })
         return Response.json('duplicate')
     }
-    const deliver = async (waba: string, number: string, context?: string) => {
+    const deliver = async (waba: string, number: string, context?: string, text = 'Synthetic reply') => {
         const raw = JSON.stringify({ object:'whatsapp_business_account', entry:[{ id:waba, changes:[{ field:'messages', value:{
             metadata:{ phone_number_id:number }, messages:[{ id:'wamid.inbound', from:'447700900001',
-                type:'text', text:{ body:'Synthetic reply' }, ...(context ? { context:{ id:context } } : {}) }],
+                type:'text', timestamp:'1700000000', text:{ body:text }, ...(context ? { context:{ id:context } } : {}) }],
         } }] }] })
         return handler(new Request('http://local/', { method:'POST', headers:{ 'x-hub-signature-256':await signed(raw) }, body:raw }))
     }
@@ -70,13 +70,15 @@ Deno.test('signed tenant reply forwards WABA, sender and quoted message without 
         assert((await deliver('10','20','wamid.outbound')).status === 200)
         assert((await deliver('11','21')).status === 200)
         assert((await deliver('10','99')).status === 200 && calls.length === 3)
-        assert((await deliver('98','99')).status === 200)
+        assert((await deliver('98','99',undefined,'STOP')).status === 200)
         assert(calls[0].path.endsWith('/route_workspace_whatsapp_reply'))
         assert(calls[0].body.p_waba_id === '10' && calls[0].body.p_phone_id === '20')
         assert(calls[0].body.p_reply_to === 'wamid.outbound' && calls[0].body.p_sender === '+447700900001')
         assert(!('p_org' in calls[0].body) && JSON.stringify(calls[0]) === JSON.stringify(calls[1]))
         assert(calls[2].body.p_reply_to === null && calls[2].body.p_waba_id === '11')
         assert(calls[3].path.endsWith('/route_meta_customer_reply'))
+        assert(calls[3].body.p_stop === true)
+        assert(calls[0].body.p_received_at === '2023-11-14T22:13:20.000Z')
     } finally {
         globalThis.fetch = originalFetch
     }

@@ -1,5 +1,12 @@
 begin;
 
+alter table public.organisation_whatsapp_replies
+    add column if not exists provider_received_at timestamptz,
+    add column if not exists media_type text,
+    add column if not exists provider_media_id text,
+    add column if not exists historical_waba_id text;
+alter table public.communication_deliveries add column whatsapp_waba_id text;
+
 -- Explicit, operator-reviewed assignments. No accounts are assigned by this migration.
 create table public.managed_whatsapp_inbound_bindings (
     organisation_id uuid not null references public.organisations(id) on delete cascade,
@@ -26,7 +33,8 @@ revoke all on public.managed_whatsapp_inbound_receipts from public, anon, authen
 
 create function public.route_workspace_whatsapp_reply(
     p_waba_id text, p_phone_id text, p_provider_id text, p_reply_to text,
-    p_sender text, p_body text
+    p_sender text, p_body text, p_received_at timestamptz,
+    p_media_type text, p_media_id text
 ) returns text language plpgsql security definer set search_path = '' as $$
 declare
     v_org uuid;
@@ -35,16 +43,22 @@ declare
     v_dedicated boolean;
     v_shared boolean;
     v_disposition text;
+    v_at timestamptz := case when p_received_at <= now() then p_received_at end;
 begin
     if not coalesce(p_waba_id ~ '^[0-9]{1,32}$' and p_phone_id ~ '^[0-9]{1,32}$'
         and length(p_provider_id) between 1 and 512 and p_sender ~ '^\+[1-9][0-9]{7,14}$'
         and length(p_body) <= 4000, false) then return 'ignored'; end if;
+    if (p_media_type is null) <> (p_media_id is null) or
+        (p_media_type is not null and (p_media_type not in ('image','document') or p_media_id !~ '^[0-9]{1,32}$')) then
+        return 'ignored';
+    end if;
 
     select exists(select from public.managed_whatsapp_inbound_bindings where phone_number_id=p_phone_id),
            exists(select from public.organisation_whatsapp_connections where phone_number_id=p_phone_id)
       into v_shared, v_dedicated;
 
     if v_shared then
+        if p_media_type is not null then return 'ignored'; end if;
         if v_dedicated or exists(select from public.managed_whatsapp_inbound_bindings
             where phone_number_id=p_phone_id and waba_id<>p_waba_id) then
             v_disposition := 'ambiguous';
@@ -61,6 +75,7 @@ begin
             join public.managed_whatsapp_inbound_bindings b on b.organisation_id=d.organisation_id
                 and b.phone_number_id=d.whatsapp_phone_number_id and b.waba_id=p_waba_id
             where d.provider='meta' and d.channel='whatsapp' and d.whatsapp_phone_number_id=p_phone_id
+                and d.whatsapp_waba_id=p_waba_id
                 and d.provider_message_id=p_reply_to and coalesce(r.whatsapp_e164,r.phone_e164)=p_sender;
             v_disposition := case v_matches when 0 then 'unmatched' when 1 then 'routed' else 'ambiguous' end;
         end if;
@@ -77,14 +92,23 @@ begin
         if v_org is null then return 'ignored'; end if;
     end if;
 
-    insert into public.organisation_whatsapp_replies(phone_number_id,provider_message_id,organisation_id,sender_phone,body)
-    values(p_phone_id,p_provider_id,v_org,p_sender,p_body)
+    insert into public.organisation_whatsapp_replies(
+        phone_number_id,provider_message_id,organisation_id,sender_phone,body,
+        provider_received_at,media_type,provider_media_id,historical_waba_id
+    ) values(p_phone_id,p_provider_id,v_org,p_sender,p_body,v_at,p_media_type,p_media_id,p_waba_id)
     on conflict do nothing;
-    return case when found then 'routed' else 'duplicate' end;
+    if found then return 'routed'; end if;
+    if not v_shared and v_at is not null then
+        update public.organisation_whatsapp_replies set provider_received_at=v_at
+        where phone_number_id=p_phone_id and provider_message_id=p_provider_id
+          and organisation_id=v_org and sender_phone=p_sender and provider_received_at is null
+          and (historical_waba_id is null or historical_waba_id=p_waba_id);
+    end if;
+    return 'duplicate';
 end;
 $$;
-revoke all on function public.route_workspace_whatsapp_reply(text,text,text,text,text,text)
+revoke all on function public.route_workspace_whatsapp_reply(text,text,text,text,text,text,timestamptz,text,text)
     from public, anon, authenticated;
-grant execute on function public.route_workspace_whatsapp_reply(text,text,text,text,text,text) to service_role;
+grant execute on function public.route_workspace_whatsapp_reply(text,text,text,text,text,text,timestamptz,text,text) to service_role;
 
 commit;

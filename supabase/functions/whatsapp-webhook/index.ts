@@ -60,28 +60,33 @@ Deno.serve(async (request) => {
                         if(error) return new Response('Please retry.',{status:503})
                         continue
                     }
-                    if (message.type !== 'text' || typeof message.text?.body !== 'string' ||
-                        typeof entry.id !== 'string' ||
+                    const mediaType = message.type === 'image' || message.type === 'document' ? message.type : null
+                    const media = mediaType ? message[mediaType] : null
+                    if ((mediaType ? typeof media?.id !== 'string' || !/^\d{1,32}$/.test(media.id)
+                        : message.type !== 'text' || typeof message.text?.body !== 'string') || typeof entry.id !== 'string' ||
                         typeof message.id !== 'string' || !hasInternationalTelephoneShape('+' + (message.from ?? ''))) continue
-                    const text = message.text.body.slice(0, 4000)
+                    const text = (mediaType ? (typeof media.caption === 'string' ? media.caption : '') : message.text.body).slice(0, 4000)
                     const timestamp = typeof message.timestamp === 'string' && /^\d{10}$/.test(message.timestamp)
                         ? Number(message.timestamp) * 1000 : NaN
                     const platformWaba = Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() || '1069738962552805'
                     const reserved = phoneId === platformPhone || phoneId === '1338033572733418' ||
                         entry.id === platformWaba || entry.id === '1069738962552805'
                     if (reserved && (phoneId !== platformPhone || entry.id !== platformWaba)) continue
+                    if (reserved && mediaType) continue
                     const reply = {
                         p_phone_id: phoneId,
                         p_provider_id: message.id, p_reply_to: message.context?.id ?? null,
                         p_sender: '+' + message.from, p_body: text,
+                        p_received_at: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
                     }
                     const { error } = reserved
                         ? await admin.rpc('route_meta_customer_reply', {
                             ...reply, p_platform_phone_id: platformPhone,
-                            p_received_at: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
                             p_stop: /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim()),
                         })
-                        : await admin.rpc('route_workspace_whatsapp_reply', { ...reply, p_waba_id: entry.id })
+                        : await admin.rpc('route_workspace_whatsapp_reply', {
+                            ...reply, p_waba_id: entry.id, p_media_type: mediaType, p_media_id: media?.id ?? null,
+                        })
                     if (error) return new Response('Please retry.', { status: 503 })
                 }
                 for (const status of change.value?.statuses ?? []) {
