@@ -6,7 +6,7 @@ Production reference is 57acfce. Read-only Supabase evidence showed Communicatio
 
 | Account | Evidence | Current disposition |
 | --- | --- | --- |
-| Academy customer-owned Business App | A binding is recorded from 22 December 18:38 UTC. The current binding has a recorded successful permission check at 18:38:10 UTC on 22 December 2026. It has no local template rows. The earlier WABA still has seven historically approved rows and one pending row. | Current Meta inventory is unknown. Earlier provider denial is historical evidence. No work here verified present Graph grants, current phone assignment, subscription health or template approval. Recover read-only evidence before considering reconnect. |
+| Academy customer-owned Business App | A binding is recorded from 22 December 18:38 UTC. The current binding has a recorded successful permission check at 18:38:10 UTC on 22 December 2026. It has no local template rows. The earlier WABA still has seven historically approved rows and one pending row. | Meta WhatsApp Manager matched current WABA ending 5858 and sender ID ending 5994 to the production binding. The sender showed Connected, with no quality rating displayed. The current WABA showed zero active templates. The signed-in Meta operator had access to the current account but was denied access to historical WABA ending 5661. Live application token validity, scopes, expiry and webhook subscription remain unverified. |
 | TournamentHQ-managed | Source already supports per-organisation encrypted Direct Meta bindings and a separate reserved platform sender. A Cloud API onboarding mode alone does not establish account ownership. | No managed binding or approval was verified for the Academy. Shared WABA authorisation, binding revision and shared-number inbound correlation are unresolved. The candidate keeps shared and reserved WABAs blocked in workspace template routes. |
 
 ## Candidate scope
@@ -17,7 +17,7 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 
 | ID | Disposition |
 | --- | --- |
-| WA-01 | Partial. Redacted live local inventory and deployed versions verified. Direct Meta health and grants unverified. |
+| WA-01 | Partial. Redacted live local inventory and deployed versions verified. Meta UI confirmed the connected sender and empty current inventory. Application credential and webhook subscription remain unverified. |
 | WA-02 | Partial. Existing per-organisation binding and fail-closed routing retained. Managed account assignment and shared WABA use not accepted. |
 | WA-03 | Mocked pass. Same definition compared independently for two WABAs with approved and pending outcomes. |
 | WA-04 | Mocked partial pass. Failed pagination and incomplete results rejected; no real Meta read. |
@@ -37,4 +37,4 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 
 Provider policy requires recipient opt-in and approved templates for business-initiated platform conversations. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/).
 
-The deployed customer readiness action can record a permission milestone after a successful check. It was not invoked for the read-only review. Current grants, phone assignment and provider template inventory still require an authenticated Meta console session or a verified GET-only diagnostic.
+The deployed customer readiness action can record a permission milestone after a successful check. It was not invoked for the read-only review. Application grants and subscription still require a verified GET-only diagnostic using the existing application credential. An operator session and a Connected sender do not establish either. Historical definitions remain available in the archive. If authorised access to the original WABA is restored, compare its live inventory to the archived definitions. Otherwise, prepare drafts from the archive for the current WABA, review each name, language, category and component layout, and submit only with separate approval. Approval on the historical WABA does not transfer.
