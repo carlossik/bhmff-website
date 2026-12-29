@@ -1,0 +1,70 @@
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { PGlite } from '@electric-sql/pglite'
+
+test('shared sender correlates explicit replies while dedicated sender routes independently', async () => {
+    const db = new PGlite()
+    const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+    const [a, b, customer] = [1, 2, 3].map(id)
+    const sender = '+447700900001'
+    try {
+        await db.exec(`
+            create role anon; create role authenticated; create role service_role bypassrls;
+            create table organisations (id uuid primary key, status text default 'active');
+            create table organisation_whatsapp_connections (organisation_id uuid, waba_id text, phone_number_id text unique);
+            create table communication_messages (id uuid primary key, organisation_id uuid);
+            create table communication_recipients (id uuid primary key, message_id uuid, organisation_id uuid,
+                whatsapp_e164 text, phone_e164 text);
+            create table communication_deliveries (id uuid primary key, message_id uuid, recipient_id uuid,
+                organisation_id uuid, provider text, channel text, whatsapp_phone_number_id text, provider_message_id text);
+            create table organisation_whatsapp_replies (phone_number_id text, provider_message_id text,
+                organisation_id uuid, sender_phone text, body text, primary key(phone_number_id,provider_message_id));
+        `)
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220012600_managed_whatsapp_inbound_routing.sql', import.meta.url), 'utf8'))
+        await db.query('insert into organisations(id) values ($1),($2),($3)', [a,b,customer])
+        await db.query("insert into managed_whatsapp_inbound_bindings values ($1,'10','20'),($2,'10','20')", [a,b])
+        await db.query("insert into organisation_whatsapp_connections values ($1,'11','21')", [customer])
+        const delivery = async (n, org, replyId, recipientOrg = org) => {
+            await db.query('insert into communication_messages values ($1,$2)', [id(n),org])
+            await db.query('insert into communication_recipients values ($1,$2,$3,$4,null)', [id(n+1),id(n),recipientOrg,sender])
+            await db.query("insert into communication_deliveries values ($1,$2,$3,$4,'meta','whatsapp','20',$5)",
+                [id(n+2),id(n),id(n+1),org,replyId])
+        }
+        await delivery(10,a,'out-a')
+        await delivery(20,b,'out-b')
+        await delivery(30,b,'foreign-recipient',a)
+        await delivery(40,a,'collision')
+        await delivery(50,b,'collision')
+        const route = async (incoming, context, phone = '20', waba = '10', from = sender) =>
+            (await db.query('select route_workspace_whatsapp_reply($1,$2,$3,$4,$5,$6) as result',
+                [waba,phone,incoming,context,from,'Synthetic reply'])).rows[0].result
+        await db.exec('set role authenticated')
+        await assert.rejects(route('forged','out-a'), /permission denied/)
+        await assert.rejects(db.query('select * from managed_whatsapp_inbound_receipts'), /permission denied/)
+        await db.exec('reset role; set role service_role')
+        assert.equal(await route('in-a','out-a'), 'routed')
+        assert.equal(await route('in-a','out-b'), 'duplicate')
+        assert.equal(await route('in-b','out-b'), 'routed')
+        assert.equal(await route('untargeted',null), 'missing_context')
+        assert.equal(await route('untargeted','out-a'), 'duplicate')
+        assert.equal(await route('collision','collision'), 'ambiguous')
+        assert.equal(await route('forged-recipient','foreign-recipient'), 'unmatched')
+        assert.equal(await route('wrong-sender','out-a','20','10','+447700900002'), 'unmatched')
+        assert.equal(await route('wrong-waba','out-a','20','12'), 'ambiguous')
+        assert.equal(await route('dedicated-wrong-waba',null,'21','10'), 'ignored')
+        assert.equal(await route('dedicated',null,'21','11'), 'routed')
+        assert.equal(await route('dedicated',null,'21','11'), 'duplicate')
+        await db.exec('reset role')
+        assert.deepEqual((await db.query('select provider_message_id, organisation_id from organisation_whatsapp_replies order by 1')).rows, [
+            { provider_message_id:'dedicated', organisation_id:customer },
+            { provider_message_id:'in-a', organisation_id:a },
+            { provider_message_id:'in-b', organisation_id:b },
+        ])
+        assert.deepEqual((await db.query("select delivery_id from managed_whatsapp_inbound_receipts where disposition='routed' order by 1")).rows,
+            [{delivery_id:id(12)},{delivery_id:id(22)}])
+        assert.equal((await db.query("select count(*)::int as total from managed_whatsapp_inbound_receipts where disposition<>'routed' and delivery_id is not null")).rows[0].total, 0)
+    } finally {
+        await db.close()
+    }
+})

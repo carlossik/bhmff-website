@@ -7,6 +7,7 @@ import { MailboxActions, useMailboxFolders } from './MailboxActions'
 
 type Inbox = {
     connected: boolean
+    sharedInboundOnly?: boolean
     inbound: { provider_message_id: string; sender_phone: string; body: string; created_at: string; media_type?: string | null; provider_received_at?: string | null }[]
     outbound: { id: string; status: string; queued_at: string;
         communication_recipients: { recipient_name: string; phone_e164: string | null; whatsapp_e164: string | null }
@@ -29,10 +30,11 @@ function matchesFolder(message: Message, folder: Folder) {
     return folder === 'Sent' && ['accepted', 'sent', 'delivered', 'read'].includes(message.status ?? '')
 }
 
-export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply }: {
+export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepareReply: openComposer }: {
     organisationId: string; revision: number; sourceKey?: string; prepareReply?: (phone: string, name?: string) => void
 }) {
     const [inbox, setInbox] = useState<Inbox | null>(null)
+    const prepareReply = inbox?.sharedInboundOnly ? undefined : openComposer
     const [selected, setSelected] = useState('')
     const [folder, setFolder] = useState<Folder>('Inbox')
     const [composing, setComposing] = useState(false)
@@ -187,6 +189,7 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
             {prepareReply && <button type="button" className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008]" onClick={() => setComposing(value => !value)}>New message</button>}
             <button type="button" className="text-sm font-bold text-lime-300" onClick={() => setRefresh(value => value + 1)}>Refresh inbox</button>
         </div>
+        {inbox?.sharedInboundOnly && <p role="status" className="mt-2 text-sm text-slate-300">This inbox can receive shared-sender replies. Sending from this inbox is unavailable.</p>}
         {composing && prepareReply && <form className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3"
             onSubmit={event => { event.preventDefault(); if (hasInternationalTelephoneShape(newPhone.trim())) { prepareReply(newPhone.trim()); setComposing(false); setNewPhone('') } }}>
             <label className="min-w-0 flex-1 text-sm">WhatsApp number

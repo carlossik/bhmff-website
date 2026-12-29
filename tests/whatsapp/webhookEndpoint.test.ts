@@ -46,5 +46,40 @@ Deno.test('webhook verifies Meta challenge and raw-body signature, scopes callba
         assert((await handler(request())).status === 200 && updates.length === 2)
     } finally { globalThis.fetch = originalFetch }
 })
+Deno.test('signed tenant reply forwards WABA, sender and quoted message without choosing an organisation', async () => {
+    const originalFetch = globalThis.fetch
+    for (const [key, value] of Object.entries({ THQ_META_APP_SECRET: 'app-secret',
+        SUPABASE_URL: 'http://localhost:54321', SUPABASE_SERVICE_ROLE_KEY: 'local-test',
+        PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID: '99', PLATFORM_CUSTOMER_META_WABA_ID: '98' })) Deno.env.set(key, value)
+    const calls: { path: string; body: Record<string, unknown> }[] = []
+    globalThis.fetch = async (input, init) => {
+        const url = new URL(String(input))
+        assert(url.hostname === 'localhost')
+        calls.push({ path:url.pathname, body:JSON.parse(String(init?.body)) })
+        return Response.json('duplicate')
+    }
+    const deliver = async (waba: string, number: string, context?: string) => {
+        const raw = JSON.stringify({ object:'whatsapp_business_account', entry:[{ id:waba, changes:[{ field:'messages', value:{
+            metadata:{ phone_number_id:number }, messages:[{ id:'wamid.inbound', from:'447700900001',
+                type:'text', text:{ body:'Synthetic reply' }, ...(context ? { context:{ id:context } } : {}) }],
+        } }] }] })
+        return handler(new Request('http://local/', { method:'POST', headers:{ 'x-hub-signature-256':await signed(raw) }, body:raw }))
+    }
+    try {
+        assert((await deliver('10','20','wamid.outbound')).status === 200)
+        assert((await deliver('10','20','wamid.outbound')).status === 200)
+        assert((await deliver('11','21')).status === 200)
+        assert((await deliver('10','99')).status === 200 && calls.length === 3)
+        assert((await deliver('98','99')).status === 200)
+        assert(calls[0].path.endsWith('/route_workspace_whatsapp_reply'))
+        assert(calls[0].body.p_waba_id === '10' && calls[0].body.p_phone_id === '20')
+        assert(calls[0].body.p_reply_to === 'wamid.outbound' && calls[0].body.p_sender === '+447700900001')
+        assert(!('p_org' in calls[0].body) && JSON.stringify(calls[0]) === JSON.stringify(calls[1]))
+        assert(calls[2].body.p_reply_to === null && calls[2].body.p_waba_id === '11')
+        assert(calls[3].path.endsWith('/route_meta_customer_reply'))
+    } finally {
+        globalThis.fetch = originalFetch
+    }
+})
 export { };
 
