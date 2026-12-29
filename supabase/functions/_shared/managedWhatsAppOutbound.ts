@@ -22,6 +22,11 @@ export async function managedWhatsAppBinding(admin: SupabaseClient, organisation
 
 const templateColumns = 'id,revision,name,locale,draft,provider_id,provider_state,provider_category,needs_sync,synced_at,local_state'
 
+export function managedTemplateRequiresWorkflow(name: string) {
+    return name.startsWith('player_registration_') || name === 'private_payment_request_available' ||
+        name === 'thq_calendar_session_reminder_v1'
+}
+
 function currentCopy(inventory: WhatsAppTemplate[], row: {
     name: string; locale: string; draft: TemplateDraft; provider_id: string | null; provider_state: string | null
     provider_category: string | null; needs_sync: boolean; synced_at: string | null; local_state: string
@@ -74,6 +79,6 @@ export async function listManagedWhatsAppTemplates(admin: SupabaseClient, organi
     const revisions = new Map(grants.map(grant => [grant.template_id,grant.template_revision]))
     return (rows.data ?? []).flatMap(row => {
         const template = revisions.get(row.id) === row.revision ? currentCopy(inventory,row) : null
-        return template ? [template] : []
+        return template && !managedTemplateRequiresWorkflow(template.name) ? [template] : []
     })
 }

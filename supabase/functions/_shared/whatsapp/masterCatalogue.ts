@@ -1,4 +1,7 @@
 import { emptyTemplateDraft, type TemplateBlueprint, type TemplateExample } from './templates.ts'
+import { registrationInvitationTemplate } from '../registrationInvitation.ts'
+import { outcomeTemplate, type RegistrationOutcome } from '../registrationOutcomes.ts'
+import { clubFixtureWhatsAppBody } from './clubFixture.ts'
 
 const example = (label: string, sample: string): TemplateExample => ({ label, sample })
 const recipient = example('Recipient', 'Jamie')
@@ -7,10 +10,33 @@ const guardian = 'Verified adult participant or guardian for the affected activi
 const payer = 'Verified adult payer or guardian for the referenced payment.'
 
 function starter(key: string, title: string, purpose: string, eligibility: string, body: string,
-    examples: TemplateExample[], quickReplies: string[] = []): TemplateBlueprint {
+    examples: TemplateExample[], quickReplies: string[] = [], locale: TemplateBlueprint['draft']['locale'] = 'en_GB'): TemplateBlueprint {
     return { key, title, eligibility, revision: 1,
-        draft: { ...emptyTemplateDraft(), name: key, purpose, body, examples, quickReplies } }
+        draft: { ...emptyTemplateDraft(), name: key, locale, purpose, body, examples, quickReplies } }
 }
+
+const registrationOutcomes = {
+    submitted: 'Registration acknowledgement',
+    resubmitted: 'Updated registration acknowledgement',
+    enrolled: 'Registration approval',
+    rejected: 'Registration decision',
+    correction_requested: 'Private registration correction request',
+} satisfies Record<RegistrationOutcome, string>
+
+const registrationCatalogue = (Object.entries(registrationOutcomes) as [RegistrationOutcome, string][]).map(([outcome,title]) => {
+    const template = outcomeTemplate(outcome)
+    const fields = [recipient, example('Club','Example Sports Club'), example('Team and season','Training Group (2026/27)')]
+    if (outcome === 'enrolled') fields.push(example('Participant','Avery Example'))
+    if (outcome === 'rejected') fields.push(example('Applicant-facing reason','The group is full'))
+    if (outcome === 'correction_requested') fields.push(example('Private correction link','https://example.invalid/register/player'))
+    return starter(template.name,title,'Send an update from an existing application outcome.',
+        'Verified adult applicant or guardian eligible for this application outcome.',template.components[0].text,fields)
+})
+const registrationInvitation = starter(registrationInvitationTemplate.name,'Registration invitation',
+    'Invite a parent or adult player through an existing registration link.',
+    'Parent, guardian or adult player authorised to receive the invitation.',registrationInvitationTemplate.components[0].text,
+    [recipient,example('Club','Example Sports Club'),example('Team and season','Training Group (2026/27)'),
+        example('Secure registration link','https://example.invalid/register/player')])
 
 // Preview only until the private-request button and provider copies are reviewed.
 export const privatePaymentRequestPreview = starter(
@@ -18,16 +44,33 @@ export const privatePaymentRequestPreview = starter(
     'Hello, {{1}} has an outstanding payment of {{2}}, due {{3}}. Sign in to view the private payment request and check the current balance.',
     [example('Organisation','Example Sports Club'), example('Outstanding amount','£25.00'), example('Due date','5 January 2027')],
 )
+export const privatePaymentRequestNotification = starter(
+    'private_payment_request_available','Private payment request','Tell an authorised payer that a private request is available.',payer,
+    'Your club, {{1}}, has a private payment request for you. View it at {{2}} and sign in to check the current balance.',
+    [example('Club','Example Sports Club'),example('Private sign-in link','https://example.invalid/finance/request')],
+)
+export const calendarSessionNotification = starter(
+    'thq_calendar_session_reminder_v1','Club session and RSVP reminder','Remind an eligible participant about a scheduled session.',guardian,
+    'Reminder from {{1}}: {{2}} is on {{3}} at {{4}}. Open {{5}} to confirm your availability privately.',
+    [example('Club','Example Sports Club'),example('Session','Evening training'),example('Date and time','12 January 2027 at 18:00'),
+        example('Venue','Riverside Sports Ground'),example('Private invitation','https://example.invalid/calendar/respond')],
+)
 
 export const whatsAppWorkflowTemplates = {
-    Registration: ['registration_application_received', 'registration_application_approved', 'registration_correction_requested', 'club_onboarding_update', 'guardian_portal_invitation'],
-    Finance: ['club_payment_request', 'payment_due_reminder', 'club_dues_available', 'club_subscription_due', 'payment_receipt'],
-    'Club activity': ['club_event_rsvp_invitation', 'fixture_time_changed', 'training_cancelled', 'training_session_invitation',
+    Registration: [registrationInvitation.key, ...registrationCatalogue.map(item => item.key), 'registration_application_received', 'registration_application_approved', 'registration_correction_requested', 'club_onboarding_update', 'guardian_portal_invitation'],
+    Finance: [privatePaymentRequestNotification.key, 'club_payment_request', 'payment_due_reminder', 'club_dues_available', 'club_subscription_due', 'payment_receipt'],
+    'Club activity': [calendarSessionNotification.key,'fixture_update','club_event_rsvp_invitation', 'fixture_time_changed', 'training_cancelled', 'training_session_invitation',
         'club_rsvp_reminder', 'rsvp_confirmation', 'club_attendance_update', 'club_trial_update', 'club_news_update'],
     Tournament: ['tournament_schedule_updated', 'fixture_time_changed', 'club_event_rsvp_invitation'],
 } as const
 
 export const masterWhatsAppCatalogue: readonly TemplateBlueprint[] = [
+    registrationInvitation,
+    ...registrationCatalogue,
+    privatePaymentRequestNotification,
+    calendarSessionNotification,
+    starter('fixture_update','Scheduled fixture update','Share the current details of a scheduled fixture.',guardian,clubFixtureWhatsAppBody,
+        [example('Match','Riverside vs Birchmere'),example('Date','12 January 2027'),example('Kick-off','18:30'),example('Venue','Riverside Park')], [], 'en'),
     starter('registration_application_received', 'Registration received', 'Acknowledge an application already submitted.',
         'Verified adult applicant or guardian for the submitted application.',
         'Hi {{1}}, {{2}} received your registration application. The club will review it and contact you about the next steps.',

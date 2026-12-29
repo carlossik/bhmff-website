@@ -11,7 +11,7 @@ test('managed WhatsApp composer previews the approved template and reuses the di
             getTemplates: async () => [{code:'general_operational_message',bodyTemplate:'{{message_body}}'}],
             getProviderStatus: async () => [{channel:'whatsapp',provider:'unconfigured',configured:false,dryRun:false,sharedAvailable:true}],
             whatsAppAction: async (organisation,action,body) => {
-                if (organisation !== 'synthetic-club' || action !== 'whatsapp_templates' || body.whatsappSenderModel !== 'managed_shared')
+                if (organisation !== '00000000-0000-4000-8000-000000000101' || action !== 'whatsapp_templates' || body.whatsappSenderModel !== 'managed_shared')
                     throw Error('Unexpected template request');
                 return {templates:[template]};
             },

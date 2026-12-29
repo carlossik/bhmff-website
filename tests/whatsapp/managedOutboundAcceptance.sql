@@ -79,5 +79,18 @@ begin
        or has_function_privilege('authenticated','public.claim_managed_whatsapp_dispatch(uuid,uuid,uuid,uuid,uuid,text,text,text,uuid,integer,text)','execute') then
         raise exception 'Unexpected audit or permission outcome';
     end if;
+    if to_regprocedure('public.reserve_managed_whatsapp_operation(uuid,uuid,uuid,uuid,text)') is not null then
+        if public.reserve_managed_whatsapp_operation(o,a,operation,other_c,repeat('a',64))->>'state'<>'denied'
+           or public.reserve_managed_whatsapp_operation(o,a,operation,c,repeat('a',64))->>'state'<>'reserved' then
+            raise exception 'Operation reservation accepted a foreign contact or denied its owner';
+        end if;
+        update public.communication_deliveries set status='accepted' where id=d;
+        if public.reserve_managed_whatsapp_operation(o,a,operation,c,repeat('a',64)) is distinct from
+                jsonb_build_object('state','replay','messageId',msg,'deliveryStatus','accepted')
+           or public.reserve_managed_whatsapp_operation(o,a,operation,c,repeat('b',64))->>'state'<>'conflict'
+           or (select count(*) from public.managed_whatsapp_operations)<>1 then
+            raise exception 'Replay did not return the original state or allowed a changed request';
+        end if;
+    end if;
 end $$;
 rollback;

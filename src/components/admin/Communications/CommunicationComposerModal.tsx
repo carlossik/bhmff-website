@@ -244,8 +244,21 @@ function DeliveryComposer({
     const expectedRegistrationTemplate = registrationDraft?.correction ? registrationCorrectionTemplate : registrationInvitationTemplate
     const usesClubWhatsApp = selectedChannel === 'whatsapp' && (sharedRequested ? usesSharedWhatsApp :
         providers.some((item) => item.channel === 'whatsapp' && item.provider === 'meta'))
+    const sharedFixture = usesSharedWhatsApp && selectedWhatsAppTemplate?.name === 'fixture_update'
     const managedReviewIncomplete = usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppConsent ||
+        (sharedFixture && !whatsAppFixtureId) ||
         whatsAppTemplateFields(selectedWhatsAppTemplate).some(field => !whatsAppParameters[field]?.trim()))
+
+    useEffect(() => {
+        if (!open || !sharedFixture) return
+        let active=true
+        void loadWhatsAppFixtures(organisationId,undefined,true).then(items=>{
+            if (active) setWhatsAppFixtures(items)
+        }).catch(()=>{
+            if (active) setError('Unable to load published club fixtures.')
+        })
+        return ()=>{ active=false }
+    },[open,organisationId,sharedFixture])
 
     useEffect(() => {
         setSenderModel(initialWhatsAppSenderModel)
@@ -531,7 +544,7 @@ function DeliveryComposer({
             const result = await communicationsService.send({
                 organisationId,
                 competitionId,
-                ...(competitionId && usesClubWhatsApp ? { fixtureId: whatsAppFixtureId } : {}),
+                ...((competitionId && usesClubWhatsApp) || sharedFixture ? { fixtureId: whatsAppFixtureId } : {}),
                 templateCode:
                     selectedTemplate?.code ?? null,
                 messageClass: 'service',
@@ -744,6 +757,7 @@ function DeliveryComposer({
                                         value={whatsAppTemplateKey} disabled={whatsAppLoading || sending} onChange={event => {
                                             setWhatsAppTemplateKey(event.target.value)
                                             setWhatsAppParameters({})
+                                            setWhatsAppFixtureId('')
                                             setWhatsAppConsent(false)
                                         }}>
                                         <option value="">{whatsAppLoading ? 'Loading templates…' : 'Select a template'}</option>
@@ -753,7 +767,19 @@ function DeliveryComposer({
                                     </select>
                                 </label>
                                 {!whatsAppLoading && !whatsAppTemplates.length && <p role="status">No approved template is authorised for this club and sender.</p>}
-                                {selectedWhatsAppTemplate && whatsAppTemplateFields(selectedWhatsAppTemplate).map(field => <label key={field} className="block text-sm">
+                                {sharedFixture && <label className="block text-sm">Published club fixture
+                                    <select className="mt-1 block w-full rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2"
+                                        value={whatsAppFixtureId} disabled={sending} onChange={event=>{
+                                            const fixture=whatsAppFixtures.find(item=>item.id===event.target.value)
+                                            setWhatsAppFixtureId(fixture?.id ?? '')
+                                            setWhatsAppParameters(fixture ? fixtureParameters(fixture) : {})
+                                            setWhatsAppConsent(false)
+                                        }}>
+                                        <option value="">Choose a published fixture</option>
+                                        {whatsAppFixtures.map(item=><option key={item.id} value={item.id}>{item.date} · {item.match}</option>)}
+                                    </select>
+                                </label>}
+                                {!sharedFixture && selectedWhatsAppTemplate && whatsAppTemplateFields(selectedWhatsAppTemplate).map(field => <label key={field} className="block text-sm">
                                     {field.replace(':',' ')}
                                     <input className="mt-1 w-full rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2"
                                         value={whatsAppParameters[field] ?? ''} maxLength={1024} disabled={sending} onChange={event => {

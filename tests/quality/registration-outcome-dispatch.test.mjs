@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dispatchRegistrationOutcome, outcomeContent, outcomeTemplate } from '../../supabase/functions/_shared/registrationOutcomes.ts'
+import { calendarSessionNotification, masterWhatsAppCatalogue, privatePaymentRequestNotification } from '../../supabase/functions/_shared/whatsapp/masterCatalogue.ts'
+import { clubFixtureWhatsAppDetails,clubFixtureWhatsAppParameters } from '../../supabase/functions/_shared/whatsapp/clubFixture.ts'
+import { sampleMessage } from '../../supabase/functions/_shared/whatsapp/templates.ts'
+import { reminderTemplateParameters } from '../../supabase/functions/_shared/calendarReminders.ts'
 
 const job = {
     id:'dispatch',event_id:'event',submission_id:'reference',organisation_id:'club',actor:'staff',occurred_at:'2026-12-01',
@@ -62,4 +66,29 @@ test('missing permission, configuration and approved templates stop before dispa
         assert.equal(attempts,attempt?1:0)
     }
     assert.throws(()=>outcomeContent({...job,outcome:'rejected',applicant_reason:null}),/applicant-facing/)
+})
+
+test('workflow catalogue matches the real registration contracts and keeps private actions on TournamentHQ',()=>{
+    for (const outcome of ['submitted','resubmitted','enrolled','rejected','correction_requested']) {
+        const approved=outcomeTemplate(outcome)
+        const shared=masterWhatsAppCatalogue.find(item=>item.key===approved.name)
+        assert.equal(shared.draft.body,approved.components[0].text)
+        assert.equal(shared.draft.locale,approved.language)
+    }
+    const finance=privatePaymentRequestNotification.draft
+    const financePreview=sampleMessage({...finance,examples:[
+        {label:'Club',sample:'Synthetic club'},{label:'Private sign-in link',sample:'https://app.tournamenthq.co.uk/finance/request#synthetic'},
+    ]})
+    assert.match(financePreview,/sign in/)
+    assert.match(financePreview,/app\.tournamenthq\.co\.uk\/finance\/request/)
+    assert.doesNotMatch(financePreview,/£|sort code|bank account|player name/i)
+    const calendar=reminderTemplateParameters({title:'Synthetic training',starts_at:'2027-01-12T18:30Z',
+        timezone:'Europe/London',venue:'Example Ground'},'Synthetic club','https://app.tournamenthq.co.uk/calendar/respond#token=synthetic')
+    assert.equal(Object.keys(calendar).length,calendarSessionNotification.draft.examples.length)
+    assert.match(calendar['body:5'],/\/calendar\/respond#token=/)
+    assert.deepEqual(clubFixtureWhatsAppParameters(clubFixtureWhatsAppDetails({
+        id:'fixture',fixture_date:'2027-01-12',kickoff_time:'18:30:00',home_away:'away',venue_name:'Example Ground',venue_address:null,
+    },'Training Club','Other Sports Club')),{
+        'body:1':'Other Sports Club vs Training Club','body:2':'12 January 2027','body:3':'18:30','body:4':'Example Ground',
+    })
 })

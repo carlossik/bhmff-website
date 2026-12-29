@@ -158,44 +158,67 @@ Deno.serve(async (request: Request): Promise<Response> => {
             throw new Error(
               "WhatsApp reminders are disabled for this recipient or organisation.",
             );
-          const connection = await loadWhatsAppConnection(
-            admin,
-            event.organisation_id,
-          );
-          if (!connectionReady(connection))
-            throw new Error(
-              "Connect your organisation WhatsApp account before using session reminders.",
+          const workflowPilot = Deno.env.get("THQ_VERSIONED_CALENDAR_WHATSAPP_ORGANISATION_ID")?.trim();
+          if (workflowPilot && event.organisation_id === workflowPilot) {
+            if (followupId) throw new Error("Versioned WhatsApp follow-ups require a separately reviewed workflow.");
+            const origin = Deno.env.get("SUPABASE_URL")?.trim().replace(/\/$/, "");
+            const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")?.trim();
+            if (!origin || !serviceKey) throw new Error("Calendar Communications runtime is unavailable.");
+            const response = await fetch(origin + "/functions/v1/communications", {
+              method: "POST",
+              headers: {
+                "Authorization": "Bearer " + serviceKey,
+                "apikey": serviceKey,
+                "Content-Type": "application/json",
+                "x-calendar-worker-secret": provided,
+              },
+              body: JSON.stringify({ action: "calendar_whatsapp_workflow", jobId: job.id, token: claim.token }),
+            });
+            const receipt = await response.json();
+            if (!response.ok || typeof receipt?.providerMessageId !== "string") {
+              throw new Error("The private Calendar WhatsApp delivery was not confirmed. Check Communications history.");
+            }
+            result = { provider: "meta", providerMessageId: receipt.providerMessageId };
+          } else {
+            const connection = await loadWhatsAppConnection(
+              admin,
+              event.organisation_id,
             );
-          const interactive = event.organisation_id === academyOrganisationId && Boolean(job.squad_member_id) &&
-            Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_ENABLED") === "true";
-          const name = interactive ? Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_TEMPLATE")?.trim() :
-            (Deno.env.get("THQ_CALENDAR_WHATSAPP_TEMPLATE")?.trim() || "thq_session_reminder");
-          const language =
-            Deno.env.get("THQ_CALENDAR_WHATSAPP_LANGUAGE")?.trim() || "en_GB";
-          const template = (await listWhatsAppTemplates(connection!)).find(
-            (t) => t.name === name && t.language === language,
-          );
-          if (!template)
-            throw new Error(
-              "The approved utility session-reminder template is not available in this WhatsApp account.",
+            if (!connectionReady(connection))
+              throw new Error(
+                "Connect your organisation WhatsApp account before using session reminders.",
+              );
+            const interactive = event.organisation_id === academyOrganisationId && Boolean(job.squad_member_id) &&
+              Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_ENABLED") === "true";
+            const name = interactive ? Deno.env.get("THQ_ACADEMY_WHATSAPP_RSVP_TEMPLATE")?.trim() :
+              (Deno.env.get("THQ_CALENDAR_WHATSAPP_TEMPLATE")?.trim() || "thq_session_reminder");
+            const language =
+              Deno.env.get("THQ_CALENDAR_WHATSAPP_LANGUAGE")?.trim() || "en_GB";
+            const template = (await listWhatsAppTemplates(connection!)).find(
+              (t) => t.name === name && t.language === language,
             );
-          const parameters=reminderTemplateParameters(event,org.name,url);
-          if(interactive) {
-            const {data,error}=await admin.from("club_squad_members")
-              .select("club_players!inner(first_name)").eq("id",job.squad_member_id)
-              .eq("organisation_id",event.organisation_id).eq("team_id",event.team_id).eq("season_id",event.season_id).single();
-            const player=(data?.club_players as unknown as {first_name?:string}|undefined)?.first_name;
-            if(error || !player) throw new Error("The invited participant could not be resolved.");
-            parameters["body:6"]=player.trim().replace(/\s+/g," ");
+            if (!template)
+              throw new Error(
+                "The approved utility session-reminder template is not available in this WhatsApp account.",
+              );
+            const parameters=reminderTemplateParameters(event,org.name,url);
+            if(interactive) {
+              const {data,error}=await admin.from("club_squad_members")
+                .select("club_players!inner(first_name)").eq("id",job.squad_member_id)
+                .eq("organisation_id",event.organisation_id).eq("team_id",event.team_id).eq("season_id",event.season_id).single();
+              const player=(data?.club_players as unknown as {first_name?:string}|undefined)?.first_name;
+              if(error || !player) throw new Error("The invited participant could not be resolved.");
+              parameters["body:6"]=player.trim().replace(/\s+/g," ");
+            }
+            result = await sendClubWhatsApp(
+              connection!,
+              contact.whatsapp_e164 || contact.phone_e164,
+              template,
+              parameters,
+              job.id,
+              interactive ? calendarRsvpButtons(template, claim.token) : [],
+            );
           }
-          result = await sendClubWhatsApp(
-            connection!,
-            contact.whatsapp_e164 || contact.phone_e164,
-            template,
-            parameters,
-            job.id,
-            interactive ? calendarRsvpButtons(template, claim.token) : [],
-          );
         }
         const simulated =
           channelDryRunEnabled(job.channel) ||
