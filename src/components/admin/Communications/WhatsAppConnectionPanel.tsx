@@ -305,7 +305,9 @@ export function WhatsAppConnectionPanel({
                         {readiness.credential && <>
                             <p>Customer credential: {readiness.credential.valid == null ? 'Unverified' : readiness.credential.valid ? 'Valid' : 'Invalid'} · Meta app match: {readiness.credential.appMatches == null ? 'Unverified' : readiness.credential.appMatches ? 'Yes' : 'No'}</p>
                             <p>Scopes: {readiness.credential.grantedScopes.join(', ') || 'Unverified'} · WABA grant: {readiness.credential.granularManagement} / {readiness.credential.granularMessaging}</p>
+                            <p>Credential expiry: {readiness.credential.expiresAtUnix == null ? 'Unverified' : readiness.credential.expiresAtUnix === 0 ? 'No expiry reported by Meta' : new Date(readiness.credential.expiresAtUnix * 1000).toLocaleString()}</p>
                         </>}
+                        <p>Webhook subscription: {readiness.webhookSubscription ?? 'unverified'}</p>
                         {[...(readiness.accountHealthErrors ?? []).map(item => ({ ...item, scope: 'Account' })),
                             ...(readiness.senderHealthErrors ?? []).map(item => ({ ...item, scope: 'Sender' }))].map(({ scope, entity, code, description, possibleSolution }, index) =>
                                                         <div key={index} className="space-y-1">

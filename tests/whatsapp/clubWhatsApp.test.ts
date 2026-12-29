@@ -285,11 +285,24 @@ Deno.test('customer readiness checks effective tasks and funding without provide
     const token_ciphertext = await encryptToken('synthetic-token', connection.organisation_id)
     const customer = { ...connection, token_ciphertext }
     const paths: string[] = []
+    let subscription: 'subscribed' | 'missing' | 'unverified' = 'subscribed'
     globalThis.fetch = async (input, init) => {
         const url = new URL(String(input))
         assert(init?.method === 'GET')
+        if (url.pathname.endsWith('/debug_token')) {
+            assert(new Headers(init?.headers).get('Authorization') === 'Bearer 123|test-secret')
+            return Response.json({ data: { is_valid: true, app_id: '123', expires_at: 2000000000,
+                scopes: ['whatsapp_business_management', 'whatsapp_business_messaging'] } })
+        }
         assert(new Headers(init?.headers).get('Authorization') === 'Bearer synthetic-token')
         paths.push(url.pathname)
+        if (url.pathname.endsWith('/100/subscribed_apps')) {
+            if (subscription === 'unverified') return Response.json({ data: [{}] })
+            if (subscription === 'missing') return Response.json({ data: [{ whatsapp_business_api_data: { id: '456' } }] })
+            if (!url.searchParams.has('after')) return Response.json({ data: [],
+                paging: { next: 'ignored', cursors: { after: 'next-page' } } })
+            return Response.json({ data: [{ whatsapp_business_api_data: { id: '123' } }] })
+        }
         if (url.pathname.endsWith('/me')) return Response.json({ id: '900' })
         if (url.pathname.endsWith('/assigned_whatsapp_business_accounts')) {
             return Response.json({ data: [{ id: '500', tasks: ['MANAGE'] }, { id: '100', tasks: ['MESSAGING', 'invalid value'] }] })
@@ -303,6 +316,14 @@ Deno.test('customer readiness checks effective tasks and funding without provide
         assert(result.accountHealth === 'AVAILABLE' && result.senderStatus === 'CONNECTED' && result.funding === 'linked')
         assert(!JSON.stringify(result).includes('54321') && !JSON.stringify(result).includes('synthetic-token'))
         assert(paths.includes('/v25.0/900/assigned_whatsapp_business_accounts'))
+        assert(!paths.some(path => path.endsWith('/subscribed_apps')))
+        const verified = await checkClubWhatsAppReadiness(customer, true)
+        assert(verified.webhookSubscription === 'subscribed')
+        assert(verified.credential.valid && verified.credential.expiresAtUnix === 2000000000)
+        subscription = 'missing'
+        assert((await checkClubWhatsAppReadiness(customer, true)).webhookSubscription === 'missing')
+        subscription = 'unverified'
+        assert((await checkClubWhatsAppReadiness(customer, true)).webhookSubscription === 'unverified')
         await rejects(() => checkClubWhatsAppReadiness({ ...customer, onboarding_mode: 'platform' }), 'customer-owned')
     } finally { globalThis.fetch = original }
 })

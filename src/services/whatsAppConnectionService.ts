@@ -19,6 +19,7 @@ export type WhatsAppTemplate = {
 }
 export type WhatsAppCustomerReadiness = {
     assignment: 'found' | 'missing' | 'unverified'
+    webhookSubscription?: 'subscribed' | 'missing' | 'unverified'
     tasks: string[]
     diagnostics?: { operation: string; method: string; fields: string; message: string; failure: {
         kind: string; http_status?: number; code?: number; subcode?: number; trace_id?: string
@@ -27,7 +28,7 @@ export type WhatsAppCustomerReadiness = {
     senderHealthErrors?: { entity: string; code: number; description?: string; possibleSolution?: string }[]
     coexistence?: { isOnBusinessApp: boolean | null; platformType: string }
     credential?: { source: string; valid: boolean | null; appMatches: boolean | null; grantedScopes: string[];
-        granularManagement: string; granularMessaging: string }
+        granularManagement: string; granularMessaging: string; expiresAtUnix?: number | null }
     accountHealth: string
     senderHealth: string
     accountSipCalling?: string
