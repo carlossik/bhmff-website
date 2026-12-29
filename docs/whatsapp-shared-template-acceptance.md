@@ -6,7 +6,7 @@ Production reference is 57acfce. Read-only Supabase evidence showed Communicatio
 
 | Account | Evidence | Current disposition |
 | --- | --- | --- |
-| Academy customer-owned Business App | A binding is recorded from 22 December 18:38 UTC. It has no local template rows. The earlier WABA still has seven historically approved rows and one pending row. | Current Meta inventory is unknown. Earlier provider denial is historical evidence. No work here verified present Graph grants, current phone assignment, subscription health or template approval. Recover read-only evidence before considering reconnect. |
+| Academy customer-owned Business App | A binding is recorded from 22 December 18:38 UTC. The current binding has a recorded successful permission check at 18:38:10 UTC on 22 December 2026. It has no local template rows. The earlier WABA still has seven historically approved rows and one pending row. | Current Meta inventory is unknown. Earlier provider denial is historical evidence. No work here verified present Graph grants, current phone assignment, subscription health or template approval. Recover read-only evidence before considering reconnect. |
 | TournamentHQ-managed | Source already supports per-organisation encrypted Direct Meta bindings and a separate reserved platform sender. A Cloud API onboarding mode alone does not establish account ownership. | No managed binding or approval was verified for the Academy. Shared WABA authorisation, binding revision and shared-number inbound correlation are unresolved. The candidate keeps shared and reserved WABAs blocked in workspace template routes. |
 
 ## Candidate scope
@@ -24,9 +24,9 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 | WA-05 | Mocked partial pass. Exact content and category conflict covered. Compatibility for alternate names and all provider component types remains outstanding. |
 | WA-06 | Existing explicit submission and durable revision claim preserved. Mocked provider contracts passed; no template submission performed. |
 | WA-07 | Historical rows verified and preserved. Reconnect, binding revision and stale queue acceptance remain open. |
-| WA-08 | Open. Sender-aware Finance previews require verified binding and approved content. |
+| WA-08 | Implemented as read-only draft views for both sender models in the existing Finance composer. The views use the same draft definition and authorized current request, with separate sender attribution. Live sender verification and approval remain open. |
 | WA-09 | Mocked template eligibility pass for pending, rejected, stale, paused and changed category. Post-preview binding and recipient changes are not fully covered. |
-| WA-10 | Open for WhatsApp. Existing Finance preview remains read-only. Approved URL-button handling must resolve the existing authorised private request and recheck its balance, access and state. No raw payment links, issuance, unissued dues or payment changes added. |
+| WA-10 | Focused browser pass for both read-only draft views. They show the authorized balance and due date and suppress an already pending claim. No provider calls, raw links, request issuance, sends or payment writes. Live approved URL-button binding and dispatch remain open. |
 | WA-11 | Source reviewed. Registration outcome matching, verified RSVP rules and fixture variable resolution are existing contracts. No new workflow dispatch added. End-to-end integration not rerun. |
 | WA-12 | Mocked pass for inactive/unauthorised staff and denial of a foreign WABA before provider access. Cross-tenant production sends not exercised. |
 | WA-13 | Open for end-to-end delivery and retry across both models. |
@@ -36,3 +36,5 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 | WA-17 | Review only. No migrations in this candidate. Future rollout would require matching Communications Edge source and frontend, current Meta observations, and separate rollback-ready approval. Preserve the webhook, JWT settings, previous deploy and all historical mappings. Dispatch remains disabled. |
 
 Provider policy requires recipient opt-in and approved templates for business-initiated platform conversations. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/).
+
+The deployed customer readiness action can record a permission milestone after a successful check. It was not invoked for the read-only review. Current grants, phone assignment and provider template inventory still require an authenticated Meta console session or a verified GET-only diagnostic.
