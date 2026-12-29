@@ -91,6 +91,16 @@ begin
            or (select count(*) from public.managed_whatsapp_operations)<>1 then
             raise exception 'Replay did not return the original state or allowed a changed request';
         end if;
+        begin
+            execute 'set local role service_role';
+            update public.communication_recipients set contact_id=other_c where id=r and organisation_id=o;
+            raise exception 'Service role wrote a cross-tenant recipient contact';
+        exception when foreign_key_violation then
+            reset role;
+        end;
+        if (select contact_id from public.communication_recipients where id=r) is distinct from c then
+            raise exception 'The original contact was not preserved';
+        end if;
     end if;
 end $$;
 rollback;

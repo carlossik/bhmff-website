@@ -1,5 +1,19 @@
 begin;
 
+set local lock_timeout = '5s';
+
+-- A delivery may retain its tenant-scoped history after deleting the contact.
+-- Keep the existing constraint name for PostgREST embedding.
+alter table public.communication_contacts
+    add constraint communication_contacts_organisation_id_id_key unique (organisation_id,id);
+alter table public.communication_recipients
+    drop constraint communication_recipients_contact_id_fkey,
+    add constraint communication_recipients_contact_id_fkey
+        foreign key (organisation_id,contact_id)
+        references public.communication_contacts(organisation_id,id) on delete set null (contact_id)
+        not valid;
+alter table public.communication_recipients validate constraint communication_recipients_contact_id_fkey;
+
 create table public.managed_whatsapp_operations (
     organisation_id uuid not null references public.organisations(id),
     operation_id uuid not null,

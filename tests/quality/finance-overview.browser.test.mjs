@@ -8,7 +8,18 @@ import {withEvidence} from '../regression/evidence.mjs'
 
 const modules={
     OrganisationContext:"export function useOrganisation(){return {currentOrganisation:{id:'club',name:'TournamentHQ Academy FC',currency:'GBP'}}}",
-    communicationsService:"export const communicationsService=new Proxy({},{get(){window.providerCalled=true;window.effects.provider++;throw Error('No provider calls')}})",
+    communicationsService:`export const communicationsService=new Proxy({},{get(_,key){
+        if(window.financeReviewFixture && key==='whatsAppAction')return async (org,action,params)=>{
+            window.financeReviewCalls??=[];window.financeReviewCalls.push({org,action,params});
+            if(action==='finance_whatsapp_review')return {recipientName:'Synthetic Guardian',recipientEnding:'0001',senders:[
+                {model:'dedicated',label:'Synthetic club sender',senderEnding:'0020',reviewTicket:'dedicated-review'},
+                {model:'managed_shared',label:'TournamentHQ shared sender',senderEnding:'',reviewTicket:'managed-review'},
+            ]};
+            if(action==='finance_whatsapp_reminder')return {accepted:1};
+            throw Error('Unexpected WhatsApp action');
+        };
+        window.providerCalled=true;window.effects.provider++;throw Error('No provider calls')
+    }})`,
     supabaseClient:"export const supabase={auth:{onAuthStateChange(fn){fn();return {data:{subscription:{unsubscribe(){}}}}}},rpc:async(n,p)=>{if(n==='finance_category'){window.category=p;return {data:'new-category'}}if(n==='finance_issue_methods'){if(window.effects)window.effects.reads++;return {data:[{kind:'cash',details:{instructions:'Quote your reference at training'}},...(window.availableInstructions||[])]}}if(n==='finance_manual_methods'){if(p.p_action==='save'){window.attempts=(window.attempts||0)+1;if(window.linkError==='offline')throw Error('offline');if(window.linkError)return {error:window.linkError};window.methods=[{...p.p_data,id:'manual',revision:(p.p_data.revision??0)+1}]}return {data:window.methods??[]}}if(window.effects){if(n==='finance_request_preview')window.effects.reads++;else window.effects.otherRpc++}if(n==='finance_request_preview'||n==='reissue_finance_request')return {data:{pending:window.block==='claim',club:'Sample',player:'Player',currency:'GBP',amount:30,title:'Subscription',due:'2027-01-01',history:n==='reissue_finance_request'?[{at:'2027-01-01',reason:p.p_reason,actor:'actor',balance:p.p_balance,version:p.p_version}]:[],replacement:{version:'version',route:'route',provider:'Bank',host:'bank.example',label:'Fees'},issue:window.block==='stale'?'old':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',reference:'THQ-1234567890ABCDEF',eligible:window.block==='revoked'?0:1}};if(n==='private_finance_request')return {data:p.p_issue.startsWith('a')?{club:'Synthetic',reference:'THQ-0001',title:'Subscription',player:'Sample',amount:30,currency:'GBP',due:'2027-01-01'}:null};if(n!=='finance_links'||p.p_org!=='club')throw Error('Unexpected call');(window.linkCalls??=[]).push(p.p_action);return {data:{routes:window.emptyRoutes?[]:[{id:'r',host:'bank.example',provider:'Bank',amount:null,currency:'GBP'}],links:p.p_action==='list'?[]:[{id:'v',label:p.p_data.label,state:'pending',created_at:'2026-10-01',expires_at:'2027-10-01',fixed_amount:null,currency:'GBP'}]}}},from:()=>{if(window.effects)window.effects.direct++;throw Error('Network access excluded')}}",
     clubFinanceService:`
     const team={id:'team',name:'Under 15s',seasonIds:['season'],seasonId:'season'}
@@ -378,6 +389,31 @@ financeJourney('WA-08/10 both WhatsApp payment previews use the existing private
     await composer.getByText('Refresh preview').click()
     await composer.getByText(/Preview unavailable/).waitFor()
     assert.equal(await page.getByLabel('Payment reminder preview').count(),0)
+})
+
+financeJourney('Finance WhatsApp launch requires a reviewed recipient, explicit sender and consent','finance-whatsapp-launch',async({page,base})=>{
+    await page.goto(base+'/fixture?preview')
+    await page.evaluate(()=>{window.financeReviewFixture=true;window.effects={provider:0,otherRpc:0,direct:0,reads:0}})
+    await page.getByRole('button',{name:'Request details'}).click()
+    const review=page.getByRole('region',{name:'Private payment WhatsApp reminder'})
+    assert.equal(await page.evaluate(()=>window.financeReviewCalls),undefined)
+    await review.getByRole('button',{name:'Review WhatsApp reminder'}).click()
+    await review.getByText(/Synthetic Guardian · WhatsApp ending 0001/).waitFor()
+    const send=review.getByRole('button',{name:'Send WhatsApp reminder'})
+    assert.equal(await send.isDisabled(),true)
+    await review.getByRole('combobox').selectOption('dedicated')
+    await review.getByRole('checkbox').check()
+    await review.getByRole('combobox').selectOption('managed_shared')
+    assert.equal(await send.isDisabled(),true)
+    await review.getByRole('checkbox').check()
+    await send.click()
+    await review.getByRole('status').getByText(/accepted the reminder/).waitFor()
+    const calls=await page.evaluate(()=>window.financeReviewCalls)
+    assert.deepEqual(calls.map(call=>call.action),['finance_whatsapp_review','finance_whatsapp_reminder'])
+    assert.equal(calls[1].params.whatsappSenderModel,'managed_shared')
+    assert.equal(calls[1].params.reviewTicket,'managed-review')
+    assert.equal(calls[1].params.whatsappConsentConfirmed,true)
+    assert.equal(await review.getByRole('button',{name:'Send WhatsApp reminder'}).count(),0)
 })
 
 financeJourney('THQ-30 private request refresh shows only current instructions','payer-link',async({page,width,base})=>{

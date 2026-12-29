@@ -30,6 +30,7 @@ import { loadWhatsAppConnection, decryptToken, metaRequest, connectionReady, wha
 import { listManagedWhatsAppTemplates, managedTemplateRequiresWorkflow, managedWhatsAppBinding, resolveManagedWhatsAppSend } from '../_shared/managedWhatsAppOutbound.ts'
 import { calendarSessionNotification, privatePaymentRequestNotification } from '../_shared/whatsapp/masterCatalogue.ts'
 import { clubFixtureWhatsAppBody, clubFixtureWhatsAppDetails, clubFixtureWhatsAppParameters } from '../_shared/whatsapp/clubFixture.ts'
+import { createFinanceWhatsAppReview, verifyFinanceWhatsAppReview } from '../_shared/financeWhatsAppReview.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -1985,7 +1986,7 @@ async function handleSend(
     clubReply?: ClubReply,
     automaticOutcome?: { deliveryId: string; claimedAt: string; controlledEmail?: true; html?: string; occurredAt: string; template?: ReturnType<typeof outcomeTemplate> },
     privateWorkflow?: { source:'club_finance_whatsapp_reminder'|'club_calendar_whatsapp_reminder'; operationId:string;
-        template:typeof privatePaymentRequestNotification.draft; revalidate:() => Promise<boolean> },
+        template:typeof privatePaymentRequestNotification.draft; revalidate:() => Promise<boolean>; senderBinding?:string },
 ): Promise<Response> {
     const templateCode = stringValue(
         body,
@@ -2169,11 +2170,15 @@ async function handleSend(
     }
     const whatsappConnection = shared?.sender ?? ((context.organisationType === 'club' || Boolean(context.competitionId))
         ? await loadWhatsAppConnection(context.admin, context.organisationId) : null)
+    if (privateWorkflow?.senderBinding && (!whatsappConnection ||
+        privateWorkflow.senderBinding !== whatsappConnection.waba_id+':'+whatsappConnection.phone_number_id)) {
+        throw new CommunicationsError(409,'The reviewed WhatsApp sender changed. Review the reminder again.')
+    }
     const scopedProvider = (channel: ProviderChannel): ProviderName => channel === 'whatsapp'
         ? whatsappConnection ? 'meta' : 'unconfigured' : getSelectedProvider(channel)
     let whatsappTemplate: WhatsAppTemplate | null = null
     let whatsappSelection: WhatsAppSelection | null = null
-    let revalidateSharedFixture: (()=>Promise<boolean>) | undefined
+    let revalidateClubFixture: (()=>Promise<boolean>) | undefined
     let sharedFixtureId:string|null=null
     const wantsClubWhatsApp = explicitChannels.includes('whatsapp')
     // Club-owned API messages require an explicit review. Auto-routing never sends a different template silently.
@@ -2196,7 +2201,10 @@ async function handleSend(
             const approved = shared ? [shared.template] : await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
             whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
             if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
-            if (shared && whatsappTemplate.name==='fixture_update') {
+            if (!context.competitionId && whatsappTemplate.name==='fixture_update') {
+                if (recipients.length !== 1) {
+                    throw new CommunicationsError(409,'Review one eligible club fixture recipient before sending.')
+                }
                 const fixtureId=stringValue(body,'fixtureId')
                 const recipient=recipients[0]
                 const resolve=async()=>{
@@ -2218,12 +2226,9 @@ async function handleSend(
                 }
                 whatsappSelection.parameters=fields
                 sharedFixtureId=fixtureId
-                revalidateSharedFixture=async()=>JSON.stringify(await resolve())===JSON.stringify(fields)
+                revalidateClubFixture=async()=>JSON.stringify(await resolve())===JSON.stringify(fields)
             }
-            if (privateWorkflow && (whatsappTemplate.name!==privateWorkflow.template.name ||
-                whatsappTemplate.language!==privateWorkflow.template.locale || whatsappTemplate.category!=='UTILITY' ||
-                whatsappTemplate.components.length!==1 || whatsappTemplate.components[0].type.toUpperCase()!=='BODY' ||
-                whatsappTemplate.components[0].text!==privateWorkflow.template.body)) {
+            if (privateWorkflow && !matchesPrivateWhatsAppTemplate(whatsappTemplate,privateWorkflow.template)) {
                 throw new CommunicationsError(409,'The approved WhatsApp workflow template is unavailable.')
             }
             if (automaticOutcome?.template) {
@@ -2580,7 +2585,7 @@ async function handleSend(
                 if (privateWorkflow && !await privateWorkflow.revalidate()) {
                     throw new Error('The workflow or its authorised recipient has changed.')
                 }
-                if (revalidateSharedFixture && !await revalidateSharedFixture()) {
+                if (revalidateClubFixture && !await revalidateClubFixture()) {
                     throw new Error('The fixture or its authorised recipient has changed.')
                 }
                 if (privateWorkflow && !shared && provider==='meta') reviewedMetaAttempted=true
@@ -2872,7 +2877,13 @@ async function registrationOutcomeDispatch(request: Request, body: JsonRecord): 
     return jsonResponse({processed,reconciled:reconciliation.data})
 }
 
-async function financeWhatsAppReminder(request:Request,body:JsonRecord) {
+function matchesPrivateWhatsAppTemplate(provider:WhatsAppTemplate,template:typeof privatePaymentRequestNotification.draft) {
+    return provider.name===template.name && provider.language===template.locale && provider.category==='UTILITY' &&
+        provider.components.length===1 && provider.components[0].type.toUpperCase()==='BODY' &&
+        provider.components[0].text===template.body
+}
+
+async function financeWhatsAppReminder(request:Request,body:JsonRecord,reviewOnly:boolean) {
     if (Deno.env.get('THQ_FINANCE_WHATSAPP_REMINDERS_ENABLED')!=='true' || channelDryRunEnabled('whatsapp')) {
         throw new CommunicationsError(503,'Private payment reminders are disabled.')
     }
@@ -2880,8 +2891,8 @@ async function financeWhatsAppReminder(request:Request,body:JsonRecord) {
     const charge=requiredString(body,'chargeId'), issue=requiredString(body,'issueId')
     const sender=stringValue(body,'whatsappSenderModel')
     if (context.organisationType!=='club' || !context.canSendFinance || !context.canSendGeneral ||
-        !isUuid(charge) || !isUuid(issue) || !sender || !['dedicated','managed_shared'].includes(sender) ||
-        body.whatsappConsentConfirmed!==true) {
+        !isUuid(charge) || !isUuid(issue) ||
+        (!reviewOnly && ((sender!=='dedicated' && sender!=='managed_shared') || body.whatsappConsentConfirmed!==true))) {
         throw new CommunicationsError(403,'Review one eligible private request and confirm WhatsApp consent.')
     }
     const caller=createClient(requiredEnvironment('SUPABASE_URL'),requiredEnvironment('SUPABASE_ANON_KEY'),{
@@ -2899,6 +2910,46 @@ async function financeWhatsAppReminder(request:Request,body:JsonRecord) {
     const payer=await resolve()
     if (!payer) throw new CommunicationsError(409,'The current private payment request has no unique eligible WhatsApp recipient.')
     const template=privatePaymentRequestNotification.draft
+    const secret=Deno.env.get('THQ_FINANCE_WHATSAPP_REVIEW_KEY')?.trim()
+    if (!secret || secret.length<32) throw new CommunicationsError(503,'Payment reminder review is unavailable.')
+    const scope=(route:'dedicated'|'managed_shared',senderBinding:string)=>({
+        organisationId:context.organisationId,actorId:context.user.id,chargeId:charge,issueId:issue,
+        contactId:payer.contact_id,playerId:payer.player_id,teamId:payer.team_id,destination:payer.destination,sender:route,senderBinding,
+    })
+    if (reviewOnly) {
+        const settings=await loadSettings(context)
+        if (!channelEnabled(settings,'whatsapp')) throw new CommunicationsError(409,'WhatsApp is disabled for this organisation.')
+        const [dedicated,managed]=await Promise.allSettled([
+            (async()=>{
+                const binding=await loadWhatsAppConnection(context.admin,context.organisationId)
+                if (!binding || !connectionReady(binding) || (binding.requires_customer_activation && !binding.customer_activated_at)) return null
+                const templates=await listSendableWorkspaceTemplates(context.admin,binding)
+                return templates.some(item=>matchesPrivateWhatsAppTemplate(item,template))
+                    ? {label:binding.verified_name || context.organisationName,senderEnding:binding.display_phone_number.replace(/\D/g,'').slice(-4),
+                        binding:binding.waba_id+':'+binding.phone_number_id} : null
+            })(),
+            (async()=>{
+                const usable=await resolveManagedWhatsAppSend(context.admin,context.organisationId,template.name,template.locale)
+                return usable && matchesPrivateWhatsAppTemplate(usable.template,template)
+                    ? {label:'TournamentHQ-managed shared sender',senderEnding:'',binding:usable.sender.waba_id+':'+usable.sender.phone_number_id} : null
+            })(),
+        ])
+        const routes=(['dedicated','managed_shared'] as const).flatMap((model,index)=>{
+            const result=[dedicated,managed][index]
+            return result.status==='fulfilled' && result.value ? [{...result.value,model}] : []
+        })
+        if (!routes.length) throw new CommunicationsError(409,'No sender has an approved private payment reminder template.')
+        const senders=await Promise.all(routes.map(async ({binding,model,...display})=>({...display,model,
+            reviewTicket:await createFinanceWhatsAppReview(scope(model,binding),secret)})))
+        return jsonResponse({recipientName:payer.recipient_name,recipientEnding:payer.destination.slice(-4),senders})
+    }
+    if (sender!=='dedicated' && sender!=='managed_shared') throw new CommunicationsError(403,'Choose a reviewed sender.')
+    const managed=sender==='managed_shared' ? await managedWhatsAppBinding(context.admin,context.organisationId) : null
+    const dedicated=sender==='dedicated' ? await loadWhatsAppConnection(context.admin,context.organisationId) : null
+    const senderBinding=managed ? managed.wabaId+':'+managed.phoneId : dedicated ? dedicated.waba_id+':'+dedicated.phone_number_id : null
+    if (!senderBinding || !await verifyFinanceWhatsAppReview(stringValue(body,'reviewTicket') ?? '',scope(sender,senderBinding),secret)) {
+        throw new CommunicationsError(409,'The reviewed recipient or sender changed. Review the reminder again.')
+    }
     const origin=Deno.env.get('THQ_REGISTRATION_APP_ORIGIN')?.trim() || 'https://app.tournamenthq.co.uk'
     if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin)) throw new CommunicationsError(503,'The private request origin is unavailable.')
     const parameters={'body:1':context.organisationName,'body:2':origin+'/finance/request#'+issue}
@@ -2909,7 +2960,7 @@ async function financeWhatsAppReminder(request:Request,body:JsonRecord) {
         whatsappTemplate:{name:template.name,language:template.locale,parameters},
         recipients:[{recipientName:payer.recipient_name,contactId:payer.contact_id,playerId:payer.player_id,
             teamId:payer.team_id,whatsappPhone:payer.destination}],
-    },false,undefined,undefined,{source:'club_finance_whatsapp_reminder',operationId:issue,template,revalidate:async()=>{
+    },false,undefined,undefined,{source:'club_finance_whatsapp_reminder',operationId:issue,template,senderBinding,revalidate:async()=>{
         const current=await resolve()
         return current?.contact_id===payer.contact_id && current.player_id===payer.player_id &&
             current.team_id===payer.team_id && current.destination===payer.destination
@@ -2985,7 +3036,8 @@ Deno.serve(async (request: Request) => {
         if (body.action==='academy_rejection_email_test') return await controlledAcademyOutcomeEmail(request,'rejected')
         if (body.action==='academy_enrolment_email_test') return await controlledAcademyOutcomeEmail(request,'enrolled')
         if (body.action==='registration_outcome_dispatch') return await registrationOutcomeDispatch(request,body)
-        if (body.action==='finance_whatsapp_reminder') return await financeWhatsAppReminder(request,body)
+        if (body.action==='finance_whatsapp_review' || body.action==='finance_whatsapp_reminder')
+            return await financeWhatsAppReminder(request,body,body.action==='finance_whatsapp_review')
         if (body.action==='calendar_whatsapp_workflow') return await calendarWhatsAppWorkflow(request,body)
         const action = actionValue(
             requiredString(body, 'action'),

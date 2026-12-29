@@ -7,6 +7,7 @@ import { resolveClubBranding } from '../../../lib/clubBranding'
 import { formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import type { ClubFinanceCharge } from '../../../types/clubFinanceTypes'
 import { Modal } from '../../common/Modal'
+import { FinanceWhatsAppReminder } from './FinanceWhatsAppReminder'
 
 type Request = {
     club:string; colour?:string; player:string; team?:string; title:string; due:string
@@ -100,7 +101,7 @@ export function RequestPreview({charge,readOnly=false}:{charge:ClubFinanceCharge
         {open && <Modal title="Payment request" onClose={()=>{if(!busy){show(false);setReason('')}}}>
             {notice && <p role="status" className="mb-3 text-lime-200">{notice}</p>}
             {preview===undefined?'Loading…':!preview?'No private issue available.':<>
-                <p className="mb-3">Verified recipients · {preview.eligible}. Dispatch disabled.</p>
+                <p className="mb-3">Verified recipients · {preview.eligible}.{readOnly?' Dispatch disabled.':''}</p>
                 <p className="mb-2 break-all">{preview.reference} · {formatCurrency(preview.amount,preview.currency)}</p>
                 {preview.pending ? <p>Awaiting independent payment verification. Reissue and reminders paused.</p> :
                     preview.eligible>0 && <>
@@ -117,6 +118,8 @@ export function RequestPreview({charge,readOnly=false}:{charge:ClubFinanceCharge
                             <button disabled={busy || reason.trim().length<3} className="rounded-full bg-lime-300 px-4 py-2 text-black disabled:opacity-50">Reissue private link</button>
                         </form>:<p>No compatible approved destination. Manual collection remains available.</p>}
                         {!busy && <CommunicationComposerModal mode="finance-preview"
+                            organisationId={charge.organisationId} chargeId={charge.id} issueId={preview.issue}/>}
+                        {!readOnly && !busy && <FinanceWhatsAppReminder key={preview.issue}
                             organisationId={charge.organisationId} chargeId={charge.id} issueId={preview.issue}/>}
                     </>}
                 <details><summary>Reissue history ({preview.history.length})</summary>
