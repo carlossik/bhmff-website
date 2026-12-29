@@ -1,3 +1,4 @@
+import { memberships } from './navigation/workspaces'
 import { AdminAppearance } from './AdminAppearance'
 import type { ReactNode } from 'react'
 import { formatAdminRole, type AdminProfile } from '../../services/accessControl'
@@ -21,8 +22,9 @@ export function AdminHeader({
         organisationAccess,
         switchOrganisation,
     } = useOrganisation()
+    const permitted = memberships(organisationAccess,profile.id)
     const canSwitchOrganisation =
-        organisationAccess.length > 1
+        permitted.length > 1
 
     const currentRoleLabel =
         profile.isPlatformAdmin
@@ -127,7 +129,7 @@ export function AdminHeader({
                                 )
                             }
                         >
-                            {organisationAccess.map((access) => (
+                            {permitted.map((access) => (
                                 <option
                                     key={access.organisation.id}
                                     value={access.organisation.id}

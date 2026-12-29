@@ -1,0 +1,98 @@
+{
+  "club": [
+    "Dashboard",
+    "Communications Centre",
+    "Club Profile & Website",
+    "Seasons",
+    "Squad",
+    "Registrations",
+    "Trial Centre",
+    "Teams",
+    "Sports Officials",
+    "Calendar",
+    "Fixtures",
+    "Match Centre",
+    "Results",
+    "Goals",
+    "Club Finance",
+    "Sponsors",
+    "Articles",
+    "Media",
+    "Enquiries",
+    "User Access",
+    "WhatsApp Setup"
+  ],
+  "tournament": [
+    "Dashboard",
+    "Tournament Communications",
+    "Competitions",
+    "Tournament Rules",
+    "Clubs",
+    "Teams",
+    "Competition Teams",
+    "Groups",
+    "Venues",
+    "Sports Officials",
+    "AI Tournament Director",
+    "Auto Fixture Generator",
+    "Fixtures",
+    "Results",
+    "Goals",
+    "Sponsors",
+    "Articles",
+    "Media",
+    "Enquiries",
+    "User Access"
+  ],
+  "platform": [
+    "Dashboard",
+    "Platform Communications",
+    "Customer Support Centre",
+    "Organisations",
+    "Platform Operations"
+  ],
+  "limited": [
+    "Dashboard",
+    "Articles"
+  ],
+  "official": [
+    "Dashboard",
+    "Calendar",
+    "Results",
+    "Goals",
+    "Media"
+  ],
+  "organiser": [
+    "Dashboard",
+    "Tournament Communications",
+    "Competitions",
+    "Tournament Rules",
+    "Clubs",
+    "Teams",
+    "Competition Teams",
+    "Groups",
+    "Venues",
+    "Sports Officials",
+    "AI Tournament Director",
+    "Auto Fixture Generator",
+    "Fixtures",
+    "Results",
+    "Goals"
+  ],
+  "expired": [
+    "Dashboard"
+  ],
+  "starter": [
+    "Dashboard",
+    "Competitions",
+    "Tournament Rules",
+    "Clubs",
+    "Teams",
+    "Competition Teams",
+    "Groups",
+    "Venues",
+    "Fixtures",
+    "Results",
+    "User Access"
+  ]
+}

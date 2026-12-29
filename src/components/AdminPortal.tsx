@@ -15,38 +15,23 @@ import {
     useState,
 } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { Gavel } from 'lucide-react'
 import OfficialsPage from '../pages/OfficialsPage'
 import {
-    Activity,
     BadgeCheck,
-    Banknote,
-    BarChart3,
-    Bot,
-    Building2,
     CalendarDays,
-    ChevronDown,
     CircleAlert,
     CircleUserRound,
-    ClipboardList,
     CreditCard,
     ExternalLink,
-    Flag,
     Handshake,
     Image,
     Layers3,
-    LayoutDashboard,
     Mail,
-    MessagesSquare,
     MapPin,
     Newspaper,
-    Palette,
     Shield,
-    ScrollText,
-    Sparkles,
     Target,
     Trophy,
-    UserPlus,
     Users,
 } from 'lucide-react'
 
@@ -85,7 +70,9 @@ import { ClubFinanceDashboard } from './admin/ClubFinance/ClubFinanceDashboard'
 import { CommunicationsManager } from './admin/Communications/CommunicationsManager'
 import { ClubWhatsAppSetup } from './admin/Communications/WhatsAppConnectionPanel'
 import { TournamentCommunications } from './admin/Communications/TournamentCommunications'
-import { TournamentHQBrand } from './common/TournamentHQBrand'
+import { WorkspaceNavigation } from './admin/navigation/WorkspaceNavigation'
+import { adminTabs, memberships, navigation, type Workspace } from './admin/navigation/workspaces'
+import { CompetitionSelector } from './admin/CompetitionSelector'
 import '../styles/adminTournamentHQTheme.css'
 import '../styles/adminAppearance.css'
 
@@ -108,248 +95,6 @@ import {
     captureProductionIssue,
     installProductionTelemetry,
 } from '../services/productionTelemetry'
-
-type NavigationSectionId =
-    | 'overview'
-    | 'communications'
-    | 'competition'
-    | 'tools'
-    | 'operations'
-    | 'finance'
-    | 'content'
-    | 'platform'
-    | 'administration'
-
-type NavigationItem = {
-    module: AdminModule
-    icon: LucideIcon
-    featured?: boolean
-}
-
-type NavigationSection = {
-    id: NavigationSectionId
-    title: string
-    icon: LucideIcon
-    items: readonly NavigationItem[]
-}
-
-const navigationSections: readonly NavigationSection[] = [
-    {
-        id: 'overview',
-        title: 'Overview',
-        icon: LayoutDashboard,
-        items: [
-            {
-                module: 'Dashboard',
-                icon: LayoutDashboard,
-            },
-        ],
-    },
-    {
-        id: 'communications',
-        title: 'Communications',
-        icon: MessagesSquare,
-        items: [
-            {
-                module: 'Communications',
-                icon: MessagesSquare,
-                featured: true,
-            },
-            {
-                module: 'Customer Communications',
-                icon: Mail,
-            },
-            { module: 'Customer Support Centre', icon: MessagesSquare },
-        ],
-    },
-    {
-        id: 'competition',
-        title: 'Competition Setup',
-        icon: Trophy,
-        items: [
-            {
-                module: 'Organisations',
-                icon: Building2,
-            },
-            {
-                module: 'Club Profile & Website',
-                icon: Palette,
-            },
-            {
-                module: 'Competitions',
-                icon: Trophy,
-            },
-            {
-                module: 'Tournament Rules',
-                icon: ScrollText,
-                featured: true,
-            },
-            {
-                module: 'Seasons',
-                icon: CalendarDays,
-            },
-            {
-                module: 'Squad',
-                icon: Users,
-            },
-            {
-                module: 'Registrations',
-                icon: ClipboardList,
-            },
-            {
-                module: 'Trial Centre',
-                icon: UserPlus,
-                featured: true,
-            },
-            {
-                module: 'Clubs',
-                icon: Shield,
-            },
-            {
-                module: 'Teams',
-                icon: Users,
-            },
-            {
-                module: 'Competition Teams',
-                icon: Flag,
-            },
-            {
-                module: 'Groups',
-                icon: Layers3,
-            },
-            {
-                module: 'Venues',
-                icon: MapPin,
-            },
-            {
-                module: 'Sports Officials',
-                icon: Gavel,
-            },
-        ],
-    },
-    {
-        id: 'tools',
-        title: 'Tournament Tools',
-        icon: Sparkles,
-        items: [
-            {
-                module: 'AI Tournament Director',
-                icon: Bot,
-                featured: true,
-            },
-            {
-                module: 'Auto Fixture Generator',
-                icon: CalendarDays,
-            },
-        ],
-    },
-    {
-        id: 'operations',
-        title: 'Match Operations',
-        icon: CalendarDays,
-        items: [
-            {
-                module: 'Calendar',
-                icon: CalendarDays,
-            },
-            {
-                module: 'Fixtures',
-                icon: CalendarDays,
-            },
-            {
-                module: 'Match Centre',
-                icon: ClipboardList,
-                featured: true,
-            },
-            {
-                module: 'Results',
-                icon: BarChart3,
-            },
-            {
-                module: 'Goals',
-                icon: Target,
-            },
-        ],
-    },
-    {
-        id: 'finance',
-        title: 'Finance',
-        icon: Banknote,
-        items: [
-            {
-                module: 'Club Finance',
-                icon: Banknote,
-                featured: true,
-            },
-        ],
-    },
-    {
-        id: 'content',
-        title: 'Content & Commercial',
-        icon: Newspaper,
-        items: [
-            {
-                module: 'Sponsors',
-                icon: Handshake,
-            },
-            {
-                module: 'Articles',
-                icon: Newspaper,
-            },
-            {
-                module: 'Media',
-                icon: Image,
-            },
-            {
-                module: 'Enquiries',
-                icon: Mail,
-            },
-        ],
-    },
-    {
-        id: 'platform',
-        title: 'TournamentHQ Platform',
-        icon: Activity,
-        items: [
-            {
-                module: 'Platform Operations',
-                icon: Activity,
-            },
-        ],
-    },
-    {
-        id: 'administration',
-        title: 'Administration',
-        icon: CircleUserRound,
-        items: [
-            {
-                module: 'User Access',
-                icon: CircleUserRound,
-            },
-            { module: 'WhatsApp Setup', icon: MessagesSquare },
-        ],
-    },
-]
-
-const adminTabs: readonly AdminModule[] =
-    navigationSections.flatMap((section) =>
-        section.items.map((item) => item.module)
-    )
-
-const defaultExpandedSections: Record<
-    NavigationSectionId,
-    boolean
-> = {
-    overview: true,
-    communications: true,
-    competition: true,
-    tools: true,
-    operations: true,
-    finance: true,
-    content: false,
-    platform: true,
-    administration: true,
-}
 
 type AdminPortalProps = {
     profile: AdminProfile
@@ -639,7 +384,10 @@ function getSubscriptionSummary(
 
 export function AdminPortal(props: AdminPortalProps) {
     const { currentMembership, currentOrganisation, currentRole } = useOrganisation()
-    if (currentRole === 'delegated_admin') {
+    const own = currentMembership?.active && currentMembership.user_id===props.profile.id &&
+        currentMembership.organisation_id===currentOrganisation?.id && currentOrganisation?.status==='active'
+    if (!props.profile.active || (!own && !props.profile.isPlatformAdmin)) return <p>Access denied for the selected organisation.</p>
+    if (own && currentRole === 'delegated_admin') {
         if (!currentMembership || currentOrganisation?.organisation_type !== 'competition_organiser') {
             return <p>Access denied for the selected organisation.</p>
         }
@@ -651,7 +399,7 @@ export function AdminPortal(props: AdminPortalProps) {
             </section>
         )
     }
-    return <OperationalAdminPortal {...props} />
+    return <OperationalAdminPortal key={props.profile.id+currentOrganisation?.id} {...props} />
 }
 
 function DelegatedDashboard({ organisationId }: { organisationId: string }) {
@@ -705,11 +453,6 @@ function OperationalAdminPortal({
         articleCreateRequestKey,
         setArticleCreateRequestKey,
     ] = useState(0)
-
-    const [
-        expandedSections,
-        setExpandedSections,
-    ] = useState(defaultExpandedSections)
 
     const [dbTeams, setDbTeams] =
         useState<DbTeam[]>([])
@@ -807,8 +550,13 @@ function OperationalAdminPortal({
         // Preserve a selected club on first visit after the workspace upgrade.
         return preference ? preference === 'platform' : profile.currentOrganisation.organisation_type !== 'club'
     })
-    const platformWorkspaceActive = platformWorkspace && effectiveProfile.isPlatformAdmin
-    const workspaceMembership = organisationAccess.find(access => access.organisation.id === currentOrganisation?.id)?.membership
+    const authorised = memberships(organisationAccess, effectiveProfile.id)
+    const workspaceMembership = authorised.find(access => access.organisation.id === currentOrganisation?.id)?.membership
+    const platformWorkspaceActive = effectiveProfile.isPlatformAdmin && (platformWorkspace || !workspaceMembership)
+    const choices: {id:string;name:string;kind:Workspace}[] = authorised.map(({organisation:o})=>({
+        id:o.id,name:o.name,kind:o.organisation_type==='club'?'club':'tournament'
+    }))
+    if(effectiveProfile.isPlatformAdmin)choices.unshift({id:'platform',name:'TournamentHQ Platform',kind:'platform'})
     const canUseModule = useCallback(
         (module: AdminModule) => {
             if (module === 'Customer Support Centre') return platformWorkspaceActive
@@ -879,7 +627,7 @@ function OperationalAdminPortal({
             effectiveProfile.currentOrganisation.slug,
         )
 
-    const visibleTabs = useMemo(
+    const visibleTabs = useMemo<AdminModule[]>(
         () =>
             adminTabs.filter((tab) => {
                 if (
@@ -889,13 +637,13 @@ function OperationalAdminPortal({
                     return false
                 }
 
-                return canUseModule(
-                    tab,
-                )
+                if (!isClub && tab==='Club Profile & Website') return false
+                if (isClub && !platformWorkspaceActive && (tab==='Venues'||tab==='Organisations')) return false
+                return canUseModule(tab)
             }),
         [
             canUseModule,
-            subscriptionAccessLocked, platformWorkspaceActive,
+            subscriptionAccessLocked, platformWorkspaceActive, isClub,
         ]
     )
 
@@ -914,62 +662,9 @@ function OperationalAdminPortal({
     const notifications = useAdminNotifications(effectiveProfile.id, notificationAccess, clubNotificationId, platformNotificationAccess)
     const [notificationTarget, setNotificationTarget] = useState<AdminNotification | null>(null)
 
-    const visibleNavigationSections =
-        useMemo(
-            () =>
-                navigationSections
-                    .map((section) => ({
-                        ...section,
-                        title:
-                            platformWorkspaceActive && section.id === 'competition' ? 'Organisation Management'
-                                : isClub && section.id === 'competition' ? 'Club Setup'
-                                : isClub && section.id === 'administration' ? 'Club Administration'
-                                : section.title,
-                        icon:
-                            isClub && section.id === 'competition'
-                                ? Shield
-                                : section.icon,
-                        items: section.items.filter(
-                            (item) => {
-                                if (
-                                    !platformWorkspaceActive && isClub &&
-                                    item.module ===
-                                    'Organisations'
-                                ) {
-                                    return false
-                                }
-
-                                if (
-                                    !isClub &&
-                                    item.module ===
-                                    'Club Profile & Website'
-                                ) {
-                                    return false
-                                }
-
-                                if (
-                                    isClub &&
-                                    item.module === 'Venues'
-                                ) {
-                                    return false
-                                }
-
-                                return visibleTabs.includes(
-                                    item.module
-                                )
-                            }
-                        ),
-                    }))
-                    .filter(
-                        (section) =>
-                            section.items.length > 0
-                    ),
-            [
-                isClub,
-                platformWorkspaceActive,
-                visibleTabs,
-            ]
-        )
+    const kind = platformWorkspaceActive ? 'platform' : isClub ? 'club' : 'tournament'
+    const context = platformWorkspaceActive ? 'platform' : currentOrganisation?.id
+    const tree = navigation(kind, visibleTabs, currentOrganisation?.participant_terminology)
 
     useEffect(() => {
         if (
@@ -983,29 +678,6 @@ function OperationalAdminPortal({
         activeTab,
         visibleTabs,
     ])
-
-    useEffect(() => {
-        const activeSection =
-            navigationSections.find(
-                (section) =>
-                    section.items.some(
-                        (item) =>
-                            item.module ===
-                            activeTab
-                    )
-            )
-
-        if (!activeSection) {
-            return
-        }
-
-        setExpandedSections(
-            (current) => ({
-                ...current,
-                [activeSection.id]: true,
-            })
-        )
-    }, [activeTab])
 
     useEffect(() => {
         setActiveTab('Dashboard')
@@ -1575,6 +1247,7 @@ function OperationalAdminPortal({
             return
         }
 
+        if (platformWorkspaceActive) return
         void Promise.all([
             loadTeams(),
             loadOrganisationStats(),
@@ -1586,12 +1259,12 @@ function OperationalAdminPortal({
         loadTeams,
         loadOrganisationStats,
         loadEnquiryCount,
-        loadBillingSummary,
+        loadBillingSummary, platformWorkspaceActive,
     ])
 
     useEffect(() => {
-        void loadCompetitionStats()
-    }, [loadCompetitionStats])
+        if(!platformWorkspaceActive) void loadCompetitionStats()
+    }, [loadCompetitionStats,platformWorkspaceActive])
 
     const organisationStatItems =
         useMemo(() => {
@@ -2027,18 +1700,6 @@ function OperationalAdminPortal({
         } finally {
             setBillingPortalLoading(false)
         }
-    }
-
-    function toggleSection(
-        sectionId: NavigationSectionId
-    ) {
-        setExpandedSections(
-            (current) => ({
-                ...current,
-                [sectionId]:
-                    !current[sectionId],
-            })
-        )
     }
 
     function renderActiveModule() {
@@ -2625,14 +2286,45 @@ function OperationalAdminPortal({
         )
     }
 
+    function switchWorkspace(target:string) {
+        if (!choices.some(choice=>choice.id===target) || target===context) return
+        if (registrationDraft && !window.confirm('Switch workspace and leave the registration draft?')) return
+        if (effectiveProfile.isPlatformAdmin) {
+            sessionStorage.setItem('thq-admin-workspace',target==='platform'?'platform':'organisation')
+        }
+        if(target!=='platform' && target!==currentOrganisation.id) {
+            switchOrganisation(target)
+            return
+        }
+        setNotificationTarget(null)
+        setRegistrationCommunication(undefined)
+        setActiveTab('Dashboard')
+        setPlatformWorkspace(target==='platform')
+    }
+
     return (
-        <section
-            id="admin"
-            className="min-h-screen bg-[var(--thq-admin-background)] px-4 py-8 font-sans text-[var(--thq-admin-text)] sm:px-6 lg:px-8"
-        >
-            <div className="mx-auto w-full max-w-[1600px]">
+        <section id="admin" className="min-h-screen bg-[var(--thq-admin-background)] font-sans text-[var(--thq-admin-text)]">
+            <div className="wn-shell">
+                <WorkspaceNavigation key={JSON.stringify([effectiveProfile.id,context,visibleTabs,choices.map(c=>c.id)])}
+                    tree={tree} kind={kind} context={context} current={activeTab} user={effectiveProfile.id}
+                    name={platformWorkspaceActive?'TournamentHQ Platform':currentOrganisation.name}
+                    logo={platformWorkspaceActive?null:currentOrganisation.logo_url}
+                    choices={choices} switchTo={switchWorkspace}
+                    select={id=>{if(visibleTabs.includes(id))setActiveTab(id)}}
+                    badges={{
+                        Registrations:{count:pendingRegistrations??0,label:'pending applications'},
+                        'Customer Communications':{count:notifications.platformUnread,label:'unread notifications'},
+                        Communications:{count:clubNotificationId?notifications.clubUnread:0,label:'unread club notifications'},
+                        Enquiries:{count:enquiryCount,label:'enquiries'},
+                    }}
+                    footer={<>
+                        <strong>{formatAdminRole(activeRole,platformWorkspaceActive,organisationType)}</strong>
+                        <div>{effectiveProfile.email}</div>
+                        {!platformWorkspaceActive && canViewBillingDetails && <div>{formatSubscriptionPlan(subscriptionPlan)} / {formatSubscriptionStatus(subscriptionStatus)}</div>}
+                    </>}/>
+                <div className="wn-content">
                 <AdminHeader profile={effectiveProfile} onLogout={onLogout}
-                    compact={platformWorkspaceActive || activeTab === 'Customer Support Centre'}
+                    compact
                     notifications={notificationAccess && <AdminNotificationBell feed={notifications} userId={effectiveProfile.id} open={row => {
                         if (row.kind === 'support.case.updated' && row.scope === 'platform' && platformWorkspaceActive) {
                             setNotificationTarget({ ...row })
@@ -2645,252 +2337,14 @@ function OperationalAdminPortal({
                             setActiveTab(row.kind.startsWith('communications.club.template.') && visibleTabs.includes('WhatsApp Setup') ? 'WhatsApp Setup' : 'Communications')
                         }
                     }} />} />
-                {effectiveProfile.isPlatformAdmin && <label className="my-3 flex flex-wrap items-center gap-3">Active workspace
-                    <select className="min-w-0 max-w-full rounded border border-lime-900 bg-[#152016] p-2" value={platformWorkspaceActive ? 'platform' : currentOrganisation?.id}
-                        onChange={event => {
-                            const target = event.target.value
-                            sessionStorage.setItem('thq-admin-workspace', target === 'platform' ? 'platform' : 'organisation')
-                            setNotificationTarget(null); setActiveTab('Dashboard'); setPlatformWorkspace(target === 'platform')
-                            if (target !== 'platform') switchOrganisation(target)
-                        }}>
-                        <option value="platform">TournamentHQ Platform</option>
-                        {organisationAccess.map(access => <option key={access.organisation.id} value={access.organisation.id}>{access.organisation.name}{access.organisation.organisation_type === 'club' ? ' (Club Management)' : ' (Tournament Administration)'}</option>)}
-                    </select>
-                </label>}
-
-                {!platformWorkspaceActive && activeTab !== 'Customer Support Centre' && <div className="mt-4 flex flex-col gap-4 rounded-2xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="min-w-0">
-                        <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--thq-admin-accent)]">
-                            Public Website
-                        </p>
-
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <strong className="truncate text-sm text-white sm:text-base">
-                                {currentOrganisation.name}
-                            </strong>
-
-                            {currentCompetition && (
-                                <>
-                                    <span
-                                        className="hidden text-slate-600 sm:inline"
-                                        aria-hidden="true"
-                                    >
-                                        •
-                                    </span>
-
-                                    <span className="truncate text-sm text-slate-400">
-                                        {currentCompetition.name}
-                                    </span>
-                                </>
-                            )}
-                        </div>
-                    </div>
-
-                    <a
-                        href={publicSiteUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--thq-admin-accent)] px-5 py-3 text-sm font-black text-[var(--thq-admin-on-accent)] transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-[var(--thq-admin-accent)] focus:ring-offset-2 focus:ring-offset-[var(--thq-admin-background)]"
-                        aria-label="Open the public website in a new tab"
-                    >
-                        <ExternalLink className="h-4 w-4" />
-                        View Public Site
+                {!platformWorkspaceActive && <div className="wn-toolbar">
+                    <strong className="truncate" title={currentOrganisation.name}>{currentOrganisation.name}</strong>
+                    {!isClub&&<CompetitionSelector/>}
+                    <a href={publicSiteUrl} target="_blank" rel="noreferrer" aria-label="Open the public website in a new tab">
+                        <ExternalLink size={16}/> View Public Site
                     </a>
                 </div>}
-
-                <p className="mt-4 max-w-3xl text-sm leading-6 text-[var(--thq-admin-muted)] sm:text-base">
-                    Your portal access is limited
-                    to the modules required for
-                    your assigned operational role.
-                </p>
-
-                <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)]">
-                    <aside className="w-full overflow-hidden rounded-3xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] shadow-2xl shadow-black/20">
-                        <div className="border-b border-[color:var(--thq-admin-border)] px-5 py-5">
-                            <TournamentHQBrand
-                                variant="compact"
-                                size="sm"
-                                className="max-w-[170px]"
-                            />
-
-                            <strong className="mt-3 block text-lg leading-6 text-white">
-                                {platformWorkspaceActive ? 'Platform Administration' : isClub
-                                    ? 'Club Administration'
-                                    : 'Competition Administration'}
-                            </strong>
-
-                            <span className="mt-2 block text-sm text-slate-400">
-                                {formatAdminRole(
-                                    activeRole,
-                                    platformWorkspaceActive,
-                                    isClub ? 'club' : 'competition_organiser',
-                                )}
-                            </span>
-
-                            {canViewBillingDetails && (
-                                <div className="mt-3 flex flex-wrap gap-2">
-                                    <span className="inline-flex items-center rounded-full border border-[color:var(--thq-admin-border)] bg-black/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em] text-[var(--thq-admin-text)]">
-                                        {formatSubscriptionPlan(
-                                            subscriptionPlan,
-                                        )}
-                                    </span>
-
-                                    <span
-                                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em] ${getSubscriptionStatusClasses(
-                                            subscriptionStatus,
-                                        )}`}
-                                    >
-                                        {formatSubscriptionStatus(
-                                            subscriptionStatus,
-                                        )}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-
-                        <nav
-                            aria-label="Administration modules"
-                            className="space-y-2 px-3 py-4"
-                        >
-                            {visibleNavigationSections.map(
-                                (section) => {
-                                    const SectionIcon =
-                                        section.icon
-
-                                    const isExpanded =
-                                        expandedSections[
-                                            section.id
-                                            ]
-
-                                    return (
-                                        <section
-                                            key={
-                                                section.id
-                                            }
-                                            className="overflow-hidden rounded-2xl border border-lime-900/40 bg-black/10"
-                                        >
-                                            <button
-                                                type="button"
-                                                className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left text-xs font-bold uppercase tracking-[0.12em] text-slate-400 transition hover:bg-lime-400/5 hover:text-lime-300"
-                                                aria-expanded={
-                                                    isExpanded
-                                                }
-                                                onClick={() =>
-                                                    toggleSection(
-                                                        section.id
-                                                    )
-                                                }
-                                            >
-                                                <span className="flex min-w-0 items-center gap-2.5">
-                                                    <SectionIcon className="h-4 w-4 shrink-0 text-lime-400" />
-
-                                                    <span className="truncate">
-                                                        {
-                                                            section.title
-                                                        }
-                                                    </span>
-                                                </span>
-
-                                                <ChevronDown
-                                                    className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
-                                                        isExpanded
-                                                            ? 'rotate-180'
-                                                            : ''
-                                                    }`}
-                                                />
-                                            </button>
-
-                                            {isExpanded && (
-                                                <div className="space-y-1 border-t border-lime-900/30 p-2">
-                                                    {section.items.map(
-                                                        (
-                                                            item
-                                                        ) => {
-                                                            const ItemIcon =
-                                                                item.icon
-
-                                                            const isActive =
-                                                                activeTab ===
-                                                                item.module
-
-                                                            const isFeatured =
-                                                                item.featured
-
-                                                            return (
-                                                                <button
-                                                                    key={
-                                                                        item.module
-                                                                    }
-                                                                    type="button"
-                                                                    className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
-                                                                        isActive
-                                                                            ? 'bg-[var(--thq-admin-accent)] text-[var(--thq-admin-on-accent)] shadow-lg shadow-black/20'
-                                                                            : isFeatured
-                                                                                ? 'border border-[color:var(--thq-admin-border)] bg-[color:var(--thq-admin-border)] text-[var(--thq-admin-text)] hover:brightness-110'
-                                                                                : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                                                                    }`}
-                                                                    onClick={() =>
-                                                                        setActiveTab(
-                                                                            item.module
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <ItemIcon
-                                                                        className={`h-4.5 w-4.5 shrink-0 ${
-                                                                            isActive
-                                                                                ? 'text-[var(--thq-admin-on-accent)]'
-                                                                                : isFeatured
-                                                                                    ? 'text-[var(--thq-admin-accent)]'
-                                                                                    : 'text-slate-500'
-                                                                        }`}
-                                                                    />
-
-                                                                    <span className="min-w-0 flex-1">
-                                                                        {item.module === 'Communications'
-                                                                            ? isClub ? 'Communications Centre' : 'Tournament Communications'
-                                                                            : item.module === 'Customer Communications'
-                                                                                ? 'Platform Communications'
-                                                                                : item.module}
-                                                                    </span>
-
-                                                                    {item.module === 'Registrations' && Boolean(pendingRegistrations) &&
-                                                                        <span className="ml-auto rounded-full bg-lime-300 px-2 text-xs text-black" aria-label={pendingRegistrations + ' pending applications'}>{pendingRegistrations}</span>}
-                                                                    {item.module === 'Customer Communications' && notifications.platformUnread > 0 &&
-                                                                        <span className="rounded-full bg-lime-300 px-2 text-xs font-bold text-black"
-                                                                            aria-label={notifications.platformUnread + ' unread notifications'}>{notifications.platformUnread}</span>}
-                                                                    {item.module === 'Communications' && isClub && notifications.clubUnread > 0 &&
-                                                                        <span className="rounded-full bg-lime-300 px-2 text-xs font-bold text-black"
-                                                                            aria-label={notifications.clubUnread + ' unread club notifications'}>{notifications.clubUnread}</span>}
-                                                                    {item.module ===
-                                                                        'Enquiries' &&
-                                                                        enquiryCount >
-                                                                        0 && (
-                                                                            <span
-                                                                                className={`inline-flex min-w-6 items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold ${
-                                                                                    isActive
-                                                                                        ? 'bg-black/15 text-[var(--thq-admin-on-accent)]'
-                                                                                        : 'bg-[var(--thq-admin-accent)] text-[var(--thq-admin-on-accent)]'
-                                                                                }`}
-                                                                            >
-                                                                                {
-                                                                                    enquiryCount
-                                                                                }
-                                                                            </span>
-                                                                        )}
-                                                                </button>
-                                                            )
-                                                        }
-                                                    )}
-                                                </div>
-                                            )}
-                                        </section>
-                                    )
-                                }
-                            )}
-                        </nav>
-                    </aside>
-
-                    <main className={['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? 'order-first min-w-0 lg:order-none' : 'min-w-0'}>
+                <main id="workspace-content" className="min-w-0 pt-3" tabIndex={-1}>
                         {['Customer Communications', 'Customer Support Centre'].includes(activeTab) ? renderActiveModule() : (
                             <CompetitionRulesGate profile={effectiveProfile}>
                                 {currentOrganisation && visibleTabs.includes('Registrations') &&
