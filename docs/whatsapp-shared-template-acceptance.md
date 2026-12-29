@@ -1,6 +1,6 @@
 # WhatsApp shared catalogue review
 
-Production reference is 57acfce. Read-only Supabase evidence showed Communications v106 with JWT verification, WhatsApp webhook v59 and zero active WhatsApp cron jobs. No deployment, provider mutation, template submission or send was performed.
+Initial service inventory was taken at 57acfce. Integrated review uses main 273ea02. Read-only Supabase evidence showed Communications v106 with JWT verification, WhatsApp webhook v59 and zero active WhatsApp cron jobs. No deployment, provider mutation, template submission or send was performed.
 
 ## Account readiness
 
@@ -27,7 +27,7 @@ The review branch is based on main `273ea022070d82a7974ad1bd29927bdbea6108ae`. T
 
 Migration 126 starts with no shared sender assignments. A shared inbound text needs a quoted outbound provider message ID, the same configured WABA and sender number, the same recipient, one matching delivery, and an active assigned organisation. A bare reply is left unassigned even if only one tenant has previously messaged that phone. The audit stores the outcome and, for routed replies, the delivery reference. Unassigned receipts keep neither message text nor the sender telephone number. A duplicate webhook cannot change the first routing decision. Customer-owned inbound uses its dedicated phone and WABA and does not require a quote. The tenant inbox retains active membership and existing staff permission checks. A shared-enabled inbox displays received messages but exposes no reply controls.
 
-Acceptance uses the real reviewed migration on a minimal disposable PGlite schema and the signed webhook handler with a mocked Supabase API. It does not verify live Meta delivery, shared sender provisioning, full-ledger compatibility or production inbox behaviour. Before release, verify the migration number and prerequisites against current main, agree retention for unassigned audit metadata, rehearse the combined ledger, verify Webhook and Communications on the same schema, and review explicit assignments. No change to Finance payment request code or live WhatsApp behaviour is part of this review.
+The original reduced-schema checks are supplemented below by a current cumulative schema rehearsal and authenticated local inbox evidence. Live Meta and production inbox behaviour remain unverified.
 
 Organisation connection loading now applies the same sender resolution guard as template inventory. It uses only the recorded managed or customer-owned binding and rejects a foreign, missing or reserved platform binding. This covers dedicated organisation bindings. Shared-number inbound correlation remains outside this increment. The catalogue now filters sample previews by Registration, Finance, Club activity and Tournament. Chromium passed at 390 and 1440 px using distinct mocked WABAs, and 27 focused Deno checks passed. These catalogue previews use fictional data; they do not establish live recipient eligibility or workflow dispatch.
 
@@ -36,23 +36,40 @@ The candidate now displays Meta credential expiry and the configured application
 | ID | Disposition |
 | --- | --- |
 | WA-01 | Partial. Redacted live local inventory and deployed versions verified. Meta UI confirmed the connected sender and empty current inventory. Application credential and webhook subscription remain unverified. |
-| WA-02 | Partial. Existing per-organisation binding and fail-closed routing retained. Managed account assignment and shared WABA use not accepted. |
+| WA-02 | Local inbound passed for two shared organisations, dedicated managed and dedicated customer-owned fixtures. No live binding or outbound permission established. |
 | WA-03 | Mocked pass. Same definition compared independently for two WABAs with approved and pending outcomes. |
 | WA-04 | Mocked partial pass. Failed pagination and incomplete results rejected; no real Meta read. |
 | WA-05 | Mocked partial pass. Exact content and category conflict covered. Compatibility for alternate names and all provider component types remains outstanding. |
 | WA-06 | Existing explicit submission and durable revision claim preserved. Mocked provider contracts passed; no template submission performed. |
-| WA-07 | Historical rows verified and preserved. Reconnect, binding revision and stale queue acceptance remain open. |
+| WA-07 | Local duplicate preserved original body, provider time and WABA. Missing and mismatched historical WABA were unmatched. Reconnect, stale queue and reassignment remain unaccepted. |
 | WA-08 | Implemented as read-only draft views for both sender models in the existing Finance composer. The views use the same draft definition and authorized current request, with separate sender attribution. Live sender verification and approval remain open. |
 | WA-09 | Mocked template eligibility pass for pending, rejected, stale, paused and changed category. Post-preview binding and recipient changes are not fully covered. |
 | WA-10 | Focused browser pass for both read-only draft views. They show the authorized balance and due date and suppress an already pending claim. No provider calls, raw links, request issuance, sends or payment writes. Live approved URL-button binding and dispatch remain open. |
 | WA-11 | Source reviewed. Registration outcome matching, verified RSVP rules and fixture variable resolution are existing contracts. No new workflow dispatch added. End-to-end integration not rerun. |
-| WA-12 | Mocked inbox handler pass for both sender models, with cross-organisation and inactive-profile denial, invalid session rejection, and scoping of both inbox reads. No production access or sends exercised. |
+| WA-12 | Local signed-in pass. Four users, including a competition manager, received only their own histories. Cross-club, invalid session, revoked membership and direct private-table reads denied. Three browser models checked. |
 | WA-13 | Open for end-to-end delivery and retry across both models. |
-| WA-14 | Signed webhook mocks and disposable PostgreSQL passed quoted cross-organisation routing, duplicate denial, unassigned receipts, dedicated WABA routing, provider timestamps, media metadata and preservation of recorded WABA. Platform STOP handoff verified with a mocked webhook. Live delivery remains unverified. |
+| WA-14 | Signed webhook mocks plus disposable SQL passed. Duplicate platform STOP disabled the preference once with one audit record. Verified timestamp, media metadata, future clock rejection for reply windows and unassigned isolation. Tenant STOP automation remains open. |
 | WA-15 | Partial. Actual catalogue rendered at 1440 and 390 with separate synthetic WABA states. Full visual acceptance of all eight reference states, setup and both payment previews is outstanding. |
-| WA-16 | Focused Deno tests, Chromium case and frontend build passed. No AdminPortal or navigation changes. Full suite and repository-wide diagnostic comparison were not rerun. |
+| WA-16 | Local Auth, REST and browser acceptance added. Focused Deno tests, Chromium case and frontend build passed. No AdminPortal or navigation changes. Full suite and repository-wide diagnostic comparison were not rerun. |
 | WA-17 | Review only. Migration 126 applied to the disposable schema-only baseline through 125. Apply the migration before the matching Communications and webhook changes in any separately approved rollout. No sender assignments, Meta mutations or deployment. |
 
 Provider policy requires recipient opt-in and approved templates for business-initiated platform conversations. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/).
 
 The deployed customer readiness action can record a permission milestone after a successful check. It was not invoked for the read-only review. Application grants and subscription still require a verified GET-only diagnostic using the existing application credential. An operator session and a Connected sender do not establish either. Historical definitions remain available in the archive. If authorised access to the original WABA is restored, compare its live inventory to the archived definitions. Otherwise, prepare drafts from the archive for the current WABA, review each name, language, category and component layout, and submit only with separate approval. Approval on the historical WABA does not transfer.
+
+## Local authenticated evidence on d705fec
+
+All six original patches through c2b8767 are patch-equivalent on d15fe0c, based on Navigation v2 main 273ea02. The follow-up d705fec restores provider time and media handling and records the WABA on new messages. No Navigation, Finance ledger or Registration migration changes in this acceptance increment.
+
+- Loaded the schema-only reference of the 128-entry ledger through 125 with local Supabase bootstrap objects, 185 public tables, zero users and zero organisations. Applied only 126. Existing receipt time and media columns were retained. Bindings and routing receipts started empty. This verifies the cumulative schema and permissions, not chronological replay, a customer-data restore, hosted Auth configuration or scheduler behaviour.
+- Local GoTrue password sessions called the actual Communications request handler through local Auth and PostgREST. Two shared tenants used the same phone and recipient. A third used business_app and a fourth platform onboarding. Each saw exactly one own incoming and one own historical delivery. Four foreign reads and a revoked session were denied with 403, an invalid session with 401. REST exposed no private reply, receipt or binding rows to those users.
+- Local Chrome mounted ClubWhatsAppInbox using the real client and a loopback adapter permitting only whatsapp_club_inbox. Shared received its own text with New message absent. The dedicated managed and customer-owned fixtures retained New message. No composer was invoked. No orphan STOP appeared. This is component acceptance, not a deployed Edge gateway or handset test.
+- Reproduction uses tests/whatsapp/inboxLocalAcceptance.ts on a fresh synthetic thq-wa126-auth stack at loopback port 48121 after the cumulative schema and 126. Supply only local URL, anon and service keys via the Supabase environment. Run deno run --cached-only --no-lock --allow-net=127.0.0.1:48121 --allow-run=docker --allow-env tests/whatsapp/inboxLocalAcceptance.ts from the worktree. The signed-in checks and extra rollback SQL were executed separately before consolidation. The test creates synthetic rows. Dispose of that stack afterwards. Browser observations were a separate focused run.
+
+### Release decisions
+
+Retain the proposed 90-day unassigned metadata ceiling for owner review only. Treat provider IDs as restricted identifiers. No tenant browsing, automatic forwarding or body recovery. Investigate using aggregate outcomes first. Settle late-retry suppression and audit any authorised retention exceptions before enabling deletion. No scheduled cleanup exists in 126. An unassigned STOP cannot identify a club. Do not enable shared sending until a reviewed sender-wide suppression process can prevent further contact without assigning the reply to a tenant.
+
+Dedicated managed outbound remains conditional. The organisation binding, active staff permission, reserved sender exclusions, activation, consent and stored contact exclusions must all pass. The selected name and language must be on the current WABA's approved Utility list. Locally tracked templates also require a sendable state and matching components. Existing provider-only approvals and the missing-workspace-table fallback can still enter the ordinary list. If managed use requires a club-specific reviewed allowlist, enforce that before activation. Revalidate the binding revision, exact template, recipient and opt-out at dispatch. A shared inbound binding alone grants no outbound authority. No live sender, template inventory, provider subscription or end-to-end dispatch was verified.
+
+Before promotion repeat ledger drift and service-version checks. Preserve all historical attribution. Coordinate the migration, webhook, Communications and UI as one release. On regression stop dispatch and revert service/UI changes to compatible versions, retaining receipt history and keeping inbound assignments disabled until revalidated.
