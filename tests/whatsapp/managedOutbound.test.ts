@@ -38,7 +38,9 @@ Deno.test('shared sender requires the explicit workspace grant and the exact app
                 if (filters.get('organisation_id') !== 'club' || filters.get('waba_id') !== '10') return {data:null,error:null}
                 if (table === 'managed_whatsapp_inbound_bindings') return {data:{outbound_active:true},error:null}
                 if (table === 'whatsapp_workspace_templates') return {data:{
-                    id:'template',revision:1,draft,provider_id:'30',provider_state:'APPROVED',provider_category:'UTILITY',needs_sync:false,
+                    id:'template',revision:1,name:draft.name,locale:draft.locale,draft,provider_id:'30',
+                    provider_state:'APPROVED',provider_category:'UTILITY',needs_sync:false,
+                    local_state:'submitted',synced_at:new Date().toISOString(),
                 },error:null}
                 check(table === 'managed_whatsapp_template_authorisations')
                 check(filters.get('phone_number_id') === '20' && filters.get('template_revision') === 1)

@@ -40,8 +40,8 @@ export type WhatsAppCustomerReadiness = {
 }
 export const whatsAppConnectionService = {
     status: (organisationId: string, competitionId?: string) => communicationsService.whatsAppAction<WhatsAppConnectionStatus>(organisationId, 'whatsapp_status', { competitionId }),
-    templates: async (organisationId: string, competitionId?: string): Promise<WhatsAppTemplate[]> => {
-        const result = await communicationsService.whatsAppAction<{ templates: WhatsAppTemplate[] }>(organisationId, 'whatsapp_templates', { competitionId })
+    templates: async (organisationId: string, competitionId?: string, whatsappSenderModel?: 'managed_shared'): Promise<WhatsAppTemplate[]> => {
+        const result = await communicationsService.whatsAppAction<{ templates: WhatsAppTemplate[] }>(organisationId, 'whatsapp_templates', { competitionId, whatsappSenderModel })
         return result.templates
     },
     customerReadiness: (organisationId: string, competitionId?: string) =>

@@ -91,6 +91,8 @@ export type SendCommunicationInput = {
     registrationLinkId?: string
     registrationConsentConfirmed?: boolean
     whatsappConsentConfirmed?: boolean
+    whatsappSenderModel?: 'managed_shared'
+    whatsappOperationId?: string
     whatsappTemplate?: { name: string; language: string; parameters: Record<string, string> }
     recipients: CommunicationRecipientDraft[]
     subject?: string | null
@@ -111,6 +113,7 @@ export type SendCommunicationResult = {
 }
 
 export type CommunicationProviderStatus = {
+    sharedAvailable?: boolean
     registrationInvitationsEnabled?: boolean
     connected?: boolean
     activationRequired?: boolean

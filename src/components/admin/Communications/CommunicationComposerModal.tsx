@@ -8,6 +8,7 @@ import {
     type ReactNode,
     useEffect,
     useMemo,
+    useRef,
     useState,
 } from 'react'
 import {
@@ -45,6 +46,7 @@ export type CommunicationComposerModalProps = {
     recipientControls?: ReactNode
     initialMessageBody?: string
     fixedChannel?: CommunicationChannel
+    initialWhatsAppSenderModel?: 'dedicated' | 'managed_shared'
     onClose: () => void
     onSent?: (result: SendCommunicationResult) => void
 }
@@ -190,6 +192,7 @@ function DeliveryComposer({
     title = 'Send message',
     initialMessageBody = '',
     fixedChannel,
+    initialWhatsAppSenderModel = 'dedicated',
     onClose,
     onSent,
 }: CommunicationComposerModalProps) {
@@ -230,9 +233,24 @@ function DeliveryComposer({
     const [whatsAppParameters, setWhatsAppParameters] = useState<Record<string, string>>({})
     const [whatsAppConsent, setWhatsAppConsent] = useState(false)
     const [whatsAppLoading, setWhatsAppLoading] = useState(false)
+    const [senderModel, setSenderModel] = useState(initialWhatsAppSenderModel)
+    const sharedOperation = useRef<string | null>(null)
+    const sharedAvailable = !registrationDraft && !competitionId && (!sourceType || ['manual_message','general_operational_message'].includes(sourceType)) &&
+        suppliedRecipients.length === 1 && Boolean(suppliedRecipients[0].contactId) &&
+        providers.some(item => item.channel === 'whatsapp' && item.sharedAvailable)
+    const sharedRequested = selectedChannel === 'whatsapp' && senderModel === 'managed_shared'
+    const usesSharedWhatsApp = sharedRequested && sharedAvailable
     const selectedWhatsAppTemplate = whatsAppTemplates.find((item) => `${item.name}|${item.language}` === whatsAppTemplateKey) ?? null
     const expectedRegistrationTemplate = registrationDraft?.correction ? registrationCorrectionTemplate : registrationInvitationTemplate
-    const usesClubWhatsApp = selectedChannel === 'whatsapp' && providers.some((item) => item.channel === 'whatsapp' && item.provider === 'meta')
+    const usesClubWhatsApp = selectedChannel === 'whatsapp' && (sharedRequested ? usesSharedWhatsApp :
+        providers.some((item) => item.channel === 'whatsapp' && item.provider === 'meta'))
+    const managedReviewIncomplete = usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppConsent ||
+        whatsAppTemplateFields(selectedWhatsAppTemplate).some(field => !whatsAppParameters[field]?.trim()))
+
+    useEffect(() => {
+        setSenderModel(initialWhatsAppSenderModel)
+        sharedOperation.current = null
+    }, [open, organisationId, competitionId, initialWhatsAppSenderModel])
 
     useEffect(() => {
         if (!open || !usesClubWhatsApp) return
@@ -244,14 +262,17 @@ function DeliveryComposer({
         setWhatsAppConsent(false)
         setWhatsAppFixtures([])
         setWhatsAppFixtureId('')
-        void Promise.all([whatsAppConnectionService.templates(organisationId, competitionId), registrationDraft ? Promise.resolve([]) : loadWhatsAppFixtures(organisationId, competitionId)]).then(([items, fixtures]) => {
+        void Promise.all([
+            whatsAppConnectionService.templates(organisationId, competitionId, usesSharedWhatsApp ? 'managed_shared' : undefined),
+            registrationDraft || usesSharedWhatsApp ? Promise.resolve([]) : loadWhatsAppFixtures(organisationId, competitionId),
+        ]).then(([items, fixtures]) => {
             if (active) {
                 setWhatsAppTemplates(items)
                 const template = registrationDraft ? items.find(item =>
                     item.name === expectedRegistrationTemplate.name && item.language === expectedRegistrationTemplate.language &&
                     item.category === 'UTILITY' && item.components.filter(part => part.type.toUpperCase() === 'BODY').length === 1 &&
                     item.components.find(part => part.type.toUpperCase() === 'BODY')?.text === expectedRegistrationTemplate.components[0].text)
-                    : fixtureUpdateTemplate(items)
+                    : usesSharedWhatsApp ? null : fixtureUpdateTemplate(items)
                 if (template && invitation && registrationDraft) setWhatsAppParameters({
                     ...invitation.whatsappParameters, 'body:3': registrationDraft.team + ' (' + registrationDraft.season + ')',
                 })
@@ -262,7 +283,7 @@ function DeliveryComposer({
             if (active) setError(caught instanceof Error ? caught.message : 'Unable to load approved WhatsApp templates.')
         }).finally(() => { if (active) setWhatsAppLoading(false) })
         return () => { active = false }
-    }, [open, organisationId, competitionId, usesClubWhatsApp, registrationDraft, invitation, expectedRegistrationTemplate])
+    }, [open, organisationId, competitionId, usesClubWhatsApp, usesSharedWhatsApp, registrationDraft, invitation, expectedRegistrationTemplate])
 
     useEffect(() => {
         if (!open) return
@@ -346,7 +367,7 @@ function DeliveryComposer({
     )
 
     const previewBody = usesClubWhatsApp
-        ? selectedWhatsAppTemplate ? previewWhatsAppTemplate(selectedWhatsAppTemplate, whatsAppParameters) : registrationDraft ? messageBody.trim() : 'Select a fixture to preview its update.'
+        ? selectedWhatsAppTemplate ? previewWhatsAppTemplate(selectedWhatsAppTemplate, whatsAppParameters) : registrationDraft ? messageBody.trim() : usesSharedWhatsApp ? 'Choose an approved template to preview.' : 'Select a fixture to preview its update.'
         : selectedTemplate
         ? renderTemplate(
             selectedTemplate.bodyTemplate,
@@ -357,9 +378,13 @@ function DeliveryComposer({
     function providerFor(
         channel: CommunicationChannel,
     ): CommunicationProviderStatus | undefined {
-        return providers.find(
+        const provider = providers.find(
             (provider) => provider.channel === channel,
         )
+        if (channel === 'whatsapp' && usesSharedWhatsApp && provider) {
+            return { ...provider, provider:'meta', configured:true, activationRequired:false, detail:'TournamentHQ-managed shared sender' }
+        }
+        return provider
     }
 
     function channelIsSelectable(
@@ -371,6 +396,7 @@ function DeliveryComposer({
         )
 
         if (channel === 'sms' || covered === 0) return false
+        if (channel === 'whatsapp' && sharedAvailable) return true
 
         const provider = providerFor(channel)
 
@@ -438,6 +464,10 @@ function DeliveryComposer({
             ? 'The approved registration invitation template is unavailable for this club.' : null
 
     async function send(): Promise<void> {
+        if (sharedRequested && !sharedAvailable) {
+            setError('The reviewed shared sender is unavailable.')
+            return
+        }
         if (registrationProblem) {
             setError(registrationProblem)
             return
@@ -485,10 +515,11 @@ function DeliveryComposer({
         }
 
         if (usesClubWhatsApp) {
-            if (!selectedWhatsAppTemplate || whatsAppLoading) { setError('Select a fixture to preview its update.'); return }
+            if (!selectedWhatsAppTemplate || whatsAppLoading) { setError('Choose an available WhatsApp template.'); return }
             if (!(registrationDraft ? registrationConsent : whatsAppConsent)) { setError('Confirm that recipients have agreed to receive WhatsApp service messages.'); return }
             if (whatsAppTemplateFields(selectedWhatsAppTemplate).some((field) => !whatsAppParameters[field]?.trim())) {
-                setError('This fixture needs both team names, a date, kickoff time and venue. Update its details in Fixtures, then reopen this message.'); return
+                setError(usesSharedWhatsApp ? 'Complete the template fields before sending.'
+                    : 'This fixture needs both team names, a date, kickoff time and venue. Update its details in Fixtures, then reopen this message.'); return
             }
         }
         setSending(true)
@@ -496,6 +527,7 @@ function DeliveryComposer({
         setSuccess(null)
 
         try {
+            if (usesSharedWhatsApp && !sharedOperation.current) sharedOperation.current = crypto.randomUUID()
             const result = await communicationsService.send({
                 organisationId,
                 competitionId,
@@ -508,6 +540,7 @@ function DeliveryComposer({
                 sourceId,
                 routingMode: 'explicit',
                 channels: [selectedChannel],
+                ...(usesSharedWhatsApp && sharedOperation.current ? { whatsappSenderModel:'managed_shared', whatsappOperationId:sharedOperation.current } : {}),
                 ...(usesClubWhatsApp && selectedWhatsAppTemplate ? { whatsappConsentConfirmed: registrationDraft ? registrationConsent : whatsAppConsent, whatsappTemplate: { name: selectedWhatsAppTemplate.name, language: selectedWhatsAppTemplate.language, parameters: whatsAppParameters } } : {}),
                 recipients: recipients.map((recipient) => ({
                     ...recipient,
@@ -519,7 +552,7 @@ function DeliveryComposer({
                     },
                 })),
                 ...(fixedChannel === 'email' && emailSubject.trim() ? { subject: emailSubject.trim() } : {}),
-                body:
+                body: usesSharedWhatsApp ? previewBody :
                     (registrationDraft || competitionId || !selectedTemplate) && isGeneralMessage
                         ? messageBody.trim()
                         : null,
@@ -690,7 +723,51 @@ function DeliveryComposer({
                                 </section>
                             )}
 
-                            {usesClubWhatsApp && !registrationDraft && <section className="space-y-3">
+                            {selectedChannel === 'whatsapp' && sharedAvailable && <label className="block text-sm font-bold text-slate-300">
+                                WhatsApp sender
+                                <select value={senderModel} disabled={sending || Boolean(sharedOperation.current)} onChange={event => {
+                                    setSenderModel(event.target.value === 'managed_shared' ? 'managed_shared' : 'dedicated')
+                                    setWhatsAppTemplates([])
+                                    setWhatsAppTemplateKey('')
+                                    setWhatsAppParameters({})
+                                    setWhatsAppConsent(false)
+                                    setError(null)
+                                }} className="mt-2 w-full rounded-xl border border-white/10 bg-[var(--thq-admin-surface)] px-4 py-3 text-white">
+                                    <option value="dedicated">Organisation’s dedicated sender</option>
+                                    <option value="managed_shared">TournamentHQ-managed shared sender</option>
+                                </select>
+                            </label>}
+                            {sharedRequested && !sharedAvailable && <p role="status">The shared sender is unavailable for this message.</p>}
+                            {usesSharedWhatsApp && <section aria-label="Shared WhatsApp message" className="space-y-3">
+                                <label className="block text-sm font-bold text-slate-300">Approved template
+                                    <select className="mt-2 w-full rounded-xl border border-white/10 bg-[var(--thq-admin-surface)] px-4 py-3 text-white"
+                                        value={whatsAppTemplateKey} disabled={whatsAppLoading || sending} onChange={event => {
+                                            setWhatsAppTemplateKey(event.target.value)
+                                            setWhatsAppParameters({})
+                                            setWhatsAppConsent(false)
+                                        }}>
+                                        <option value="">{whatsAppLoading ? 'Loading templates…' : 'Select a template'}</option>
+                                        {whatsAppTemplates.map(item => <option key={item.name + '|' + item.language} value={item.name + '|' + item.language}>
+                                            {item.name.replaceAll('_',' ')} · {item.language}
+                                        </option>)}
+                                    </select>
+                                </label>
+                                {!whatsAppLoading && !whatsAppTemplates.length && <p role="status">No approved template is authorised for this club and sender.</p>}
+                                {selectedWhatsAppTemplate && whatsAppTemplateFields(selectedWhatsAppTemplate).map(field => <label key={field} className="block text-sm">
+                                    {field.replace(':',' ')}
+                                    <input className="mt-1 w-full rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2"
+                                        value={whatsAppParameters[field] ?? ''} maxLength={1024} disabled={sending} onChange={event => {
+                                            setWhatsAppParameters(parameters => ({ ...parameters, [field]:event.target.value }))
+                                            setWhatsAppConsent(false)
+                                        }} />
+                                </label>)}
+                                <label className="flex items-start gap-3 text-sm">
+                                    <input type="checkbox" checked={whatsAppConsent} disabled={sending || !selectedWhatsAppTemplate}
+                                        onChange={event => setWhatsAppConsent(event.target.checked)} />
+                                    I have reviewed the message and confirmed the recipient’s WhatsApp service consent.
+                                </label>
+                            </section>}
+                            {usesClubWhatsApp && !registrationDraft && !usesSharedWhatsApp && <section className="space-y-3">
                                 <p className="text-sm text-slate-300">{providerFor('whatsapp')?.detail}</p>
                                 <label className="block text-sm font-bold text-slate-300">Message category
                                     <select value="fixture_update" disabled className="mt-2 w-full rounded-xl border border-white/10 bg-[#0b1710] px-4 py-3 text-white">
@@ -811,7 +888,9 @@ function DeliveryComposer({
                             loading ||
                             sending ||
                             Boolean(registrationProblem) ||
-                            (!registrationDraft && usesClubWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
+                            (sharedRequested && !sharedAvailable) ||
+                            managedReviewIncomplete ||
+                            (!registrationDraft && usesClubWhatsApp && !usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
                             !selectedChannel ||
                             selectedCoverage === 0 ||
                             (

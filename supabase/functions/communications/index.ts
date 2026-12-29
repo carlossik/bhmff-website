@@ -27,7 +27,7 @@ import {
 // @ts-ignore -- Deno requires explicit .ts paths.
 import { eligibleControlledTemplate, listSendableWorkspaceTemplates, manageWorkspaceTemplates, verifyWorkspaceTemplateAccess, WorkspaceTemplateError, workspaceTemplateActions, type WorkspaceTemplateAction } from '../_shared/workspaceWhatsAppTemplates.ts'
 import { loadWhatsAppConnection, decryptToken, metaRequest, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, sendMetaWhatsApp, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
-import { resolveManagedWhatsAppSend } from '../_shared/managedWhatsAppOutbound.ts'
+import { listManagedWhatsAppTemplates, managedWhatsAppBinding, resolveManagedWhatsAppSend } from '../_shared/managedWhatsAppOutbound.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -861,11 +861,14 @@ async function handleProviderStatus(
 ): Promise<Response> {
     const settings = await loadSettings(context)
     const connection = (context.organisationType === 'club' || Boolean(context.competitionId)) ? await loadWhatsAppConnection(context.admin, context.organisationId) : null
+    const sharedAvailable = context.canSendGeneral && context.organisationType === 'club' && !context.competitionId &&
+        channelEnabled(settings,'whatsapp') && Boolean(await managedWhatsAppBinding(context.admin,context.organisationId))
     const statuses = getProviderStatuses().map((item) => item.channel === 'whatsapp' ? {
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
         connected: Boolean(connection),
+        sharedAvailable,
         activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
     const replyVerified = context.organisationType === 'club' && !context.competitionId
@@ -1096,6 +1099,12 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
             onboardingMode: connection.onboarding_mode, tokenExpiresAt: connection.token_expires_at } : null,
     })
     if (action === 'whatsapp_templates') {
+        if (body.whatsappSenderModel === 'managed_shared') {
+            if (!context.canSendGeneral || context.organisationType !== 'club' || context.competitionId) {
+                throw new CommunicationsError(403, 'Shared sender templates require authorised club staff.')
+            }
+            return jsonResponse({ templates: await listManagedWhatsAppTemplates(context.admin,context.organisationId) })
+        }
         if (!connectionReady(connection)) throw new CommunicationsError(400, 'Connect or reconnect the organisation WhatsApp account before selecting templates.')
         return jsonResponse({ templates: await listSendableWorkspaceTemplates(context.admin, connection!) })
     }
@@ -2123,7 +2132,7 @@ async function handleSend(
     if (useSharedWhatsApp) {
         if (explicitChannels.length !== 1 || explicitChannels[0] !== 'whatsapp' ||
             context.organisationType !== 'club' || context.competitionId || automaticOutcome ||
-            (sourceType !== null && sourceType !== 'general_operational_message') ||
+            (sourceType !== null && !['general_operational_message','manual_message'].includes(sourceType)) ||
             clubReply || controlledWhatsAppTest || !context.canSendGeneral || !isUuid(sharedOperation) ||
             recipients.length !== 1 || !isUuid(recipients[0].contactId) || !isRecord(body.whatsappTemplate)) {
             throw new CommunicationsError(400, 'Choose one reviewed service message and an authorised club contact.')

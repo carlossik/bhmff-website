@@ -281,6 +281,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     const [error, setError] = useState<string | null>(null)
     const [showWhatsAppTest, setShowWhatsAppTest] = useState(false)
     const [composerOpen, setComposerOpen] = useState(false)
+    const [managedComposerOpen, setManagedComposerOpen] = useState(false)
+    const [managedContactKey, setManagedContactKey] = useState('')
     const [replyRecipient, setReplyRecipient] = useState<CommunicationRecipientDraft | null>(null)
     const whatsappProvider = providers.find(item => item.channel === 'whatsapp')
     const canPrepareWhatsApp = whatsappProvider?.configured && !whatsappProvider.dryRun && !whatsappProvider.activationRequired
@@ -300,6 +302,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
         setEmail('')
         setPhone('')
         setComposerOpen(false)
+        setManagedComposerOpen(false)
+        setManagedContactKey('')
         setError(null)
     }, [organisationId, isClub])
 
@@ -458,6 +462,9 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     )
 
     const academyAnnouncement = directory.some(item => item.kind === 'announcement_scope')
+    const managedContacts = directory.filter(item => item.contactId && (item.whatsappPhone || item.phone) &&
+        (item.kind === 'contact' || item.kind === 'player'))
+    const managedContact = managedContacts.find(item => item.key === managedContactKey)
 
     const activeRecipients = useMemo<
         CommunicationRecipientDraft[]
@@ -807,6 +814,18 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                 </section>
             </section>}
             {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
+                {whatsappProvider?.sharedAvailable && <div className="flex flex-wrap items-end gap-3">
+                    <label className="text-sm">Club contact
+                        <select value={managedContactKey} onChange={event => setManagedContactKey(event.target.value)}
+                            className="mt-1 block rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2">
+                            <option value="">Choose one contact</option>
+                            {managedContacts.map(item => <option key={item.key} value={item.key}>{item.recipientName}</option>)}
+                        </select>
+                    </label>
+                    <button type="button" disabled={!managedContact || managedComposerOpen || composerOpen || registrationComposerOpen}
+                        onClick={() => setManagedComposerOpen(true)}
+                        className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">Compose shared WhatsApp</button>
+                </div>}
                 {onWhatsAppSetup && <button type="button" className="mb-3 rounded-lg border border-white/15 px-3 py-2 text-sm font-bold text-lime-300" onClick={onWhatsAppSetup}>WhatsApp Setup</button>}
                 {!canPrepareWhatsApp && <div className="flex flex-wrap items-center gap-3">
                     <button type="button" disabled className="rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-400">New message</button>
@@ -951,6 +970,13 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                     else if (registrationDraft.channel === 'email') openEmailFolder('Sent')
                     void load(true)
                 }}
+            />}
+            {managedComposerOpen && managedContact && <CommunicationComposerModal
+                key={managedContact.key} open organisationId={currentOrganisation.id} organisationName={currentOrganisation.name}
+                recipients={[toDraft(managedContact)]} defaultTemplateCode="general_operational_message"
+                fixedChannel="whatsapp" initialWhatsAppSenderModel="managed_shared" sourceType="manual_message"
+                title="Compose WhatsApp" onClose={() => setManagedComposerOpen(false)}
+                onSent={() => { setManagedComposerOpen(false); void load(true) }}
             />}
             <CommunicationComposerModal
                 open={composerOpen}
