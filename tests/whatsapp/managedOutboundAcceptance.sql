@@ -1,0 +1,83 @@
+-- Run only against a disposable baseline with 126 and 127 applied.
+begin;
+do $$
+begin
+    if exists(select from public.organisations) then
+        raise exception 'Expected an empty disposable database';
+    end if;
+end $$;
+insert into auth.users(id,email) values ('00000000-0000-4000-8000-000000000099','managed-wa@example.invalid');
+insert into public.profiles(id,active) values ('00000000-0000-4000-8000-000000000099',true)
+    on conflict(id) do update set active=true;
+
+do $$
+declare
+    a uuid := '00000000-0000-4000-8000-000000000099';
+    o uuid;
+    c uuid;
+    t uuid;
+    msg uuid;
+    r uuid;
+    d uuid;
+    other_o uuid;
+    other_c uuid;
+    other_t uuid;
+    other_d uuid;
+    recipient text := '+447700900001';
+    operation uuid := gen_random_uuid();
+begin
+    for i in 1..2 loop
+        o := gen_random_uuid();
+        insert into public.organisations(id,name,slug,organisation_type,status,enabled_modules)
+            values(o,'Synthetic club '||i,o::text,'club','active',array['Communications']);
+        insert into public.organisation_memberships(organisation_id,user_id,role,active) values(o,a,'super_admin',true);
+        insert into public.managed_whatsapp_inbound_bindings(organisation_id,waba_id,phone_number_id,outbound_active)
+            values(o,'10','20',true);
+        insert into public.communication_contacts(organisation_id,subject_type,display_name,whatsapp_e164,operational_whatsapp_enabled)
+            values(o,'official','Synthetic official',recipient,true) returning id into c;
+        insert into public.whatsapp_workspace_templates(
+            organisation_id,waba_id,name,locale,draft,local_state,provider_id,provider_state,provider_category,synced_at
+        ) values(o,'10','fixture_update','en_GB','{}','submitted',(100+i)::text,'APPROVED','UTILITY',now()) returning id into t;
+        insert into public.managed_whatsapp_template_authorisations
+            (organisation_id,waba_id,phone_number_id,template_id,template_revision,approved_by)
+            values(o,'10','20',t,1,a);
+        insert into public.managed_whatsapp_recipient_permissions
+            (organisation_id,waba_id,phone_number_id,contact_id,recipient,consent_at,evidence_reference,recorded_by)
+            values(o,'10','20',c,recipient,now()-interval '1 day',gen_random_uuid(),a);
+        insert into public.communication_messages(organisation_id,body_template)
+            values(o,'Synthetic message') returning id into msg;
+        insert into public.communication_recipients(message_id,organisation_id,contact_id,recipient_name,whatsapp_e164)
+            values(msg,o,c,'Synthetic official',recipient) returning id into r;
+        insert into public.communication_deliveries(
+            organisation_id,message_id,recipient_id,channel,provider,whatsapp_phone_number_id,whatsapp_waba_id,
+            whatsapp_template_name,whatsapp_template_language
+        ) values(o,msg,r,'whatsapp','meta','20','10','fixture_update','en_GB') returning id into d;
+        if i=1 then other_o:=o; other_c:=c; other_t:=t; other_d:=d; end if;
+    end loop;
+    if public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,t,1,'en_US')
+       or public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,other_t,1,'en_GB')
+       or public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,t,2,'en_GB') then
+        raise exception 'Cross-club, language or revision bypass';
+    end if;
+    if not public.record_managed_whatsapp_stop('10','20','synthetic-stop',recipient,now()-interval '1 hour')
+       or public.record_managed_whatsapp_stop('10','20','synthetic-stop',recipient,now())
+       or public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,t,1,'en_GB')
+       or public.claim_managed_whatsapp_dispatch(other_o,a,operation,other_d,other_c,'10','20',recipient,other_t,1,'en_GB') then
+        raise exception 'Unquoted STOP or replay failed to suppress both clubs';
+    end if;
+    update public.managed_whatsapp_recipient_permissions set consent_at=now(),evidence_reference=gen_random_uuid()
+      where organisation_id=o and contact_id=c;
+    if public.claim_managed_whatsapp_dispatch(other_o,a,operation,other_d,other_c,'10','20',recipient,other_t,1,'en_GB')
+       or not public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,t,1,'en_GB')
+       or public.claim_managed_whatsapp_dispatch(o,a,operation,d,c,'10','20',recipient,t,1,'en_GB')
+       or public.claim_managed_whatsapp_dispatch(o,a,gen_random_uuid(),d,c,'10','20',recipient,t,1,'en_GB') then
+        raise exception 'Re-consent or duplicate protection failed';
+    end if;
+    if (select count(*) from public.managed_whatsapp_dispatch_claims)<>1
+       or (select count(*) from public.managed_whatsapp_stop_events)<>1
+       or has_table_privilege('authenticated','public.managed_whatsapp_stop_events','select')
+       or has_function_privilege('authenticated','public.claim_managed_whatsapp_dispatch(uuid,uuid,uuid,uuid,uuid,text,text,text,uuid,integer,text)','execute') then
+        raise exception 'Unexpected audit or permission outcome';
+    end if;
+end $$;
+rollback;

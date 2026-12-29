@@ -79,6 +79,11 @@ Deno.test('signed tenant reply forwards WABA, sender and quoted message without 
         assert(calls[3].path.endsWith('/route_meta_customer_reply'))
         assert(calls[3].body.p_stop === true)
         assert(calls[0].body.p_received_at === '2023-11-14T22:13:20.000Z')
+        assert((await deliver('10','20',undefined,'STOP')).status === 200)
+        assert(calls[4].path.endsWith('/record_managed_whatsapp_stop'))
+        assert(calls[4].body.p_phone === '20' && calls[4].body.p_waba === '10')
+        assert(!('p_org' in calls[4].body) && !('p_body' in calls[4].body))
+        assert(calls[5].path.endsWith('/route_workspace_whatsapp_reply') && calls[5].body.p_reply_to === null)
     } finally {
         globalThis.fetch = originalFetch
     }

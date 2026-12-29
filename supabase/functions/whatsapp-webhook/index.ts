@@ -73,6 +73,14 @@ Deno.serve(async (request) => {
                         entry.id === platformWaba || entry.id === '1069738962552805'
                     if (reserved && (phoneId !== platformPhone || entry.id !== platformWaba)) continue
                     if (reserved && mediaType) continue
+                    const stop = !mediaType && /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim())
+                    if (!reserved && stop) {
+                        const { error } = await admin.rpc('record_managed_whatsapp_stop', {
+                            p_waba:entry.id, p_phone:phoneId, p_event:message.id, p_recipient:'+' + message.from,
+                            p_provider_at:Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
+                        })
+                        if (error) return new Response('Please retry.', { status: 503 })
+                    }
                     const reply = {
                         p_phone_id: phoneId,
                         p_provider_id: message.id, p_reply_to: message.context?.id ?? null,
@@ -82,7 +90,7 @@ Deno.serve(async (request) => {
                     const { error } = reserved
                         ? await admin.rpc('route_meta_customer_reply', {
                             ...reply, p_platform_phone_id: platformPhone,
-                            p_stop: /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim()),
+                            p_stop: stop,
                         })
                         : await admin.rpc('route_workspace_whatsapp_reply', {
                             ...reply, p_waba_id: entry.id, p_media_type: mediaType, p_media_id: media?.id ?? null,

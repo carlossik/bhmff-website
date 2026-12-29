@@ -15,6 +15,7 @@ export type WhatsAppConnection = {
     onboarding_mode: 'business_app' | 'platform'
 }
 export type WhatsAppTemplate = {
+    providerId?: string
     name: string
     language: string
     category: string
@@ -359,7 +360,7 @@ export async function listMetaUtilityTemplates(wabaId: string, token: string, al
     const templates: WhatsAppTemplate[] = []
     let cursor: string | undefined
     for (let page = 0; page < 20; page += 1) {
-        const data = await metaRequest(`${wabaId}/message_templates?fields=name,language,status,category,components,parameter_format&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
+        const data = await metaRequest(`${wabaId}/message_templates?fields=id,name,language,status,category,components,parameter_format&limit=100${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`, token)
         for (const item of data.data ?? []) {
             // Only approved Utility templates enter the service-message composer.
             if (item.status !== 'APPROVED' || item.category !== 'UTILITY' || !Array.isArray(item.components)) continue
@@ -370,6 +371,7 @@ export async function listMetaUtilityTemplates(wabaId: string, token: string, al
                     (c.type === 'HEADER' && c.format !== 'TEXT' && !(allowDocumentHeader && c.format === 'DOCUMENT'))
             })) continue
             templates.push({ name: item.name, language: item.language, category: item.category,
+                ...(typeof item.id === 'string' && /^\d{1,32}$/.test(item.id) ? { providerId: item.id } : {}),
                 components: item.components.map((c: any) => ({ type: c.type, format: c.format, text: c.text ?? '',
                     ...(c.type === 'BUTTONS' ? { buttons: c.buttons.map((button: { type: string; text: string }) =>
                         ({ type: button.type, text: button.text })) } : {}) })) })

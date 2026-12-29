@@ -27,6 +27,7 @@ import {
 // @ts-ignore -- Deno requires explicit .ts paths.
 import { eligibleControlledTemplate, listSendableWorkspaceTemplates, manageWorkspaceTemplates, verifyWorkspaceTemplateAccess, WorkspaceTemplateError, workspaceTemplateActions, type WorkspaceTemplateAction } from '../_shared/workspaceWhatsAppTemplates.ts'
 import { loadWhatsAppConnection, decryptToken, metaRequest, connectionReady, whatsAppReadinessDetail, metaConfigured, metaMessagingConfigured, provisionWhatsAppConnection, metaEnvironment, metaVersion, sendMetaWhatsApp, connectWhatsApp, checkClubWhatsAppReadiness, buildWhatsAppTemplate, renderWhatsAppTemplate, sendClubWhatsApp, type WhatsAppConnection, type WhatsAppTemplate, type WhatsAppSelection } from '../_shared/clubWhatsApp.ts'
+import { resolveManagedWhatsAppSend } from '../_shared/managedWhatsAppOutbound.ts'
 
 // Minimal module-local typing for editors using the React TypeScript project.
 // Runtime remains Deno; deno check verifies the full function and its imports.
@@ -2116,8 +2117,23 @@ async function handleSend(
         template?.body_template ??
         ''
 
-    const whatsappConnection = (context.organisationType === 'club' || Boolean(context.competitionId))
-        ? await loadWhatsAppConnection(context.admin, context.organisationId) : null
+    const useSharedWhatsApp = body.whatsappSenderModel === 'managed_shared'
+    const sharedOperation = stringValue(body, 'whatsappOperationId')
+    let shared: Awaited<ReturnType<typeof resolveManagedWhatsAppSend>> = null
+    if (useSharedWhatsApp) {
+        if (explicitChannels.length !== 1 || explicitChannels[0] !== 'whatsapp' ||
+            context.organisationType !== 'club' || context.competitionId || automaticOutcome ||
+            (sourceType !== null && sourceType !== 'general_operational_message') ||
+            clubReply || controlledWhatsAppTest || !context.canSendGeneral || !isUuid(sharedOperation) ||
+            recipients.length !== 1 || !isUuid(recipients[0].contactId) || !isRecord(body.whatsappTemplate)) {
+            throw new CommunicationsError(400, 'Choose one reviewed service message and an authorised club contact.')
+        }
+        shared = await resolveManagedWhatsAppSend(context.admin, context.organisationId,
+            requiredString(body.whatsappTemplate, 'name'), requiredString(body.whatsappTemplate, 'language'))
+        if (!shared) throw new CommunicationsError(409, 'This shared WhatsApp sender or template is unavailable.')
+    }
+    const whatsappConnection = shared?.sender ?? ((context.organisationType === 'club' || Boolean(context.competitionId))
+        ? await loadWhatsAppConnection(context.admin, context.organisationId) : null)
     const scopedProvider = (channel: ProviderChannel): ProviderName => channel === 'whatsapp'
         ? whatsappConnection ? 'meta' : 'unconfigured' : getSelectedProvider(channel)
     let whatsappTemplate: WhatsAppTemplate | null = null
@@ -2140,7 +2156,7 @@ async function handleSend(
                 name: requiredString(body.whatsappTemplate, 'name'), language: requiredString(body.whatsappTemplate, 'language'),
                 parameters: body.whatsappTemplate.parameters as Record<string, string>,
             }
-            const approved = await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
+            const approved = shared ? [shared.template] : await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
             whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
             if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
             if (automaticOutcome?.template) {
@@ -2454,8 +2470,22 @@ async function handleSend(
                     if (routeError) throw new Error('Unable to prepare the club email reply address.')
                     replyToEmail = managedReplyTo ?? replyToEmail
                 }
+                const submitShared = async (selected: NonNullable<typeof shared>) => {
+                    const { data: claimed, error } = await context.admin.rpc('claim_managed_whatsapp_dispatch', {
+                        p_org:context.organisationId, p_actor:context.user.id, p_operation:sharedOperation,
+                        p_delivery:deliveryId, p_contact:recipient.contactId, p_waba:selected.sender.waba_id,
+                        p_phone:selected.sender.phone_number_id, p_recipient:whatsappPhone, p_template:selected.templateId,
+                        p_revision:selected.revision, p_language:selected.template.language,
+                    })
+                    if (error || claimed !== true) throw new Error('Shared WhatsApp authorisation changed, or this message was already claimed.')
+                    return sendMetaWhatsApp(selected.sender.phone_number_id, selected.token, {
+                        messaging_product:'whatsapp', to:whatsappPhone!.slice(1), type:'template',
+                        template:buildWhatsAppTemplate(selected.template,whatsappSelection!.parameters),
+                        biz_opaque_callback_data:deliveryId,
+                    })
+                }
                 const providerResult = provider === 'meta'
-                    ? clubReply
+                    ? shared ? await submitShared(shared) : clubReply
                         ? await submitReply(clubReply)
                         : await sendClubWhatsApp(whatsappConnection!, whatsappPhone!, whatsappTemplate!, whatsappSelection!.parameters, deliveryId)
                     : await sendWithProvider({
