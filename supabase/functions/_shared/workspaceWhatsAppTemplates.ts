@@ -1,7 +1,8 @@
+import { masterWhatsAppCatalogue } from './whatsapp/masterCatalogue.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2'
 import { connectionReady, decryptToken, listWhatsAppTemplates, metaRequest, MetaRequestError, type WhatsAppConnection } from './clubWhatsApp.ts'
 import { templateCanSend, validateTemplate, type TemplateDraft, type TemplateRecord } from './whatsapp/templates.ts'
-import { metaTemplateAdapter, metaTemplateMatchesDraft, type MetaTemplateSnapshot } from './whatsapp/metaTemplates.ts'
+import { metaTemplateAdapter, metaTemplateCanReuse, metaTemplateMatchesDraft, type MetaTemplateSnapshot } from './whatsapp/metaTemplates.ts'
 
 export const workspaceTemplateActions = [
     'whatsapp_workspace_template_list', 'whatsapp_workspace_template_save', 'whatsapp_workspace_template_submit',
@@ -53,6 +54,12 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
     if (!connection || !connectionReady(connection) || connection.organisation_id !== organisationId) {
         throw new WorkspaceTemplateError(409, 'Connect or reconnect the customerâ€™s WhatsApp account.')
     }
+    await verifyTemplateAccount(admin, connection)
+    return connection
+}
+
+async function verifyTemplateAccount(admin: SupabaseClient, connection: WhatsAppConnection) {
+    const organisationId = connection.organisation_id
     const platformWaba = Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim()
     const platformNumber = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
     if (connection.waba_id === platformWaba || connection.waba_id === '1069738962552805' ||
@@ -63,7 +70,6 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
         .eq('waba_id', connection.waba_id).neq('organisation_id', organisationId).limit(1)
     if (other.error) throw new WorkspaceTemplateError(503, 'Unable to verify ownership of the connected account.')
     if (other.data?.length) throw new WorkspaceTemplateError(409, 'This WhatsApp account is connected to multiple workspaces. Review ownership first.')
-    return connection
 }
 
 export async function manageWorkspaceTemplates(admin: SupabaseClient, organisationId: string, userId: string | null,
@@ -130,7 +136,7 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
         return result.data as Row
     }
 
-    if (action === 'whatsapp_workspace_template_inventory') return { templates: await (await provider()).inventory() }
+    if (action === 'whatsapp_workspace_template_inventory') return { templates: await (await provider()).inventory(masterWhatsAppCatalogue.map(item => item.draft)) }
     if (action === 'whatsapp_workspace_template_list') return { templates: (await list()).map(present) }
     if (action === 'whatsapp_workspace_template_history') {
         const row = await load(templateId(input.id))
@@ -195,7 +201,13 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
     if (!draft) throw new WorkspaceTemplateError(400, 'This draft needs validation before submission.')
     const meta = await provider()
     const previous = await meta.lookup(old.name, old.locale)
-    if (!old.provider_id && previous) throw new WorkspaceTemplateError(409, 'Meta already has a template with this name and locale.')
+    if (!old.provider_id && previous) {
+        if (!metaTemplateCanReuse(previous, draft) || !['APPROVED', 'PENDING'].includes(previous.status)) {
+            throw new WorkspaceTemplateError(409, 'Review the existing Meta copy. Its content, category or approval status prevents reuse.')
+        }
+        const saved = await recordSnapshot(old, previous, new Date().toISOString(), true)
+        return { template: present(saved) }
+    }
     if (old.provider_id && (!previous || previous.id !== old.provider_id || previous.status !== 'REJECTED')) {
         throw new WorkspaceTemplateError(409, 'Meta no longer marks this template rejected. Synchronise before making another change.')
     }
@@ -253,6 +265,7 @@ export async function manageWorkspaceTemplates(admin: SupabaseClient, organisati
 // The existing provider lookup stays authoritative for external templates. Managed
 // templates must also have a current, workspace-owned approval with its original category.
 export async function listSendableWorkspaceTemplates(admin: SupabaseClient, connection: WhatsAppConnection) {
+    await verifyTemplateAccount(admin, connection)
     const approved = await listWhatsAppTemplates(connection)
     const { data, error } = await admin.from('whatsapp_workspace_templates').select('*')
         .eq('organisation_id', connection.organisation_id).eq('waba_id', connection.waba_id)

@@ -158,4 +158,5 @@ export type ProviderTemplateSummary = {
     status: string
     category: string | null
     quality: string | null
+    compatibility?: 'exact' | 'different'
 }

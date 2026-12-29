@@ -1,3 +1,5 @@
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
@@ -65,6 +67,35 @@ test('a separate host exercises keyboard navigation, preview, confirmed submissi
         await readiness.getByLabel('I approve enabling service messages for this workspace.').check()
         await activate.click()
         await readiness.getByText('Customer WhatsApp sending is active.').waitFor()
+    } finally {
+        await browser?.close()
+        await server.close()
+    }
+})
+
+test('WA-03–05 catalogue compares independently verified account inventory at both widths', async () => {
+    const server = await createServer({ configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0 },
+        esbuild: { jsx: 'automatic' } })
+    let browser
+    try {
+        await server.listen()
+        browser = await chromium.launch()
+        const screenshots = process.env.THQ_WA_REVIEW_SCREENSHOTS
+        if (screenshots) await mkdir(screenshots,{recursive:true})
+        for (const [host, width, status] of [['first',1440,'Approved'],['second',390,'Pending']]) {
+            const page = await browser.newPage({ viewport: { width, height: 960 } })
+            await page.goto('http://127.0.0.1:' + server.httpServer.address().port +
+                '/tests/whatsapp/fixtures/template-host.html?catalogue=1&host=' + host)
+            await page.getByRole('button',{name:'Check existing Meta templates'}).click()
+            const row = page.getByRole('article').filter({ has: page.getByRole('heading',{name:'Payment reminder',exact:true}) })
+            await row.getByText('Exact match in this account').waitFor()
+            assert.match(await row.innerText(), new RegExp(status,'i'))
+            const fixture = page.getByRole('article').filter({has:page.getByRole('heading',{name:'Fixture time changed',exact:true})})
+            await fixture.getByText('No matching copy in this account.').waitFor()
+            assert.ok(await page.locator('body').evaluate(el=>el.scrollWidth<=window.innerWidth))
+            if (screenshots) await page.screenshot({path:join(screenshots,'catalogue-'+width+'.png')})
+            await page.close()
+        }
     } finally {
         await browser?.close()
         await server.close()

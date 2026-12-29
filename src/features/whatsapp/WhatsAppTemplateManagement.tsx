@@ -141,7 +141,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
     const library = catalog.filter(item =>
         (!category || item.draft.category === category) && within(item.title + ' ' + item.draft.purpose, librarySearch))
     const externallyExisting = (item: TemplateBlueprint) =>
-        existing?.some(template => template.name === item.draft.name && template.language === item.draft.locale)
+        existing?.find(template => template.name === item.draft.name && template.language === item.draft.locale)
     const localStarter = (item: TemplateBlueprint) =>
         records.find(record => record.draft.name === item.draft.name && record.draft.locale === item.draft.locale)
     const availableSelected = library.filter(item => starterKeys.includes(item.key) && !localStarter(item) && !externallyExisting(item))
@@ -174,6 +174,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
                 </select></label>
                 <button type="button" onClick={() => edit()}>Create from scratch</button>
                 {service.inventory && <button type="button" disabled={busy} onClick={() => void run(async () => {
+                    setExisting(null)
                     setExisting(await service.inventory?.() ?? [])
                     setNotice('Existing templates checked against this WhatsApp account.')
                 })}>Check existing Meta templates</button>}
@@ -189,14 +190,22 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             </div>
             <div className="wa-catalog">{library.map(item => {
                 const local = localStarter(item)
+                const providerCopy = externallyExisting(item)
                 return <article key={item.key}>
-                    <small>{item.draft.category} · {item.draft.locale}</small>
+                    <small>{item.draft.category} · {item.draft.locale} · v{item.revision}</small>
                     <h4>{item.title}</h4><p>{item.draft.purpose}</p><p>{item.eligibility}</p>
                     <p className="wa-sample">{sampleMessage(item.draft)}</p>
                     {local && <div><StatusBadge status={templateState(local)} theme="dark" /></div>}
                     {local ? <button type="button" onClick={() => { setReviewSearch(local.draft.name); setReviewFilter(''); setScreen('reviews') }}>
                         View {item.title}
-                    </button> : externallyExisting(item) ? <p>Already exists in Meta</p> : <>
+                    </button> : providerCopy ? <>
+                        <div><StatusBadge status={providerCopy.status} theme="dark" /></div>
+                        <p>{providerCopy.compatibility === 'exact' ? 'Exact match in this account'
+                            : providerCopy.compatibility === 'different' ? 'Review conflict in this account' : 'Compatibility unverified'}</p>
+                        {providerCopy.compatibility === 'exact' && ['APPROVED','PENDING'].includes(providerCopy.status) &&
+                            <button type="button" onClick={() => edit(undefined, item)}>Review existing {item.title}</button>}
+                    </> : <>
+                        {existing && <p>No matching copy in this account.</p>}
                         <button type="button" onClick={() => edit(undefined, item)}>Use {item.title}</button>
                         <label><span><input type="checkbox" checked={starterKeys.includes(item.key)} onChange={event =>
                             setStarterKeys(keys => event.target.checked ? [...keys, item.key] : keys.filter(key => key !== item.key))} />

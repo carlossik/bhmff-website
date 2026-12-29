@@ -1,0 +1,38 @@
+# WhatsApp shared catalogue review
+
+Production reference is 57acfce. Read-only Supabase evidence showed Communications v106 with JWT verification, WhatsApp webhook v59 and zero active WhatsApp cron jobs. No deployment, provider mutation, template submission or send was performed.
+
+## Account readiness
+
+| Account | Evidence | Current disposition |
+| --- | --- | --- |
+| Academy customer-owned Business App | A binding is recorded from 22 December 18:38 UTC. It has no local template rows. The earlier WABA still has seven historically approved rows and one pending row. | Current Meta inventory is unknown. Earlier provider denial is historical evidence. No work here verified present Graph grants, current phone assignment, subscription health or template approval. Recover read-only evidence before considering reconnect. |
+| TournamentHQ-managed | Source already supports per-organisation encrypted Direct Meta bindings and a separate reserved platform sender. A Cloud API onboarding mode alone does not establish account ownership. | No managed binding or approval was verified for the Academy. Shared WABA authorisation, binding revision and shared-number inbound correlation are unresolved. The candidate keeps shared and reserved WABAs blocked in workspace template routes. |
+
+## Candidate scope
+
+The versioned library lives in the portable WhatsApp core. Existing current definitions are unchanged and the seven recovered starter definitions are draft options only. Meta inventory no longer treats malformed rows as a complete result. It returns exact or conflicting matches for a versioned starter in the requested account. Explicit template review can link a same-name, matching locale, category and component copy in APPROVED or PENDING state without submitting it to Meta; a pending copy remains ineligible. Alias adoption is still a separate review item. No bulk submit was added. Other account and reserved platform bindings fail closed in sendable inventory. The tenant Communications route no longer substitutes an environment sender for a missing configured binding. The separate platform communications function is unchanged.
+
+## WA acceptance
+
+| ID | Disposition |
+| --- | --- |
+| WA-01 | Partial. Redacted live local inventory and deployed versions verified. Direct Meta health and grants unverified. |
+| WA-02 | Partial. Existing per-organisation binding and fail-closed routing retained. Managed account assignment and shared WABA use not accepted. |
+| WA-03 | Mocked pass. Same definition compared independently for two WABAs with approved and pending outcomes. |
+| WA-04 | Mocked partial pass. Failed pagination and incomplete results rejected; no real Meta read. |
+| WA-05 | Mocked partial pass. Exact content and category conflict covered. Compatibility for alternate names and all provider component types remains outstanding. |
+| WA-06 | Existing explicit submission and durable revision claim preserved. Mocked provider contracts passed; no template submission performed. |
+| WA-07 | Historical rows verified and preserved. Reconnect, binding revision and stale queue acceptance remain open. |
+| WA-08 | Open. Sender-aware Finance previews require verified binding and approved content. |
+| WA-09 | Mocked template eligibility pass for pending, rejected, stale, paused and changed category. Post-preview binding and recipient changes are not fully covered. |
+| WA-10 | Open for WhatsApp. Existing Finance preview remains read-only. Approved URL-button handling must resolve the existing authorised private request and recheck its balance, access and state. No raw payment links, issuance, unissued dues or payment changes added. |
+| WA-11 | Source reviewed. Registration outcome matching, verified RSVP rules and fixture variable resolution are existing contracts. No new workflow dispatch added. End-to-end integration not rerun. |
+| WA-12 | Mocked pass for inactive/unauthorised staff and denial of a foreign WABA before provider access. Cross-tenant production sends not exercised. |
+| WA-13 | Open for end-to-end delivery and retry across both models. |
+| WA-14 | Mocked event normalisation and dedupe inputs passed. Shared-number reply correlation and quarantine remain open. |
+| WA-15 | Partial. Actual catalogue rendered at 1440 and 390 with separate synthetic WABA states. Full visual acceptance of all eight reference states, setup and both payment previews is outstanding. |
+| WA-16 | Focused Deno tests, Chromium case and frontend build passed. No AdminPortal or navigation changes. Full suite and repository-wide diagnostic comparison were not rerun. |
+| WA-17 | Review only. No migrations in this candidate. Future rollout would require matching Communications Edge source and frontend, current Meta observations, and separate rollback-ready approval. Preserve the webhook, JWT settings, previous deploy and all historical mappings. Dispatch remains disabled. |
+
+Provider policy requires recipient opt-in and approved templates for business-initiated platform conversations. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/).
