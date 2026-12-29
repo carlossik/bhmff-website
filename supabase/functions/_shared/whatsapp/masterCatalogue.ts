@@ -20,6 +20,18 @@ export const privatePaymentRequestPreview = starter(
 )
 
 export const masterWhatsAppCatalogue: readonly TemplateBlueprint[] = [
+    starter('registration_application_received', 'Registration received', 'Acknowledge an application already submitted.',
+        'Verified adult applicant or guardian for the submitted application.',
+        'Hi {{1}}, {{2}} received your registration application. The club will review it and contact you about the next steps.',
+        [recipient, example('Organisation', 'Riverside Sports Club')]),
+    starter('registration_correction_requested', 'Registration correction requested', 'Tell the applicant a private application correction is available.',
+        'Verified adult applicant or guardian for the application requiring correction.',
+        'Hi {{1}}, {{2}} has requested an update to your registration application. Follow the private correction instructions provided by your club.',
+        [recipient, example('Organisation', 'Riverside Sports Club')]),
+    starter('tournament_schedule_updated', 'Tournament schedule updated', 'Notify an entrant contact about a published schedule change.',
+        'Authorised adult contact for the affected tournament entry.',
+        'Hi {{1}}, the schedule for {{2}} has changed. Please check the published tournament schedule for the latest information.',
+        [recipient, example('Tournament', 'Riverside Open')]),
     starter('club_event_rsvp_invitation', 'Event invitation with RSVP', 'Collect a verified guardian response for one invited participant.', guardian,
         'Please confirm availability for the {{1}} session on {{2}} at {{3}}. RSVP closes {{4}}. Please select your response below.',
         [team, example('Date and time', 'Tuesday 12 January at 18:30'), example('Venue', 'Birchmere Park'),

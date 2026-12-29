@@ -15,6 +15,8 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 
 ## WA acceptance
 
+The candidate now displays Meta credential expiry and the configured application's WABA subscription status. The diagnostics use GET requests and report unverified on malformed or incomplete inventory. Focused mock coverage verifies paginated discovery, the wrong app, and incomplete provider data. The existing production readiness action was not invoked. Registration acknowledgement, correction and tournament schedule definitions are available as shared drafts; workflow dispatch is unchanged.
+
 | ID | Disposition |
 | --- | --- |
 | WA-01 | Partial. Redacted live local inventory and deployed versions verified. Meta UI confirmed the connected sender and empty current inventory. Application credential and webhook subscription remain unverified. |

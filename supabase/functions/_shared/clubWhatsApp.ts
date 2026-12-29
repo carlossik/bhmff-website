@@ -267,6 +267,22 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection,
     ])
     const requiredScopes = ['whatsapp_business_management', 'whatsapp_business_messaging']
     const grantedScopes = requiredScopes.filter(scope => debug?.data?.scopes?.includes(scope))
+    let webhookSubscription: 'subscribed' | 'missing' | 'unverified' = 'unverified'
+    if (inspectCredential && appId) {
+        let cursor = ''
+        for (let page = 0; page < 20; page++) {
+            const result = await read('webhook_subscription', `${connection.waba_id}/subscribed_apps?limit=100${cursor}`, 'subscribed apps')
+            if (!Array.isArray(result?.data) || result.data.some((row: any) =>
+                !/^\d+$/.test(String(row?.whatsapp_business_api_data?.id ?? '')))) break
+            if (result.data.some((row: any) => String(row.whatsapp_business_api_data.id) === appId)) {
+                webhookSubscription = 'subscribed'
+                break
+            }
+            if (!result.paging?.next) { webhookSubscription = 'missing'; break }
+            if (!result.paging?.cursors?.after) break
+            cursor = '&after=' + encodeURIComponent(result.paging.cursors.after)
+        }
+    }
     const granularScope = (scope: string) => {
         const targets = (debug?.data?.granular_scopes ?? []).filter((item: { scope?: string }) => item.scope === scope)
             .flatMap((item: { target_ids?: string[] }) => item.target_ids ?? [])
@@ -306,7 +322,7 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection,
     const availability = (value: unknown) =>
         typeof value === 'string' && /^[A-Z_]{1,40}$/.test(value) ? value : 'UNVERIFIED'
     return {
-        assignment, tasks,
+        assignment, tasks, webhookSubscription,
         accountHealth: availability(health?.health_status?.can_send_message),
         senderHealth: availability(senderHealth?.health_status?.can_send_message),
         accountSipCalling: availability(health?.health_status?.can_receive_call_sip),
@@ -314,7 +330,8 @@ export async function checkClubWhatsAppReadiness(connection: WhatsAppConnection,
         diagnostics, accountHealthErrors: healthErrors(health), senderHealthErrors: healthErrors(senderHealth),
         coexistence: { isOnBusinessApp: typeof phone?.is_on_biz_app === 'boolean' ? phone.is_on_biz_app : null, platformType: availability(phone?.platform_type) },
         credential: { source: 'customer_connection', valid: debug?.data?.is_valid ?? null, appMatches: debug?.data?.app_id == null ? null : String(debug.data.app_id) === appId,
-            grantedScopes, granularManagement: granularScope('whatsapp_business_management'), granularMessaging: granularScope('whatsapp_business_messaging') },
+            grantedScopes, granularManagement: granularScope('whatsapp_business_management'), granularMessaging: granularScope('whatsapp_business_messaging'),
+            expiresAtUnix: Number.isSafeInteger(debug?.data?.expires_at) && debug.data.expires_at >= 0 ? debug.data.expires_at : null },
         senderStatus: availability(phone?.status),
         funding: funding?.id === connection.waba_id
             ? (/^[1-9]\d*$/.test(String(funding.primary_funding_id ?? '')) ? 'linked' : 'not_returned')
