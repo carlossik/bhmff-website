@@ -354,6 +354,32 @@ financeJourney('THQ-30 private reminder preview checks balance, reference and el
     assert.deepEqual(await page.evaluate(()=>window.effects),{provider:0,otherRpc:0,direct:0,reads:4})
 })
 
+financeJourney('WA-08/10 both WhatsApp payment previews use the existing private request without provider calls','whatsapp-payment-preview',async({page,width,base})=>{
+    await page.goto(base+'/fixture?preview')
+    await page.evaluate(()=>{window.effects={provider:0,otherRpc:0,direct:0,reads:0}})
+    await page.getByRole('button',{name:'Request details'}).click()
+    const composer=page.getByRole('region',{name:'Finance email preview'})
+    await page.frameLocator('iframe').getByText('Subscription').waitFor()
+    const before=await page.evaluate(()=>window.effects.reads)
+    for(const [model,sender] of [['TournamentHQ-managed','TournamentHQ'],['Customer-owned','Sample']]){
+        await composer.getByRole('button',{name:model+' WhatsApp',exact:true}).click()
+        const preview=page.getByLabel('Payment reminder preview')
+        const draft=preview.getByLabel('WhatsApp message draft')
+        assert.equal(await draft.locator('header strong').textContent(),sender)
+        await draft.getByText(/Sample has an outstanding payment of .*30.00/).waitFor()
+        await preview.getByRole('status').getByText(/no verified sender or approved template/i).waitFor()
+        assert.equal(await preview.locator('[href]').count(),0)
+        assert.equal(await preview.getByRole('button',{name:/send/i}).count(),0)
+        assert.doesNotMatch(await preview.innerText(),/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa|https:\/\//)
+        await capture(page,width,model,preview)
+    }
+    assert.deepEqual(await page.evaluate(()=>window.effects),{provider:0,otherRpc:0,direct:0,reads:before})
+    await page.evaluate(()=>window.block='claim')
+    await composer.getByText('Refresh preview').click()
+    await composer.getByText(/Preview unavailable/).waitFor()
+    assert.equal(await page.getByLabel('Payment reminder preview').count(),0)
+})
+
 financeJourney('THQ-30 private request refresh shows only current instructions','payer-link',async({page,width,base})=>{
     await page.addInitScript(()=>{
         if(sessionStorage.visible!=='off')window.availableInstructions=[{kind:'link',details:{provider:'Synthetic bank',label:'Club fee',url:'https://pay.example/fee'}}]

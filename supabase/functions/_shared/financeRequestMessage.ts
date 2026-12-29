@@ -24,5 +24,5 @@ export function financeRequestMessage(input: {
         rows.map(([k,v])=>v?'<p>'+safe(k!)+' &nbsp; <strong>'+safe(v)+'</strong></p>':'').join('')+
         '<a style="display:block;text-align:center;background:#d6fa69;color:#061008;padding:14px;border-radius:18px" href="'+path+'">Pay '+safe(amount)+' now</a>'+
         '<p>Sign in to check the current balance. Opening the request does not record payment.</p></div>'
-    return {sourceType:'finance_request',sourceId:input.issue,subject,text,html,path,dispatchEnabled:false} as const
+    return {sourceType:'finance_request',sourceId:input.issue,subject,text,html,path,club:input.club,amount,due,dispatchEnabled:false} as const
 }

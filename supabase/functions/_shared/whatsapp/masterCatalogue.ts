@@ -12,6 +12,13 @@ function starter(key: string, title: string, purpose: string, eligibility: strin
         draft: { ...emptyTemplateDraft(), name: key, purpose, body, examples, quickReplies } }
 }
 
+// Preview only until the private-request button and provider copies are reviewed.
+export const privatePaymentRequestPreview = starter(
+    'private_payment_request_reminder', 'Payment reminder', 'Review an issued private payment request.', payer,
+    'Hello, {{1}} has an outstanding payment of {{2}}, due {{3}}. Sign in to view the private payment request and check the current balance.',
+    [example('Organisation','Example Sports Club'), example('Outstanding amount','£25.00'), example('Due date','5 January 2027')],
+)
+
 export const masterWhatsAppCatalogue: readonly TemplateBlueprint[] = [
     starter('club_event_rsvp_invitation', 'Event invitation with RSVP', 'Collect a verified guardian response for one invited participant.', guardian,
         'Please confirm availability for the {{1}} session on {{2}} at {{3}}. RSVP closes {{4}}. Please select your response below.',
