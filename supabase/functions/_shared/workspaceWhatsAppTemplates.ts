@@ -1,6 +1,6 @@
 import { masterWhatsAppCatalogue } from './whatsapp/masterCatalogue.ts'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@^2'
-import { connectionReady, decryptToken, listWhatsAppTemplates, metaRequest, MetaRequestError, type WhatsAppConnection } from './clubWhatsApp.ts'
+import { connectionReady, decryptToken, listWhatsAppTemplates, metaRequest, MetaRequestError, resolveWorkspaceWhatsAppSender, type WhatsAppConnection } from './clubWhatsApp.ts'
 import { templateCanSend, validateTemplate, type TemplateDraft, type TemplateRecord } from './whatsapp/templates.ts'
 import { metaTemplateAdapter, metaTemplateCanReuse, metaTemplateMatchesDraft, type MetaTemplateSnapshot } from './whatsapp/metaTemplates.ts'
 
@@ -60,11 +60,8 @@ export async function verifyWorkspaceTemplateAccess(admin: SupabaseClient, organ
 
 async function verifyTemplateAccount(admin: SupabaseClient, connection: WhatsAppConnection) {
     const organisationId = connection.organisation_id
-    const platformWaba = Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim()
-    const platformNumber = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
-    if (connection.waba_id === platformWaba || connection.waba_id === '1069738962552805' ||
-        connection.phone_number_id === platformNumber || connection.phone_number_id === '1338033572733418') {
-        throw new WorkspaceTemplateError(403, 'The platform sender is managed separately.')
+    if (!resolveWorkspaceWhatsAppSender(organisationId, connection)) {
+        throw new WorkspaceTemplateError(403, 'This sender cannot be used by the workspace.')
     }
     const other = await admin.from('organisation_whatsapp_connections').select('organisation_id')
         .eq('waba_id', connection.waba_id).neq('organisation_id', organisationId).limit(1)

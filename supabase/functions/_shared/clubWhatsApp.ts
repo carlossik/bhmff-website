@@ -137,7 +137,19 @@ export async function loadWhatsAppConnection(admin: SupabaseClient, organisation
     // Preserve existing email/SMS deployments before the new migration is applied.
     if (error && ['42P01', 'PGRST205'].includes(error.code)) return null
     if (error) throw new Error('Unable to read the organisation WhatsApp connection.')
-    return data as WhatsAppConnection | null
+    const connection = data as WhatsAppConnection | null
+    return resolveWorkspaceWhatsAppSender(organisationId, connection) ? connection : null
+}
+
+export function resolveWorkspaceWhatsAppSender(organisationId: string, connection: WhatsAppConnection | null) {
+    if (!connection || connection.organisation_id !== organisationId ||
+        !/^\d{1,32}$/.test(connection.waba_id) || !/^\d{1,32}$/.test(connection.phone_number_id) ||
+        connection.waba_id === '1069738962552805' || connection.phone_number_id === '1338033572733418' ||
+        connection.waba_id === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
+        connection.phone_number_id === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) return null
+    const model = connection.onboarding_mode === 'platform' ? 'managed' :
+        connection.onboarding_mode === 'business_app' ? 'customer' : null
+    return model ? { model, wabaId: connection.waba_id, phoneNumberId: connection.phone_number_id } : null
 }
 export function whatsAppReadinessDetail(connection: WhatsAppConnection | null): string {
     if (!connection) return 'No WhatsApp sender is saved for this organisation. Configure the organiser or club sender first.'
