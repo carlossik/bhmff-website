@@ -19,6 +19,14 @@ export const privatePaymentRequestPreview = starter(
     [example('Organisation','Example Sports Club'), example('Outstanding amount','£25.00'), example('Due date','5 January 2027')],
 )
 
+export const whatsAppWorkflowTemplates = {
+    Registration: ['registration_application_received', 'registration_correction_requested', 'club_onboarding_update', 'guardian_portal_invitation'],
+    Finance: ['club_payment_request', 'payment_due_reminder', 'payment_receipt'],
+    'Club activity': ['club_event_rsvp_invitation', 'fixture_time_changed', 'training_cancelled', 'training_session_invitation',
+        'club_rsvp_reminder', 'rsvp_confirmation', 'club_attendance_update', 'club_trial_update', 'club_news_update'],
+    Tournament: ['tournament_schedule_updated', 'fixture_time_changed', 'club_event_rsvp_invitation'],
+} as const
+
 export const masterWhatsAppCatalogue: readonly TemplateBlueprint[] = [
     starter('registration_application_received', 'Registration received', 'Acknowledge an application already submitted.',
         'Verified adult applicant or guardian for the submitted application.',

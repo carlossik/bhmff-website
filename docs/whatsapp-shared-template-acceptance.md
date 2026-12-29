@@ -15,6 +15,8 @@ The versioned library lives in the portable WhatsApp core. Existing current defi
 
 ## WA acceptance
 
+Organisation connection loading now applies the same sender resolution guard as template inventory. It uses only the recorded managed or customer-owned binding and rejects a foreign, missing or reserved platform binding. This covers dedicated organisation bindings. Shared-number inbound correlation remains outside this increment. The catalogue now filters sample previews by Registration, Finance, Club activity and Tournament. Chromium passed at 390 and 1440 px using distinct mocked WABAs, and 27 focused Deno checks passed. These catalogue previews use fictional data; they do not establish live recipient eligibility or workflow dispatch.
+
 The candidate now displays Meta credential expiry and the configured application's WABA subscription status. The diagnostics use GET requests and report unverified on malformed or incomplete inventory. Focused mock coverage verifies paginated discovery, the wrong app, and incomplete provider data. The existing production readiness action was not invoked. Registration acknowledgement, correction and tournament schedule definitions are available as shared drafts; workflow dispatch is unchanged.
 
 | ID | Disposition |

@@ -5,6 +5,7 @@ import {
     encryptToken,
     decryptToken,
     connectionReady,
+    resolveWorkspaceWhatsAppSender,
     connectWhatsApp,
     provisionWhatsAppConnection,
     metaConfigured,
@@ -38,6 +39,21 @@ function setup() {
         THQ_WHATSAPP_ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))) })) Deno.env.set(key, value)
     Deno.env.delete('THQ_COMMUNICATIONS_DRY_RUN')
 }
+
+Deno.test('selects only the explicitly configured managed or customer workspace sender', () => {
+    const managed = { ...connection, onboarding_mode: 'platform' as const }
+    const customer = { ...connection, waba_id: '101', phone_number_id: '201' }
+    const owner = connection.organisation_id
+    assert(resolveWorkspaceWhatsAppSender(owner, managed)?.model === 'managed')
+    assert(resolveWorkspaceWhatsAppSender(owner, managed)?.phoneNumberId === managed.phone_number_id)
+    assert(resolveWorkspaceWhatsAppSender(owner, customer)?.model === 'customer')
+    assert(resolveWorkspaceWhatsAppSender(owner, customer)?.wabaId === '101')
+    assert(resolveWorkspaceWhatsAppSender(owner, customer)?.phoneNumberId === '201')
+    assert(resolveWorkspaceWhatsAppSender('another-club', customer) === null)
+    assert(resolveWorkspaceWhatsAppSender(owner, null) === null)
+    assert(resolveWorkspaceWhatsAppSender(owner, { ...managed, waba_id: '1069738962552805' }) === null)
+    assert(resolveWorkspaceWhatsAppSender(owner, { ...customer, phone_number_id: '1338033572733418' }) === null)
+})
 
 Deno.test('Meta errors retain only typed diagnostics and discard raw provider text', async () => {
     setup()

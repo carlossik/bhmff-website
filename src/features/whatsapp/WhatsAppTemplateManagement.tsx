@@ -5,6 +5,7 @@ import {
     type ProviderTemplateSummary, type TemplateRecord, type TemplateReviewEvent,
 } from '../../../supabase/functions/_shared/whatsapp/templates'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { whatsAppWorkflowTemplates } from '../../../supabase/functions/_shared/whatsapp/masterCatalogue'
 import './templateManagement.css'
 
 type Screen = 'library' | 'editor' | 'reviews'
@@ -32,6 +33,7 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
     const [starterKeys, setStarterKeys] = useState<string[]>([])
     const [librarySearch, setLibrarySearch] = useState('')
     const [category, setCategory] = useState('')
+    const [workflow, setWorkflow] = useState<keyof typeof whatsAppWorkflowTemplates | ''>('')
     const [reviewSearch, setReviewSearch] = useState('')
     const [reviewFilter, setReviewFilter] = useState('')
     const [busy, setBusy] = useState(false)
@@ -138,7 +140,9 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
         })
     }
     const linked = Boolean(current?.providerId)
+    const workflowKeys: readonly string[] = workflow ? whatsAppWorkflowTemplates[workflow] : []
     const library = catalog.filter(item =>
+        (!workflow || workflowKeys.includes(item.key)) &&
         (!category || item.draft.category === category) && within(item.title + ' ' + item.draft.purpose, librarySearch))
     const externallyExisting = (item: TemplateBlueprint) =>
         existing?.find(template => template.name === item.draft.name && template.language === item.draft.locale)
@@ -169,6 +173,12 @@ export function WhatsAppTemplateManagement({ service, catalog, accountLabel, ini
             <p>Each template is reviewed by Meta for {accountLabel}.</p>
             <div className="wa-template-controls">
                 <label>Search starters<input value={librarySearch} onChange={event => setLibrarySearch(event.target.value)} /></label>
+                <label>Workflow<select aria-label="Workflow" value={workflow} onChange={event => {
+                    setWorkflow(event.target.value as typeof workflow)
+                }}>
+                    <option value="">All workflows</option>
+                    {Object.keys(whatsAppWorkflowTemplates).map(key => <option key={key}>{key}</option>)}
+                </select></label>
                 <label>Category<select value={category} onChange={event => setCategory(event.target.value)}>
                     <option value="">All categories</option>{templateCategories.map(item => <option key={item}>{item}</option>)}
                 </select></label>
