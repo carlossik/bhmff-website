@@ -114,6 +114,21 @@ function isValidHexColour(value: string): boolean {
     return /^#[0-9A-F]{6}$/i.test(value.trim())
 }
 
+// Warn on the preview without changing the organisation's saved palette.
+function readablePair(foreground: string, background: string) {
+    if (![foreground, background].every(isValidHexColour)) return false
+    const luminance = (hex: string) => {
+        const [r, g, b] = [1, 3, 5].map(offset => {
+            const c = parseInt(hex.trim().slice(offset, offset + 2), 16) / 255
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const a = luminance(foreground)
+    const b = luminance(background)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5
+}
+
 function formatUpdatedAt(value: string | null): string {
     if (!value) {
         return 'Not recorded'
@@ -649,8 +664,8 @@ export function ClubProfileWebsiteManager() {
                         <div
                             className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${
                                 websiteEnabled
-                                    ? 'bg-emerald-500/15 text-emerald-300'
-                                    : 'bg-slate-500/15 text-slate-400'
+                                    ? 'thq-status-success'
+                                    : 'thq-status-neutral'
                             }`}
                         >
                             {websiteEnabled ? (
@@ -668,8 +683,8 @@ export function ClubProfileWebsiteManager() {
                                 <span
                                     className={`inline-flex rounded-full border px-3 py-1 text-[11px] font-black uppercase tracking-[0.12em] ${
                                         websiteEnabled
-                                            ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                                            : 'border-slate-600 bg-slate-800/60 text-slate-400'
+                                            ? 'thq-status-success'
+                                            : 'thq-status-neutral'
                                     }`}
                                 >
                                     {updatingWebsite
@@ -686,7 +701,7 @@ export function ClubProfileWebsiteManager() {
                                     : 'Your club website is currently hidden from the public. Turning it on takes effect immediately.'}
                             </p>
 
-                            <p className="mt-2 text-xs text-[var(--organisation-muted)] opacity-75">
+                            <p className="mt-2 text-xs text-[var(--organisation-muted)]">
                                 Last settings update:{' '}
                                 {formatUpdatedAt(lastUpdatedAt)}
                             </p>
@@ -716,8 +731,8 @@ export function ClubProfileWebsiteManager() {
                             onClick={requestWebsiteStatusChange}
                             className={`relative inline-flex min-w-[170px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-60 ${
                                 websiteEnabled
-                                    ? 'bg-rose-500/15 text-rose-200 ring-1 ring-inset ring-rose-400/30 hover:bg-rose-500/20'
-                                    : 'bg-emerald-500 text-slate-950 hover:brightness-110'
+                                    ? 'thq-destructive'
+                                    : 'bg-[var(--thq-admin-accent)] text-[var(--thq-admin-on-accent)] hover:brightness-110'
                             }`}
                         >
                             {updatingWebsite ? (
@@ -878,6 +893,14 @@ export function ClubProfileWebsiteManager() {
                 </section>
             </div>
 
+            {![branding.text_colour, branding.accent_colour].every(colour =>
+                readablePair(colour, branding.background_colour) &&
+                readablePair(colour, branding.surface_colour)
+            ) && (
+                <p role="status" className="adminErrorMessage">
+                    Check website contrast. Text or accent colours may be hard to read on the background or surface.
+                </p>
+            )}
             <section
                 className="rounded-2xl border p-5"
                 style={previewStyle}

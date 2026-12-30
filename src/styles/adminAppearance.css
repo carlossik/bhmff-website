@@ -1,4 +1,5 @@
 /* Personal display settings are scoped to the admin root. Club branding is supplied separately. */
+#admin { --thq-admin-warning: #ffe298; }
 #admin[data-thq-appearance="dark"] {
     color-scheme: dark;
     --thq-admin-background: #111316;
@@ -7,7 +8,7 @@
     --thq-admin-input: #13161a;
     --thq-admin-text: #f6f7f9;
     --thq-admin-muted: #c0cad4;
-    --thq-admin-border: #687988;
+    --thq-admin-border: #788998;
     --thq-admin-border-strong: #91a1af;
     --thq-admin-accent: #bfef83;
     --thq-admin-on-accent: #14210d;
@@ -20,12 +21,13 @@
     --thq-admin-surface-elevated: #eef4ef;
     --thq-admin-input: #ffffff;
     --thq-admin-text: #18241e;
-    --thq-admin-muted: #405548;
+    --thq-admin-muted: #344a3c;
     --thq-admin-border: #5f7464;
     --thq-admin-border-strong: #405548;
     --thq-admin-accent: #176039;
     --thq-admin-on-accent: #ffffff;
     --thq-admin-danger: #a32424;
+    --thq-admin-warning: #754100;
     --thq-admin-success: #176039;
 }
 
@@ -44,6 +46,9 @@
 }
 
 #admin[data-thq-appearance] {
+    /* Legacy shared controls still reference these foreground aliases. */
+    --muted: var(--thq-admin-muted);
+    --border: var(--thq-admin-border);
     --thq-action-primary-bg: var(--thq-admin-accent);
     --thq-action-primary-fg: var(--thq-admin-on-accent);
     --thq-action-disabled-bg: color-mix(in srgb, var(--thq-admin-input) 85%, var(--thq-admin-text));
@@ -65,6 +70,8 @@
     inset-inline-end: 0;
     z-index: 30;
     width: max-content;
+    max-height: 70dvh;
+    overflow: auto;
     max-width: min(85vw, 18rem);
     margin-top: .5rem;
     padding: .75rem;
@@ -74,8 +81,108 @@
     color: var(--thq-admin-text);
 }
 #admin .thq-appearance legend { background: var(--thq-admin-surface-elevated); padding: 0 .25rem; }
-#admin .thq-appearance label { display: flex; align-items: center; gap: .5rem; min-height: 2rem; }
+#admin .thq-appearance label { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; cursor: pointer; font-size: .925rem; }
 #admin .thq-appearance :focus-visible { outline: 2px solid var(--thq-focus); outline-offset: 2px; }
 @media (forced-colors: active) {
     #admin .thq-appearance :focus-visible { outline-color: Highlight; }
 }
+
+#admin[data-thq-appearance="classic"] {
+    --thq-admin-border: #638944;
+    --thq-admin-border-strong: #85ad5f;
+}
+#admin[data-thq-appearance="contrast"] {
+    --thq-admin-danger: #fff;
+    --thq-admin-success: #fff;
+    --thq-admin-warning: #ffed00;
+}
+#admin[data-thq-appearance] {
+    --panel: var(--thq-admin-surface);
+    --light-green: var(--thq-admin-accent);
+    --thq-admin-destructive: #ac222a;
+    --thq-admin-on-destructive: #fff;
+}
+/* The global unlayered h3 rule uses white even on a light admin surface.
+   Legacy dark cards with explicit white headings retain that pairing. */
+#admin h3:not(.text-white) { color: inherit; }
+#admin .adminWorkspaceHeader :is(h1,h2,h3,h4) { color: var(--thq-admin-text); font-weight: 800; }
+#admin .adminTable,
+#admin .adminFormGrid label { color: var(--thq-admin-text); }
+#admin .muted, #admin .adminTable caption { color: var(--thq-admin-muted); }
+#admin .adminTable th, #admin .thq-status-neutral {
+    background-color: var(--thq-admin-surface-elevated);
+    color: var(--thq-admin-muted);
+    border-color: var(--thq-admin-border);
+}
+#admin .adminTable :is(th,td) { border-color: var(--thq-admin-border); }
+#admin .thq-status-success {
+    color: var(--thq-admin-success);
+    background-color: var(--thq-admin-surface);
+    border-color: currentColor;
+}
+#admin .adminErrorMessage { color: var(--thq-admin-danger); background: var(--thq-admin-surface); }
+#admin :is(.btn.secondary, .thq-appearance summary) {
+    background: var(--thq-admin-surface);
+    color: var(--thq-admin-text);
+    border-color: var(--thq-admin-border-strong);
+}
+#admin .btn.primary {
+    background: var(--thq-action-primary-bg);
+    color: var(--thq-action-primary-fg);
+}
+#admin :is(.btn.secondary, .thq-appearance summary, .thq-appearance label):hover,
+#admin .thq-appearance[open] summary {
+    background: var(--thq-admin-surface-elevated);
+    color: var(--thq-admin-accent);
+    border-color: currentColor;
+}
+#admin .thq-appearance input { accent-color: var(--thq-admin-accent); }
+
+#admin :is(.adminFormGrid, .adminTable, .competitionSelector) :is(input:not([type=checkbox],[type=radio],[type=color]),textarea,select),
+#admin select:not([multiple]) {
+    background-color: var(--thq-admin-input);
+    color: var(--thq-admin-text);
+    border-color: var(--thq-admin-border);
+}
+#admin :is(.adminFormGrid, .adminTable, .wn-query) ::placeholder {
+    color: var(--thq-admin-muted);
+    opacity: 1;
+}
+#admin :is(input,select,textarea)[aria-invalid=true] { border-color: var(--thq-admin-danger); }
+#admin :is(.btn, .adminFormGrid :is(input,textarea), select):disabled {
+    opacity: 1;
+    background: var(--thq-action-disabled-bg);
+    color: var(--thq-action-disabled-fg);
+    cursor: not-allowed;
+    border-style: dashed;
+}
+#admin [role=dialog] .text-amber-300 { color: var(--thq-admin-warning); }
+#admin [role=dialog] p { color: var(--thq-admin-muted); }
+#admin .thq-destructive,
+#admin [role=dialog] button.bg-red-600 {
+    color: var(--thq-admin-on-destructive);
+    background-color: var(--thq-admin-destructive);
+    border: 1px solid currentColor;
+}
+#admin .thq-destructive:hover,
+#admin [role=dialog] button.bg-red-600:hover { background-color: #8f1922; }
+#admin[data-thq-appearance] :is(a,button,input,select,textarea,summary,[tabindex]):focus-visible {
+    outline: 2px solid var(--thq-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--thq-admin-background);
+    scroll-margin-block-start: 6rem;
+}
+@media (forced-colors: active) {
+    #admin[data-thq-appearance] { --thq-focus: Highlight; }
+}
+
+#admin .adminSponsorIdentity > span {
+    background: var(--thq-admin-accent);
+    color: var(--thq-admin-on-accent);
+}
+#admin .adminTable .badge {
+    color: var(--thq-admin-text);
+    background: var(--thq-admin-surface-elevated);
+    border-color: var(--thq-admin-border);
+}
+#admin .competitionSelector label { color: var(--thq-admin-muted); }

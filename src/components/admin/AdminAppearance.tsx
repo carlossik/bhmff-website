@@ -43,6 +43,25 @@ export function AdminAppearance({ userId }: { userId: string }) {
         }
     }, [appearance])
 
+    useEffect(() => {
+        function dismissOutside(event: Event) {
+            const menu = root.current
+            if (menu?.open && !event.composedPath().includes(menu)) menu.open = false
+        }
+        document.addEventListener('pointerdown', dismissOutside, true)
+        document.addEventListener('focusin', dismissOutside, true)
+        return () => {
+            document.removeEventListener('pointerdown', dismissOutside, true)
+            document.removeEventListener('focusin', dismissOutside, true)
+        }
+    }, [])
+
+    function close() {
+        if (!root.current) return
+        root.current.open = false
+        root.current.querySelector('summary')?.focus()
+    }
+
     function choose(next: Appearance) {
         setAppearance(next)
         try { localStorage.setItem('thq.admin.appearance.' + userId, next) } catch { /* Applies for this session. */ }
@@ -50,15 +69,21 @@ export function AdminAppearance({ userId }: { userId: string }) {
 
     return <details ref={root} className="thq-appearance" onKeyDown={event => {
         if (event.key !== 'Escape' || !root.current?.open) return
-        root.current.open = false
-        root.current.querySelector('summary')?.focus()
+        close()
         event.stopPropagation()
     }}>
         <summary>Appearance</summary>
         <fieldset>
             <legend>Choose an appearance</legend>
             {modes.map(([value, label]) => <label key={value}>
-                <input type="radio" name={field} checked={appearance === value} onChange={() => choose(value)} />
+                <input type="radio" name={field} checked={appearance === value} onChange={() => choose(value)}
+                    onClick={close}
+                    onKeyDown={event => {
+                        if (event.key === 'Enter') {
+                            event.preventDefault()
+                            event.currentTarget.click()
+                        }
+                    }} />
                 {label}
             </label>)}
         </fieldset>

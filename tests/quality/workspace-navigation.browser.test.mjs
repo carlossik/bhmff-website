@@ -2,79 +2,16 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,mkdirSync} from 'node:fs'
 import {chromium} from 'playwright'
-import {createServer} from 'vite'
-import tailwindcss from '@tailwindcss/vite'
+import {workspaceServer} from './workspaceServer.mjs'
 
 // Real portal, header, selector, access matrix, plan rules and workspace context.
 // Replace network services and leaf modules so opening an action never executes it.
 const out=process.env.NAV_OUTPUT
 if(out)mkdirSync(out,{recursive:true})
 const baseline=JSON.parse(readFileSync('tests/quality/navigation-baseline.json','utf8'))
-const fixtures={
-    supabaseClient:`const chain=new Proxy({}, {get(_,key){if(key==='then')return resolve=>resolve({data:[],count:0,error:null});return ()=>chain}})
-        export const supabase={from:()=>chain,channel:()=>chain,removeChannel:()=>{},functions:{invoke:async()=>({data:null})},rpc:async name=>({data:name==='list_club_registration_workspace'?{scopes:[],declarations:[],links:[],submissions:[]}:[]})}`,
-    organisationContent:"export const getOrganisationPublicSiteUrl=()=>'/public'",
-    productionTelemetry:'export function installProductionTelemetry(){};export function captureProductionIssue(){}',
-    usePendingRegistrations:'export const usePendingRegistrations=()=>0,registrationReviewChanged="review",registrationSubmissionReceived="submission"',
-
-    CompetitionContext:`import {useSyncExternalStore} from 'react'
-        const list=[{id:'a',name:'Summer Cup',sport:'football'},{id:'b',name:'Academy Invitational',sport:'basketball'}]
-        let selected=list[0]
-        const subs=new Set()
-        function subscribe(fn){subs.add(fn);return ()=>subs.delete(fn)}
-        function setCurrentCompetition(value){selected=list.find(c=>c.id===value.id);subs.forEach(fn=>fn())}
-        export function useCompetition(){const currentCompetition=useSyncExternalStore(subscribe,()=>selected);return {currentCompetition,currentCompetitionId:currentCompetition.id,setCurrentCompetition}}`,
-    competitionService:"export const competitionService={getAll:async()=>[{id:'a',name:'Summer Cup'},{id:'b',name:'Academy Invitational'}]}",
-    entry:`import {createRoot} from 'react-dom/client'
-        import {createElement as h} from 'react'
-        import {AdminPortal} from '/src/components/AdminPortal'
-        import {OrganisationProvider} from '/src/context/OrganisationContext'
-        import '/src/styles.css'
-        import '/src/components/admin/AdminNotifications.css'
-        const root=createRoot(document.getElementById('root'))
-        function access(id,role,user='tester',active=true){
-            const club=id==='club'
-            return {organisation:{id,name:club?'Academy FC':'Summer Cup Organisers',organisation_type:club?'club':'competition_organiser',
-                status:'active',subscription_plan:'professional',subscription_status:'active',participant_terminology:'school'},
-                membership:{role,user_id:user,organisation_id:id,active}}
-        }
-        window.show=({kind='club',role='super_admin',multi=false,expired=false,long=false,id='tester',foreign=false,plan='professional',revoked=false})=>{
-            const platform=kind==='platform'
-            const items=[access('club',role,id),access('tournament',role,id)]
-            const current=items[multi&&localStorage.getItem('tournamenthq-current-organisation')==='club'?0:platform||kind==='tournament'?1:0]
-            current.organisation.subscription_plan=plan
-            if(expired)Object.assign(current.organisation,{subscription_status:'trial',pilot_expires_at:'2001-01-01'})
-            if(long)current.organisation.name='International Academy '+'LongName'.repeat(20)
-            if(foreign)current.membership.user_id='other'
-            if(revoked)current.membership.active=false
-            const organisationAccess=multi?[...items,access('hidden',role,'other'),access('revoked',role,id,false)]:[current]
-            const profile={id,full_name:'Sample administrator',role,active:true,isPlatformAdmin:platform,organisationAccess,currentOrganisation:current.organisation,currentMembership:current.membership}
-            root.render(h(OrganisationProvider,{profile},h(AdminPortal,{profile,onLogout:()=>{}})))
-        }
-        window.show(JSON.parse(new URLSearchParams(location.search).get('fixture')))`
-}
-const real=['AdminNotifications','CommunicationsManager','TournamentCommunications','CustomerCommunications','WhatsAppConnectionPanel','ClubRegistrations','FixturesManager','SupportCentre','AdminHeader','CompetitionSelector','AdminAppearance','accessControl','OrganisationContext','pilot','TournamentHQBrand']
-const source=readFileSync('src/components/AdminPortal.tsx','utf8')
-for(const [,names,path] of source.matchAll(/^import ([^'"]+?) from '([^']+)'/gm)){
-    const key=path.split('/').pop()
-    if(!path.startsWith('.')||key in fixtures||real.includes(key)||names.startsWith('type ')||path.includes('navigation')||path.includes('WorkspaceNavigation'))continue
-    const name=names.replace(/[{}]/g,'').trim()
-    if(!/^\w+$/.test(name))continue
-    fixtures[key]=`import {createElement as h} from 'react'; export ${names.includes('{')?'':'default '}function ${name}({children}){return children??h('section',{'data-view':'${name}',style:{padding:24}},h('h2',null,'${name}'.replace(/([a-z])([A-Z])/g,'$1 $2')),h('p',null,'Synthetic navigation fixture'))}`
-}
 const cases={club:{},tournament:{kind:'tournament'},platform:{kind:'platform'},limited:{role:'content_editor'},official:{role:'match_official'},organiser:{kind:'tournament',role:'competition_manager'},expired:{expired:true},starter:{kind:'tournament',plan:'starter'}}
 test('NAV-01 to NAV-13 scoped navigation',async()=>{
-    const server=await createServer({configFile:false,envFile:false,server:{host:'127.0.0.1',port:0},logLevel:'error',esbuild:{jsx:'automatic'},
-        define:{'import.meta.env.VITE_PARENT_REGISTRATION_PREVIEW':'"true"','import.meta.env.VITE_ACADEMY_REGISTRATION_ORGANISATION_ID':'"club"'},
-        plugins:[tailwindcss(),{name:'local-navigation',enforce:'pre',
-            resolveId(source){const k=source.split('/').pop();if(Object.hasOwn(fixtures,k))return '\0fixture-'+k},
-            load(id){if(id.startsWith('\0fixture-'))return fixtures[id.slice(9)]},
-            configureServer(vite){vite.middlewares.use((req,res,next)=>{
-                if(!req.url.startsWith('/test?'))return next()
-                res.setHeader('Content-Type','text/html')
-                res.end('<meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="/entry"></script>')
-            })}
-        }]})
+    const server=await workspaceServer()
     let browser
     try{
         await server.listen()

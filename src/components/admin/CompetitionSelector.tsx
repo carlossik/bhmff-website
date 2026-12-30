@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { competitionService } from '../../services/competitionService'
 import { useOrganisation } from '../../context/OrganisationContext'
 import { useCompetition } from '../../contexts/CompetitionContext'
 import type { Competition } from '../../types/competitionTypes'
 
 export function CompetitionSelector() {
+    const field = useId()
     const { currentOrganisation } = useOrganisation()
 
     const {
@@ -65,11 +66,11 @@ export function CompetitionSelector() {
 
     return (
         <div className="competitionSelector">
-            <label>
+            <label htmlFor={field}>
                 Competition
             </label>
 
-            <select
+            <select id={field}
                 value={
                     currentCompetition?.id ?? ''
                 }

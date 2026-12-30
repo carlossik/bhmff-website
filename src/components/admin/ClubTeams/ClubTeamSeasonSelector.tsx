@@ -41,12 +41,12 @@ export function ClubTeamSeasonSelector({
         ) ?? null
 
     return (
-        <div className="rounded-2xl border border-white/10 bg-[#0b1510] p-4">
+        <div className="rounded-2xl border border-[var(--thq-admin-border)] bg-[var(--thq-admin-surface)] p-4">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                <label className="block min-w-0 flex-1 text-sm font-semibold text-slate-300">
+                <label className="block min-w-0 flex-1 text-sm font-semibold text-[var(--thq-admin-muted)]">
                     Team
-                    <span className="mt-1 flex min-h-11 items-center gap-2 rounded-xl border border-white/10 bg-[#071009] px-3">
-                        <UsersRound className="h-4 w-4 shrink-0 text-[#8cf566]" />
+                    <span className="mt-1 flex min-h-11 items-center gap-2 rounded-xl border border-[var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3">
+                        <UsersRound className="h-4 w-4 shrink-0 text-[var(--thq-admin-accent)]" />
                         <select
                             value={value}
                             disabled={
@@ -58,7 +58,7 @@ export function ClubTeamSeasonSelector({
                                     event.target.value,
                                 )
                             }
-                            className="min-h-10 w-full bg-transparent text-white outline-none disabled:opacity-50"
+                            className="min-h-10 w-full bg-[var(--thq-admin-input)] text-[var(--thq-admin-text)]"
                         >
                             <option value="">
                                 {teamSeasons.length === 0
@@ -91,7 +91,7 @@ export function ClubTeamSeasonSelector({
                 {selected && (
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                         {selected.team.age_group && (
-                            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-slate-300">
+                            <span className="rounded-full border border-[var(--thq-admin-border)] bg-white/5 px-3 py-1.5 text-[var(--thq-admin-muted)]">
                                 {
                                     selected.team
                                         .age_group
@@ -100,7 +100,7 @@ export function ClubTeamSeasonSelector({
                         )}
 
                         {selected.team.division && (
-                            <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-slate-300">
+                            <span className="rounded-full border border-[var(--thq-admin-border)] bg-white/5 px-3 py-1.5 text-[var(--thq-admin-muted)]">
                                 {
                                     selected.team
                                         .division
@@ -108,7 +108,7 @@ export function ClubTeamSeasonSelector({
                             </span>
                         )}
 
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8cf566]/20 bg-[#8cf566]/10 px-3 py-1.5 text-[#8cf566]">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--thq-admin-border)] bg-[var(--thq-admin-accent-soft-10)] px-3 py-1.5 text-[var(--thq-admin-accent)]">
                             <CreditCard className="h-3.5 w-3.5" />
                             {paymentLabel(selected)}
                         </span>

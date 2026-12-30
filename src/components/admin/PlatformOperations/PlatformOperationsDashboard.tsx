@@ -230,14 +230,14 @@ function healthClasses(
     }
 
     if (status === 'degraded') {
-        return 'border-rose-400/30 bg-rose-400/10 text-rose-100'
+        return 'border-rose-400/30 bg-rose-400/10 text-[var(--thq-admin-danger)]'
     }
 
     if (status === 'warning') {
-        return 'border-amber-400/30 bg-amber-400/10 text-amber-100'
+        return 'border-amber-400/30 bg-amber-400/10 text-[var(--thq-admin-warning)]'
     }
 
-    return 'border-slate-500/30 bg-slate-500/10 text-slate-200'
+    return 'border-slate-500/30 bg-slate-500/10 text-[var(--thq-admin-muted)]'
 }
 
 function severityClasses(
@@ -247,14 +247,14 @@ function severityClasses(
         severity === 'critical' ||
         severity === 'error'
     ) {
-        return 'border-rose-400/30 bg-rose-400/10 text-rose-100'
+        return 'border-rose-400/30 bg-rose-400/10 text-[var(--thq-admin-danger)]'
     }
 
     if (severity === 'warning') {
-        return 'border-amber-400/30 bg-amber-400/10 text-amber-100'
+        return 'border-amber-400/30 bg-amber-400/10 text-[var(--thq-admin-warning)]'
     }
 
-    return 'border-sky-400/30 bg-sky-400/10 text-sky-100'
+    return 'border-sky-400/30 bg-sky-400/10 text-[var(--thq-admin-text)]'
 }
 
 function planClasses(
@@ -265,10 +265,10 @@ function planClasses(
     }
 
     if (plan === 'enterprise') {
-        return 'border-violet-400/30 bg-violet-400/10 text-violet-200'
+        return 'border-violet-400/30 bg-violet-400/10 text-[var(--thq-admin-text)]'
     }
 
-    return 'border-slate-500/30 bg-slate-500/10 text-slate-200'
+    return 'border-slate-500/30 bg-slate-500/10 text-[var(--thq-admin-muted)]'
 }
 
 function StatCard({
@@ -288,15 +288,15 @@ function StatCard({
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-lime-400/20 bg-lime-400/10">
                     <Icon className="h-5 w-5 text-lime-300" />
                 </div>
-                <strong className="text-3xl font-black text-white">
+                <strong className="text-3xl font-black text-[var(--thq-admin-text)]">
                     {value}
                 </strong>
             </div>
-            <h4 className="mt-5 text-sm font-black text-white">
+            <h4 className="mt-5 text-sm font-black text-[var(--thq-admin-text)]">
                 {label}
             </h4>
             {detail && (
-                <p className="mt-2 text-xs leading-5 text-slate-400">
+                <p className="mt-2 text-xs leading-5 text-[var(--thq-admin-muted)]">
                     {detail}
                 </p>
             )}
@@ -496,10 +496,10 @@ export function PlatformOperationsDashboard() {
         return (
             <section className="rounded-3xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] px-6 py-14 text-center">
                 <RefreshCw className="mx-auto h-8 w-8 animate-spin text-lime-300" />
-                <h3 className="mt-4 text-lg font-black text-white">
+                <h3 className="mt-4 text-lg font-black text-[var(--thq-admin-text)]">
                     Loading Platform Operations
                 </h3>
-                <p className="mt-2 text-sm text-slate-400">
+                <p className="mt-2 text-sm text-[var(--thq-admin-muted)]">
                     Checking customers, billing, Stripe health and production telemetry.
                 </p>
             </section>
@@ -508,7 +508,7 @@ export function PlatformOperationsDashboard() {
 
     if (!snapshot) {
         return (
-            <section className="rounded-3xl border border-rose-400/30 bg-rose-400/10 p-6 text-rose-100">
+            <section className="rounded-3xl border border-rose-400/30 bg-rose-400/10 p-6 text-[var(--thq-admin-danger)]">
                 <div className="flex items-start gap-3">
                     <CircleAlert className="mt-0.5 h-5 w-5 shrink-0" />
                     <div>
@@ -546,13 +546,13 @@ export function PlatformOperationsDashboard() {
                     <p className="text-xs font-black uppercase tracking-[0.18em] text-lime-300">
                         TournamentHQ Internal Operations
                     </p>
-                    <h2 className="mt-2 text-2xl font-black text-white sm:text-3xl">
+                    <h2 className="mt-2 text-2xl font-black text-[var(--thq-admin-text)] sm:text-3xl">
                         Platform Operations
                     </h2>
-                    <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
+                    <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--thq-admin-muted)]">
                         Platform-wide customer, revenue, billing-health and production-diagnostics console. This view is restricted to TournamentHQ platform administrators.
                     </p>
-                    <p className="mt-2 text-xs text-slate-500">
+                    <p className="mt-2 text-xs text-[var(--thq-admin-muted)]">
                         Snapshot {formatDateTime(snapshot.generatedAt)} · API {snapshot.queryDurationMs} ms · auto-refreshes every 60 seconds
                     </p>
                 </div>
@@ -563,7 +563,7 @@ export function PlatformOperationsDashboard() {
                         void loadSnapshot()
                     }
                     disabled={loading}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-lime-400 px-5 py-3 text-sm font-black text-[#071006] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-lime-400 px-5 py-3 text-sm font-black text-[var(--thq-admin-on-accent)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                     <RefreshCw
                         className={`h-4 w-4 ${
@@ -577,7 +577,7 @@ export function PlatformOperationsDashboard() {
             </header>
 
             {error && (
-                <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-100">
+                <div className="rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-[var(--thq-admin-warning)]">
                     Last refresh warning: {error}
                 </div>
             )}
@@ -585,7 +585,7 @@ export function PlatformOperationsDashboard() {
             <section>
                 <div className="mb-3 flex items-center gap-2">
                     <Activity className="h-5 w-5 text-lime-300" />
-                    <h3 className="text-lg font-black text-white">
+                    <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                         Live Overview
                     </h3>
                 </div>
@@ -630,7 +630,7 @@ export function PlatformOperationsDashboard() {
             <section>
                 <div className="mb-3 flex items-center gap-2">
                     <BadgePoundSterling className="h-5 w-5 text-lime-300" />
-                    <h3 className="text-lg font-black text-white">
+                    <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                         Subscription Revenue
                     </h3>
                 </div>
@@ -692,7 +692,7 @@ export function PlatformOperationsDashboard() {
             <section>
                 <div className="mb-3 flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-lime-300" />
-                    <h3 className="text-lg font-black text-white">
+                    <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                         System Health
                     </h3>
                 </div>
@@ -732,7 +732,7 @@ export function PlatformOperationsDashboard() {
                                     <h4 className="mt-4 font-black">
                                         {item.label}
                                     </h4>
-                                    <p className="mt-2 text-xs leading-5 opacity-80">
+                                    <p className="mt-2 text-xs leading-5">
                                         {item.message}
                                     </p>
                                 </article>
@@ -745,14 +745,14 @@ export function PlatformOperationsDashboard() {
             <section className="rounded-3xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] p-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                        <h3 className="text-lg font-black text-white">
+                        <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                             Reconciliation & Diagnostics
                         </h3>
-                        <p className="mt-1 text-sm text-slate-400">
+                        <p className="mt-1 text-sm text-[var(--thq-admin-muted)]">
                             Automated checks for subscription mismatches, payment problems, legacy/test billing and stale checkout states.
                         </p>
                     </div>
-                    <span className="rounded-full border border-[color:var(--thq-admin-border)] bg-black/20 px-3 py-1.5 text-xs font-black text-slate-300">
+                    <span className="rounded-full border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 py-1.5 text-xs font-black text-[var(--thq-admin-muted)]">
                         {snapshot.diagnostics.length} finding(s)
                     </span>
                 </div>
@@ -782,14 +782,14 @@ export function PlatformOperationsDashboard() {
                                             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
                                         )}
                                         <div>
-                                            <p className="text-xs font-black uppercase tracking-[0.12em] opacity-70">
+                                            <p className="text-xs font-black uppercase tracking-[0.12em]">
                                                 {diagnostic.code}
                                             </p>
                                             <h4 className="mt-1 font-black">
                                                 {diagnostic.organisationName ??
                                                     'Platform'}
                                             </h4>
-                                            <p className="mt-1 text-sm leading-5 opacity-85">
+                                            <p className="mt-1 text-sm leading-5">
                                                 {diagnostic.message}
                                             </p>
                                         </div>
@@ -804,17 +804,17 @@ export function PlatformOperationsDashboard() {
             <section className="rounded-3xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] p-5">
                 <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                     <div>
-                        <h3 className="text-lg font-black text-white">
+                        <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                             Customer Diagnostics
                         </h3>
-                        <p className="mt-1 text-sm text-slate-400">
+                        <p className="mt-1 text-sm text-[var(--thq-admin-muted)]">
                             Find a customer and inspect entitlement, billing environment, limits and last Stripe reconciliation event.
                         </p>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row">
                         <label className="relative min-w-0 sm:w-80">
-                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-                            <input
+                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--thq-admin-muted)]" />
+                            <input aria-label="Search customers"
                                 type="search"
                                 value={searchTerm}
                                 onChange={(event) =>
@@ -823,17 +823,17 @@ export function PlatformOperationsDashboard() {
                                     )
                                 }
                                 placeholder="Search customer, owner or status..."
-                                className="min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-black/20 py-2 pl-10 pr-3 text-sm text-white outline-none placeholder:text-slate-600 focus:border-lime-400/50"
+                                className="min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] py-2 pl-10 pr-3 text-sm text-[var(--thq-admin-text)] outline-none placeholder:text-[var(--thq-admin-muted)] focus:border-lime-400/50"
                             />
                         </label>
-                        <select
+                        <select aria-label="Filter customers by plan"
                             value={customerPlan}
                             onChange={(event) =>
                                 setCustomerPlan(
                                     event.currentTarget.value,
                                 )
                             }
-                            className="min-h-11 rounded-xl border border-[color:var(--thq-admin-border)] bg-[#071006] px-3 text-sm font-semibold text-white"
+                            className="min-h-11 rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-sm font-semibold text-[var(--thq-admin-text)]"
                         >
                             <option value="all">
                                 All plans
@@ -853,7 +853,7 @@ export function PlatformOperationsDashboard() {
 
                 <div className="mt-5 overflow-x-auto rounded-2xl border border-[color:var(--thq-admin-border)]">
                     <table className="min-w-full text-left text-sm">
-                        <thead className="bg-black/25 text-xs uppercase tracking-[0.1em] text-slate-500">
+                        <thead className="bg-[var(--thq-admin-input)] text-xs uppercase tracking-[0.1em] text-[var(--thq-admin-muted)]">
                             <tr>
                                 <th className="px-4 py-3">
                                     Customer
@@ -885,13 +885,13 @@ export function PlatformOperationsDashboard() {
                                                 customer.id,
                                             )
                                         }
-                                        className="cursor-pointer bg-black/5 text-slate-300 transition hover:bg-lime-400/5"
+                                        className="cursor-pointer bg-[var(--thq-admin-input)] text-[var(--thq-admin-muted)] transition hover:bg-lime-400/5"
                                     >
                                         <td className="px-4 py-4">
-                                            <strong className="block text-white">
+                                            <strong className="block text-[var(--thq-admin-text)]">
                                                 {customer.name}
                                             </strong>
-                                            <span className="mt-1 block text-xs text-slate-500">
+                                            <span className="mt-1 block text-xs text-[var(--thq-admin-muted)]">
                                                 {customer.ownerEmail ??
                                                     customer.slug}
                                             </span>
@@ -910,7 +910,7 @@ export function PlatformOperationsDashboard() {
                                                 >
                                                     {customer.subscriptionPlan}
                                                 </span>
-                                                <span className="rounded-full border border-slate-500/20 bg-slate-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-slate-300">
+                                                <span className="rounded-full border border-slate-500/20 bg-slate-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-[var(--thq-admin-muted)]">
                                                     {customer.subscriptionStatus}
                                                 </span>
                                             </div>
@@ -918,25 +918,25 @@ export function PlatformOperationsDashboard() {
                                         <td className="px-4 py-4">
                                             {customer.billing ? (
                                                 <>
-                                                    <strong className="block text-white">
+                                                    <strong className="block text-[var(--thq-admin-text)]">
                                                         {customer.billing.stripeStatus ??
                                                             'Unknown'}
                                                     </strong>
-                                                    <span className="mt-1 block text-xs text-slate-500">
+                                                    <span className="mt-1 block text-xs text-[var(--thq-admin-muted)]">
                                                         {customer.billing.environment} · {customer.billing.interval ??
                                                             '—'}
                                                     </span>
                                                 </>
                                             ) : (
-                                                <span className="text-slate-500">
+                                                <span className="text-[var(--thq-admin-muted)]">
                                                     No billing record
                                                 </span>
                                             )}
                                         </td>
-                                        <td className="px-4 py-4 font-bold text-white">
+                                        <td className="px-4 py-4 font-bold text-[var(--thq-admin-text)]">
                                             {customer.activeMemberCount}
                                         </td>
-                                        <td className="px-4 py-4 text-xs text-slate-400">
+                                        <td className="px-4 py-4 text-xs text-[var(--thq-admin-muted)]">
                                             {formatDateTime(
                                                 customer.billing?.updatedAt ??
                                                     customer.updatedAt,
@@ -950,22 +950,22 @@ export function PlatformOperationsDashboard() {
                 </div>
 
                 {filteredCustomers.length === 0 && (
-                    <p className="py-8 text-center text-sm text-slate-500">
+                    <p className="py-8 text-center text-sm text-[var(--thq-admin-muted)]">
                         No customers match the current filters.
                     </p>
                 )}
 
                 {selectedCustomer && (
-                    <div className="mt-5 rounded-2xl border border-lime-400/20 bg-black/20 p-5">
+                    <div className="mt-5 rounded-2xl border border-lime-400/20 bg-[var(--thq-admin-input)] p-5">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                             <div>
                                 <p className="text-xs font-black uppercase tracking-[0.14em] text-lime-300">
                                     Customer diagnostic
                                 </p>
-                                <h4 className="mt-1 text-xl font-black text-white">
+                                <h4 className="mt-1 text-xl font-black text-[var(--thq-admin-text)]">
                                     {selectedCustomer.name}
                                 </h4>
-                                <p className="mt-1 text-sm text-slate-400">
+                                <p className="mt-1 text-sm text-[var(--thq-admin-muted)]">
                                     {selectedCustomer.ownerName ??
                                         'Owner name unavailable'} · {selectedCustomer.ownerEmail ??
                                         'Owner email unavailable'}
@@ -978,7 +978,7 @@ export function PlatformOperationsDashboard() {
                                         null,
                                     )
                                 }
-                                className="text-sm font-bold text-slate-400 hover:text-white"
+                                className="text-sm font-bold text-[var(--thq-admin-muted)] hover:text-[var(--thq-admin-text)]"
                             >
                                 Close
                             </button>
@@ -1043,12 +1043,12 @@ export function PlatformOperationsDashboard() {
                             ].map(([label, value]) => (
                                 <div
                                     key={label}
-                                    className="rounded-xl border border-lime-900/30 bg-[#071006] p-4"
+                                    className="rounded-xl border border-lime-900/30 bg-[var(--thq-admin-input)] p-4"
                                 >
-                                    <dt className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
+                                    <dt className="text-xs font-bold uppercase tracking-[0.1em] text-[var(--thq-admin-muted)]">
                                         {label}
                                     </dt>
-                                    <dd className="mt-2 break-words text-sm font-bold text-white">
+                                    <dd className="mt-2 break-words text-sm font-bold text-[var(--thq-admin-text)]">
                                         {value}
                                     </dd>
                                 </div>
@@ -1061,10 +1061,10 @@ export function PlatformOperationsDashboard() {
             <section className="rounded-3xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)] p-5">
                 <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                     <div>
-                        <h3 className="text-lg font-black text-white">
+                        <h3 className="text-lg font-black text-[var(--thq-admin-text)]">
                             Production Logs & Failures
                         </h3>
-                        <p className="mt-1 text-sm text-slate-400">
+                        <p className="mt-1 text-sm text-[var(--thq-admin-muted)]">
                             Sanitised Stripe webhook and customer-browser telemetry for investigating live incidents reported by customers.
                         </p>
                     </div>
@@ -1085,8 +1085,8 @@ export function PlatformOperationsDashboard() {
                                 }
                                 className={`rounded-xl border px-3 py-2 text-xs font-black uppercase tracking-[0.1em] transition ${
                                     eventsMode === value
-                                        ? 'border-lime-400 bg-lime-400 text-[#071006]'
-                                        : 'border-[color:var(--thq-admin-border)] bg-black/20 text-slate-300 hover:border-lime-400/40'
+                                        ? 'border-lime-400 bg-lime-400 text-[var(--thq-admin-on-accent)]'
+                                        : 'border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] text-[var(--thq-admin-muted)] hover:border-lime-400/40'
                                 }`}
                             >
                                 {label}
@@ -1101,7 +1101,7 @@ export function PlatformOperationsDashboard() {
                         .map((event) => (
                             <article
                                 key={event.id}
-                                className="rounded-2xl border border-lime-900/30 bg-black/15 p-4"
+                                className="rounded-2xl border border-lime-900/30 bg-[var(--thq-admin-input)] p-4"
                             >
                                 <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                                     <div className="min-w-0">
@@ -1113,30 +1113,30 @@ export function PlatformOperationsDashboard() {
                                             >
                                                 {event.severity}
                                             </span>
-                                            <span className="rounded-full border border-slate-500/20 bg-slate-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-slate-300">
+                                            <span className="rounded-full border border-slate-500/20 bg-slate-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-[var(--thq-admin-muted)]">
                                                 {event.source}
                                             </span>
-                                            <span className="text-xs font-semibold text-slate-500">
+                                            <span className="text-xs font-semibold text-[var(--thq-admin-muted)]">
                                                 {event.eventType}
                                             </span>
                                         </div>
-                                        <h4 className="mt-3 font-black text-white">
+                                        <h4 className="mt-3 font-black text-[var(--thq-admin-text)]">
                                             {event.organisationName ??
                                                 'Platform / unmatched event'}
                                         </h4>
-                                        <p className="mt-1 text-sm leading-6 text-slate-300">
+                                        <p className="mt-1 text-sm leading-6 text-[var(--thq-admin-muted)]">
                                             {event.message}
                                         </p>
                                         {(event.correlationId ||
                                             event.externalId) && (
-                                            <p className="mt-2 break-all font-mono text-[11px] text-slate-600">
+                                            <p className="mt-2 break-all font-mono text-[11px] text-[var(--thq-admin-muted)]">
                                                 {event.correlationId
                                                     ? `Correlation ${event.correlationId}`
                                                     : `External ${event.externalId}`}
                                             </p>
                                         )}
                                     </div>
-                                    <div className="shrink-0 text-right text-xs text-slate-500">
+                                    <div className="shrink-0 text-right text-xs text-[var(--thq-admin-muted)]">
                                         <div className="flex items-center justify-end gap-1.5">
                                             <Clock3 className="h-3.5 w-3.5" />
                                             {formatDateTime(
@@ -1153,11 +1153,11 @@ export function PlatformOperationsDashboard() {
                                 </div>
 
                                 {Object.keys(event.details).length > 0 && (
-                                    <details className="mt-3 rounded-xl border border-slate-700/40 bg-black/20 px-3 py-2">
-                                        <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.1em] text-slate-500 hover:text-slate-300">
+                                    <details className="mt-3 rounded-xl border border-slate-700/40 bg-[var(--thq-admin-input)] px-3 py-2">
+                                        <summary className="cursor-pointer text-xs font-black uppercase tracking-[0.1em] text-[var(--thq-admin-muted)] hover:text-[var(--thq-admin-muted)]">
                                             Technical details
                                         </summary>
-                                        <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-slate-400">
+                                        <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-[var(--thq-admin-muted)]">
                                             {JSON.stringify(
                                                 event.details,
                                                 null,
@@ -1172,7 +1172,7 @@ export function PlatformOperationsDashboard() {
                     {filteredEvents.length === 0 && (
                         <div className="rounded-2xl border border-dashed border-lime-900/40 px-5 py-10 text-center">
                             <CheckCircle2 className="mx-auto h-7 w-7 text-lime-300" />
-                            <p className="mt-3 text-sm font-semibold text-slate-300">
+                            <p className="mt-3 text-sm font-semibold text-[var(--thq-admin-muted)]">
                                 No operational events match this filter.
                             </p>
                         </div>
@@ -1182,12 +1182,12 @@ export function PlatformOperationsDashboard() {
 
             <section className="rounded-3xl border border-sky-400/20 bg-sky-400/5 p-5">
                 <div className="flex items-start gap-3">
-                    <ServerCog className="mt-0.5 h-5 w-5 shrink-0 text-sky-300" />
+                    <ServerCog className="mt-0.5 h-5 w-5 shrink-0 text-[var(--thq-admin-text)]" />
                     <div>
-                        <h3 className="font-black text-sky-100">
+                        <h3 className="font-black text-[var(--thq-admin-text)]">
                             Onboarding telemetry foundation
                         </h3>
-                        <p className="mt-1 text-sm leading-6 text-sky-100/75">
+                        <p className="mt-1 text-sm leading-6 text-[var(--thq-admin-text)]">
                             This release establishes the production event store used by Platform Operations. Historical pricing-page views and abandoned signup steps cannot be reconstructed reliably. The next instrumentation layer can record plan selection, signup start, organisation creation, billing reached, checkout start and paid conversion from this point forward.
                         </p>
                     </div>

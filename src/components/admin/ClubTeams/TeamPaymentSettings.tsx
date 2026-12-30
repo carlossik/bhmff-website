@@ -152,8 +152,8 @@ export function TeamPaymentSettings({
     }
 
     return (
-        <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1510]">
-            <header className="flex flex-col gap-4 border-b border-white/10 bg-black/20 px-5 py-5 lg:flex-row lg:items-center lg:justify-between">
+        <section className="overflow-hidden rounded-2xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface)]">
+            <header className="flex flex-col gap-4 border-b border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-surface-elevated)] px-5 py-5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex items-start gap-4">
                     <TournamentHQBrand
                         variant="shield"
@@ -161,15 +161,15 @@ export function TeamPaymentSettings({
                     />
 
                     <div>
-                        <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8cf566]">
+                        <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--thq-admin-accent)]">
                             Team finance policy
                         </p>
 
-                        <h3 className="mt-1 text-lg font-black text-white">
+                        <h3 className="mt-1 text-lg font-black text-[var(--thq-admin-text)]">
                             {teamSeason.team.name}
                         </h3>
 
-                        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
+                        <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--thq-admin-muted)]">
                             Choose how recurring player payments work for this team in this season. Signing-on fees remain on player registration.
                         </p>
                     </div>
@@ -179,7 +179,7 @@ export function TeamPaymentSettings({
                     type="button"
                     disabled={saving}
                     onClick={() => void save()}
-                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#8cf566] px-4 text-sm font-black text-[#061008] disabled:opacity-50"
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--thq-admin-accent)] px-4 text-sm font-black text-[var(--thq-admin-on-accent)] disabled:opacity-50"
                 >
                     <Save className="h-4 w-4" />
                     {saving
@@ -192,7 +192,7 @@ export function TeamPaymentSettings({
                 {error && (
                     <div
                         role="alert"
-                        className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-200"
+                        className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-[var(--thq-admin-danger)]"
                     >
                         {error}
                     </div>
@@ -201,7 +201,7 @@ export function TeamPaymentSettings({
                 {notice && (
                     <div
                         role="status"
-                        className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-100"
+                        className="rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-[var(--thq-admin-success)]"
                     >
                         {notice}
                     </div>
@@ -209,8 +209,8 @@ export function TeamPaymentSettings({
 
                 <div>
                     <div className="mb-3 flex items-center gap-2">
-                        <CreditCard className="h-4 w-4 text-[#8cf566]" />
-                        <h4 className="font-black text-white">
+                        <CreditCard className="h-4 w-4 text-[var(--thq-admin-accent)]" />
+                        <h4 className="font-black text-[var(--thq-admin-text)]">
                             Recurring payment structure
                         </h4>
                     </div>
@@ -223,6 +223,7 @@ export function TeamPaymentSettings({
 
                             return (
                                 <button
+                                    aria-pressed={selected}
                                     key={
                                         option.value
                                     }
@@ -235,15 +236,15 @@ export function TeamPaymentSettings({
                                     }
                                     className={`rounded-xl border p-4 text-left transition ${
                                         selected
-                                            ? 'border-[#8cf566]/60 bg-[#8cf566]/10'
-                                            : 'border-white/10 bg-[#071009] hover:border-white/20'
+                                            ? 'border-[color:var(--thq-admin-accent)] bg-[var(--thq-admin-accent-soft-10)] ring-1 ring-[var(--thq-admin-accent)]'
+                                            : 'border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] hover:border-[color:var(--thq-admin-accent)]'
                                     }`}
                                 >
                                     <strong
                                         className={
                                             selected
-                                                ? 'text-[#8cf566]'
-                                                : 'text-white'
+                                                ? 'text-[var(--thq-admin-accent)]'
+                                                : 'text-[var(--thq-admin-text)]'
                                         }
                                     >
                                         {
@@ -251,7 +252,7 @@ export function TeamPaymentSettings({
                                         }
                                     </strong>
 
-                                    <span className="mt-1 block text-xs leading-5 text-slate-400">
+                                    <span className="mt-1 block text-xs leading-5 text-[var(--thq-admin-muted)]">
                                         {
                                             option.description
                                         }
@@ -267,7 +268,7 @@ export function TeamPaymentSettings({
                     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                         {usesMonthly && (
                             <>
-                                <label className="text-sm font-semibold text-slate-300">
+                                <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                                     Monthly fee (£)
                                     <input
                                         type="number"
@@ -284,11 +285,11 @@ export function TeamPaymentSettings({
                                                     .value,
                                             )
                                         }
-                                        className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                                        className="mt-1 min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                                     />
                                 </label>
 
-                                <label className="text-sm font-semibold text-slate-300">
+                                <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                                     Monthly due day
                                     <input
                                         type="number"
@@ -305,14 +306,14 @@ export function TeamPaymentSettings({
                                                     .value,
                                             )
                                         }
-                                        className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                                        className="mt-1 min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                                     />
                                 </label>
                             </>
                         )}
 
                         {usesMatchday && (
-                            <label className="text-sm font-semibold text-slate-300">
+                            <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                                 Matchday sub (£)
                                 <input
                                     type="number"
@@ -329,7 +330,7 @@ export function TeamPaymentSettings({
                                                 .value,
                                         )
                                     }
-                                    className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                                    className="mt-1 min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                                 />
                             </label>
                         )}
@@ -338,18 +339,18 @@ export function TeamPaymentSettings({
 
                 <div className="rounded-xl border border-amber-300/15 bg-amber-300/5 p-4">
                     <div className="flex items-center gap-2">
-                        <ShieldAlert className="h-4 w-4 text-amber-300" />
-                        <h4 className="font-black text-white">
+                        <ShieldAlert className="h-4 w-4 text-[var(--thq-admin-warning)]" />
+                        <h4 className="font-black text-[var(--thq-admin-text)]">
                             Discipline fine defaults
                         </h4>
                     </div>
 
-                    <p className="mt-1 text-xs leading-5 text-slate-400">
+                    <p className="mt-1 text-xs leading-5 text-[var(--thq-admin-muted)]">
                         These are private club finance defaults. Cards may be published as football events, but fine amounts and payment status are never public.
                     </p>
 
                     <div className="mt-4 grid gap-4 md:grid-cols-2">
-                        <label className="text-sm font-semibold text-slate-300">
+                        <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                             Yellow card fine (£)
                             <input
                                 type="number"
@@ -364,11 +365,11 @@ export function TeamPaymentSettings({
                                         event.target.value,
                                     )
                                 }
-                                className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                                className="mt-1 min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                             />
                         </label>
 
-                        <label className="text-sm font-semibold text-slate-300">
+                        <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                             Red card fine (£)
                             <input
                                 type="number"
@@ -383,13 +384,13 @@ export function TeamPaymentSettings({
                                         event.target.value,
                                     )
                                 }
-                                className="mt-1 min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                                className="mt-1 min-h-11 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                             />
                         </label>
                     </div>
                 </div>
 
-                <label className="block text-sm font-semibold text-slate-300">
+                <label className="block text-sm font-semibold text-[var(--thq-admin-muted)]">
                     Finance notes
                     <textarea
                         rows={3}
@@ -400,7 +401,7 @@ export function TeamPaymentSettings({
                                 event.target.value,
                             )
                         }
-                        className="mt-1 w-full rounded-xl border border-white/10 bg-[#071009] px-3 py-2 text-white"
+                        className="mt-1 w-full rounded-xl border border-[color:var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 py-2 text-[var(--thq-admin-text)]"
                     />
                 </label>
             </div>

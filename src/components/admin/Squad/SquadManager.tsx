@@ -1006,17 +1006,17 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                     seasonName={seasons.find(season=>season.id===seasonId)?.name ?? 'Selected season'} teamId={teamId}
                     teams={teamSeasons.filter(item=>item.status!=='archived').map(item=>({id:item.team_id,name:item.team.name}))}
                     onClose={()=>setShowSmartImport(false)} onImported={()=>void loadSquad()} />}
-            <section className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-[#0b1510] p-5 lg:flex-row lg:items-center lg:justify-between">
+            <section className="flex flex-col gap-4 rounded-2xl border border-[var(--thq-admin-border)] bg-[var(--thq-admin-surface)] p-5 lg:flex-row lg:items-center lg:justify-between">
                 <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#8cf566]">
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--thq-admin-accent)]">
                         Club Operations
                     </p>
 
-                    <h2 className="mt-1 !text-2xl !leading-tight font-black text-white">
+                    <h2 className="mt-1 !text-2xl !leading-tight font-black text-[var(--thq-admin-text)]">
                         Squad
                     </h2>
 
-                    <p className="mt-1 text-sm text-slate-400">
+                    <p className="mt-1 text-sm text-[var(--thq-admin-muted)]">
                         Manage registered players and trialists by team and season. Match availability is independent of payment status; one-off signing-on fees remain tracked separately.
                     </p>
                 </div>
@@ -1024,7 +1024,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                 <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={!seasonId || !teamId || saving}
                         onClick={()=>setShowSmartImport(true)}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white disabled:opacity-40">
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--thq-admin-border)] px-4 text-sm font-bold text-[var(--thq-admin-text)] disabled:opacity-40">
                         <Upload className="h-4 w-4" />Smart Squad Import
                     </button>
 
@@ -1039,7 +1039,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                         onClick={
                             exportCsv
                         }
-                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white disabled:opacity-40"
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--thq-admin-border)] px-4 text-sm font-bold text-[var(--thq-admin-text)] disabled:opacity-40"
                     >
                         <Download className="h-4 w-4" />
                         Export CSV
@@ -1062,7 +1062,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
             )}
 
             <section className="grid gap-3 md:grid-cols-[minmax(220px,320px)_auto] md:justify-start">
-                <label className="text-sm font-semibold text-slate-300">
+                <label className="text-sm font-semibold text-[var(--thq-admin-muted)]">
                     Season
                     <select
                         value={
@@ -1076,7 +1076,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                             setTeamId('')
                             setSearch('')
                         }}
-                        className="mt-1 block min-h-11 w-full rounded-xl border border-white/10 bg-[#071009] px-3 text-white"
+                        className="mt-1 block min-h-11 w-full rounded-xl border border-[var(--thq-admin-border)] bg-[var(--thq-admin-input)] px-3 text-[var(--thq-admin-text)]"
                     >
                         <option value="">
                             Select season
@@ -1114,7 +1114,7 @@ function SquadWorkspace({ initialSelection, reviewOrganisation, onReviewApplicat
                         void loadTeamSeasons()
                         void loadSquad()
                     }}
-                    className="mt-auto inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-white"
+                    className="mt-auto inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[var(--thq-admin-border)] px-4 text-sm font-bold text-[var(--thq-admin-text)]"
                 >
                     <RefreshCw className="h-4 w-4" />
                     Refresh
