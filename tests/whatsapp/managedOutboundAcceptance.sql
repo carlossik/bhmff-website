@@ -25,6 +25,10 @@ declare
     other_d uuid;
     recipient text := '+447700900001';
     operation uuid := gen_random_uuid();
+    finance_operation uuid := gen_random_uuid();
+    finance_message uuid;
+    finance_recipient uuid;
+    finance_delivery uuid;
 begin
     for i in 1..2 loop
         o := gen_random_uuid();
@@ -100,6 +104,37 @@ begin
         end;
         if (select contact_id from public.communication_recipients where id=r) is distinct from c then
             raise exception 'The original contact was not preserved';
+        end if;
+    end if;
+
+    if to_regprocedure('public.link_dedicated_finance_whatsapp_delivery(uuid,uuid,uuid)') is not null then
+        insert into public.communication_messages(organisation_id,body_template,source_type,source_id)
+            values(o,'Synthetic Finance reminder','club_finance_whatsapp_reminder',finance_operation)
+            returning id into finance_message;
+        insert into public.communication_recipients(message_id,organisation_id,contact_id,recipient_name,whatsapp_e164)
+            values(finance_message,o,c,'Synthetic official',recipient) returning id into finance_recipient;
+        insert into public.communication_deliveries(organisation_id,message_id,recipient_id,channel,provider,status)
+            values(o,finance_message,finance_recipient,'whatsapp','meta','queued') returning id into finance_delivery;
+
+        if public.reserve_managed_whatsapp_operation(o,a,finance_operation,c,repeat('d',64))->>'state'<>'reserved'
+           or public.link_dedicated_finance_whatsapp_delivery(o,finance_operation,other_d)
+           or public.link_dedicated_finance_whatsapp_delivery(o,finance_operation,d)
+           or has_function_privilege('authenticated','public.link_dedicated_finance_whatsapp_delivery(uuid,uuid,uuid)','execute')
+           or has_function_privilege('anon','public.link_dedicated_finance_whatsapp_delivery(uuid,uuid,uuid)','execute') then
+            raise exception 'Dedicated Finance reservation or isolation failed';
+        end if;
+        if not public.link_dedicated_finance_whatsapp_delivery(o,finance_operation,finance_delivery)
+           or public.link_dedicated_finance_whatsapp_delivery(o,finance_operation,finance_delivery)
+           or public.reserve_managed_whatsapp_operation(o,a,finance_operation,c,repeat('d',64))->>'deliveryStatus'<>'queued' then
+            raise exception 'Dedicated Finance link or pending replay failed';
+        end if;
+        update public.communication_deliveries set status='accepted' where id=finance_delivery;
+        if public.reserve_managed_whatsapp_operation(o,a,finance_operation,c,repeat('d',64)) is distinct from
+                jsonb_build_object('state','replay','messageId',finance_message,'deliveryStatus','accepted')
+           or public.reserve_managed_whatsapp_operation(o,a,finance_operation,c,repeat('e',64))->>'state'<>'conflict'
+           or (select count(*) from public.managed_whatsapp_dispatch_claims)<>1
+           or (select count(*) from public.communication_deliveries where message_id=finance_message)<>1 then
+            raise exception 'Dedicated Finance replay did not preserve the original outcome and history';
         end if;
     end if;
 end $$;

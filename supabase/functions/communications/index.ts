@@ -2588,7 +2588,17 @@ async function handleSend(
                 if (revalidateClubFixture && !await revalidateClubFixture()) {
                     throw new Error('The fixture or its authorised recipient has changed.')
                 }
-                if (privateWorkflow && !shared && provider==='meta') reviewedMetaAttempted=true
+                if (privateWorkflow && !shared && provider==='meta') {
+                    if (privateWorkflow.source === 'club_finance_whatsapp_reminder') {
+                        const { data: linked, error: linkError } = await context.admin.rpc('link_dedicated_finance_whatsapp_delivery', {
+                            p_org: context.organisationId,
+                            p_operation: privateWorkflow.operationId,
+                            p_delivery: deliveryId,
+                        })
+                        if (linkError || linked !== true) throw new Error('Unable to record the reviewed payment reminder before dispatch.')
+                    }
+                    reviewedMetaAttempted=true
+                }
                 const providerResult = provider === 'meta'
                     ? shared ? await submitShared(shared) : clubReply
                         ? await submitReply(clubReply)
