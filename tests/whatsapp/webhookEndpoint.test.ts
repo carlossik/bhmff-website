@@ -16,6 +16,8 @@ Deno.test('webhook verifies Meta challenge and raw-body signature, scopes callba
     let matching = true
     let failRpc = false
     const updates: any[] = []
+    let expectedPhone = '200'
+    let expectedWaba: string | null = null
     globalThis.fetch = async (input, init) => {
         const url = new URL(String(input))
         assert(url.hostname === 'localhost')
@@ -23,7 +25,8 @@ Deno.test('webhook verifies Meta challenge and raw-body signature, scopes callba
             updates.push(JSON.parse(String(init?.body)))
             return failRpc ? Response.json({ code: 'P0001', message: 'Retry local test' }, { status: 500 }) : Response.json({ duplicate: false })
         }
-        assert(url.searchParams.get('whatsapp_phone_number_id') === 'eq.200')
+        assert(url.searchParams.get('whatsapp_phone_number_id') === 'eq.' + expectedPhone)
+        assert(url.searchParams.get('whatsapp_waba_id') === expectedWaba)
         assert(url.searchParams.get('provider') === 'eq.meta')
         return Response.json(matching ? [{ id: '00000000-0000-4000-8000-000000000010' }] : [])
     }
@@ -31,7 +34,7 @@ Deno.test('webhook verifies Meta challenge and raw-body signature, scopes callba
         const challenge = await handler(new Request('http://local/?hub.mode=subscribe&hub.verify_token=verify&hub.challenge=1234'))
         assert(challenge.status === 200 && await challenge.text() === '1234')
         assert((await handler(new Request('http://local/?hub.mode=subscribe&hub.verify_token=wrong'))).status === 403)
-        const raw = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+        const raw = JSON.stringify({ object: 'whatsapp_business_account', entry: [{ id: '10', changes: [{ field: 'messages', value: {
             metadata: { phone_number_id: '200' }, statuses: [{ id: 'wamid.test', status: 'delivered', timestamp: '1700000000', biz_opaque_callback_data: '00000000-0000-4000-8000-000000000010' }],
         } }] }] })
         const signature = await signed(raw)
@@ -44,6 +47,18 @@ Deno.test('webhook verifies Meta challenge and raw-body signature, scopes callba
         assert((await handler(request())).status === 503)
         matching = false
         assert((await handler(request())).status === 200 && updates.length === 2)
+        matching = true
+        failRpc = false
+        expectedPhone = '1554386651091775'
+        expectedWaba = 'eq.1069738962552805'
+        const managed = raw.replace('"id":"10"', '"id":"1069738962552805"').replace('"phone_number_id":"200"', '"phone_number_id":"1554386651091775"')
+        const managedRequest = (body: string, signature: string) => new Request('http://local/', {
+            method: 'POST', headers: { 'x-hub-signature-256': signature }, body,
+        })
+        assert((await handler(managedRequest(managed, await signed(managed)))).status === 200)
+        assert(updates.length === 3 && updates[2].p_phone_number_id === expectedPhone)
+        const wrongWaba = managed.replace('"id":"1069738962552805"', '"id":"10"')
+        assert((await handler(managedRequest(wrongWaba, await signed(wrongWaba)))).status === 200 && updates.length === 3)
     } finally { globalThis.fetch = originalFetch }
 })
 Deno.test('signed tenant reply forwards WABA, sender and quoted message without choosing an organisation', async () => {
@@ -84,6 +99,18 @@ Deno.test('signed tenant reply forwards WABA, sender and quoted message without 
         assert(calls[4].body.p_phone === '20' && calls[4].body.p_waba === '10')
         assert(!('p_org' in calls[4].body) && !('p_body' in calls[4].body))
         assert(calls[5].path.endsWith('/route_workspace_whatsapp_reply') && calls[5].body.p_reply_to === null)
+        Deno.env.set('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID', '1338033572733418')
+        Deno.env.set('PLATFORM_CUSTOMER_META_WABA_ID', '1069738962552805')
+        assert((await deliver('1069738962552805','1554386651091775','wamid.managed')).status === 200)
+        assert(calls[6].path.endsWith('/route_workspace_whatsapp_reply') && calls[6].body.p_reply_to === 'wamid.managed')
+        assert((await deliver('1069738962552805','1554386651091775',undefined,'STOP')).status === 200)
+        assert(calls[7].path.endsWith('/record_managed_whatsapp_stop') && calls[7].body.p_phone === '1554386651091775')
+        assert((await deliver('1069738962552805','1338033572733418','wamid.legacy')).status === 200)
+        assert(calls[9].path.endsWith('/route_meta_customer_reply'))
+        assert((await deliver('1069738962552805','123456789')).status === 200)
+        assert((await deliver('10','1554386651091775')).status === 200)
+        assert((await deliver('10','1338033572733418')).status === 200)
+        assert(calls.length === 10)
     } finally {
         globalThis.fetch = originalFetch
     }

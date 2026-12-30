@@ -1,9 +1,55 @@
-import { resolveManagedWhatsAppSend } from '../../supabase/functions/_shared/managedWhatsAppOutbound.ts'
+import { managedWhatsAppBinding, resolveManagedWhatsAppSend } from '../../supabase/functions/_shared/managedWhatsAppOutbound.ts'
 import { emptyTemplateDraft } from '../../supabase/functions/_shared/whatsapp/templates.ts'
 
 function check(value: unknown): asserts value {
     if (!value) throw new Error('Managed WhatsApp outbound assertion failed.')
 }
+
+Deno.test('TournamentHQ exact managed pair looks up only its own authorised workspace binding', async () => {
+    const settings = {
+        THQ_MANAGED_SHARED_WHATSAPP_ENABLED: 'true', THQ_WHATSAPP_DRY_RUN: 'false',
+        THQ_MANAGED_SHARED_WHATSAPP_WABA_ID: '1069738962552805',
+        THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID: '1554386651091775',
+        THQ_MANAGED_SHARED_WHATSAPP_ACCESS_TOKEN: 'synthetic',
+        PLATFORM_CUSTOMER_META_WABA_ID: '1069738962552805',
+        PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID: '1338033572733418',
+    }
+    const previous = Object.entries(settings).map(([key, value]) => {
+        const prior = Deno.env.get(key)
+        Deno.env.set(key, value)
+        return [key, prior] as const
+    })
+    let lookups = 0
+    const admin = { from(table: string) {
+        check(table === 'managed_whatsapp_inbound_bindings')
+        const filters = new Map<string, string>()
+        const query = {
+            select: () => query,
+            eq: (column: string, value: string) => { filters.set(column, value); return query },
+            maybeSingle: () => {
+                lookups++
+                check(filters.get('phone_number_id') === '1554386651091775')
+                check(filters.get('waba_id') === '1069738962552805')
+                return { data: { outbound_active: filters.get('organisation_id') === 'academy' } }
+            },
+        }
+        return query
+    }} as unknown as Parameters<typeof managedWhatsAppBinding>[0]
+    try {
+        check((await managedWhatsAppBinding(admin, 'academy'))?.phoneId === '1554386651091775')
+        check(await managedWhatsAppBinding(admin, 'foreign') === null)
+        for (const phone of ['1338033572733418', '1554386651091776']) {
+            Deno.env.set('THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID', phone)
+            check(await managedWhatsAppBinding(admin, 'academy') === null)
+        }
+        Deno.env.set('THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID', settings.THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID)
+        Deno.env.set('THQ_MANAGED_SHARED_WHATSAPP_WABA_ID', '10')
+        check(await managedWhatsAppBinding(admin, 'academy') === null)
+        check(lookups === 2)
+    } finally {
+        for (const [key, value] of previous) value === undefined ? Deno.env.delete(key) : Deno.env.set(key, value)
+    }
+})
 
 Deno.test('shared sender requires the explicit workspace grant and the exact approved provider copy', async () => {
     const settings = {

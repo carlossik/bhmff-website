@@ -22,6 +22,7 @@ test('shared sender correlates explicit replies while dedicated sender routes in
                 organisation_id uuid, sender_phone text, body text, primary key(phone_number_id,provider_message_id));
         `)
         await db.exec(await readFile(new URL('../../supabase/migrations/20261220012600_managed_whatsapp_inbound_routing.sql', import.meta.url), 'utf8'))
+        await db.exec(await readFile(new URL('../../supabase/migrations/20261220013200_exact_managed_whatsapp_sender.sql', import.meta.url), 'utf8'))
         await db.query('insert into organisations(id) values ($1),($2),($3)', [a,b,customer])
         await db.query("insert into managed_whatsapp_inbound_bindings values ($1,'10','20'),($2,'10','20')", [a,b])
         await db.query("insert into organisation_whatsapp_connections values ($1,'11','21')", [customer])

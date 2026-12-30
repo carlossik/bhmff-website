@@ -3,16 +3,16 @@ import { listMetaUtilityTemplates, type WhatsAppConnection, type WhatsAppTemplat
 import { metaTemplateMatchesDraft } from './whatsapp/metaTemplates.ts'
 import type { TemplateDraft } from './whatsapp/templates.ts'
 import { channelDryRunEnabled } from './communicationsProviders.ts'
+import { classifyWhatsAppSender } from './whatsapp/senderIdentity.ts'
 
 export async function managedWhatsAppBinding(admin: SupabaseClient, organisationId: string) {
     if (Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_ENABLED') !== 'true' || channelDryRunEnabled('whatsapp')) return null
     const wabaId = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_WABA_ID')?.trim()
     const phoneId = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID')?.trim()
     const token = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_ACCESS_TOKEN')?.trim()
-    if (!token || !wabaId || !phoneId || !/^\d{1,32}$/.test(wabaId) || !/^\d{1,32}$/.test(phoneId) ||
-        wabaId === '1069738962552805' || phoneId === '1338033572733418' ||
-        wabaId === Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() ||
-        phoneId === Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()) return null
+    if (!token || !wabaId || !phoneId) return null
+    const identity = classifyWhatsAppSender(wabaId, phoneId)
+    if (identity !== 'workspace' && identity !== 'tournamenthq_managed') return null
 
     const binding = await admin.from('managed_whatsapp_inbound_bindings').select('outbound_active')
         .eq('organisation_id', organisationId).eq('waba_id', wabaId).eq('phone_number_id', phoneId).maybeSingle()

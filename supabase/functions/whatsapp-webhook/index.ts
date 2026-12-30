@@ -1,5 +1,6 @@
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { readCalendarRsvpButton } from '../_shared/calendarWhatsAppRsvp.ts'
+import { classifyWhatsAppSender } from '../_shared/whatsapp/senderIdentity.ts'
 // @ts-ignore
 import { createClient } from 'npm:@supabase/supabase-js@^2'
 
@@ -45,12 +46,14 @@ Deno.serve(async (request) => {
                     continue
                 }
                 const phoneId = change.value?.metadata?.phone_number_id
-                if (typeof phoneId !== 'string') continue
-                const platformPhone = Deno.env.get('PLATFORM_CUSTOMER_META_PHONE_NUMBER_ID')?.trim()
+                if (typeof phoneId !== 'string' || typeof entry.id !== 'string') continue
+                const identity = classifyWhatsAppSender(entry.id, phoneId)
+                if (identity === 'reject') continue
+                const platform = identity === 'platform'
                 for (const message of change.value?.messages ?? []) {
                     const button=readCalendarRsvpButton(message)
                     if(button) {
-                        if(Deno.env.get('THQ_ACADEMY_WHATSAPP_RSVP_ENABLED')!=='true' || phoneId===platformPhone ||
+                        if(Deno.env.get('THQ_ACADEMY_WHATSAPP_RSVP_ENABLED')!=='true' || platform ||
                             typeof entry.id!=='string' || typeof message.id!=='string' ||
                             !hasInternationalTelephoneShape('+' + (message.from ?? '')) || !/^\d{10}$/.test(message.timestamp ?? '')) continue
                         const {error}=await admin.rpc('record_academy_whatsapp_rsvp_button',{
@@ -68,13 +71,9 @@ Deno.serve(async (request) => {
                     const text = (mediaType ? (typeof media.caption === 'string' ? media.caption : '') : message.text.body).slice(0, 4000)
                     const timestamp = typeof message.timestamp === 'string' && /^\d{10}$/.test(message.timestamp)
                         ? Number(message.timestamp) * 1000 : NaN
-                    const platformWaba = Deno.env.get('PLATFORM_CUSTOMER_META_WABA_ID')?.trim() || '1069738962552805'
-                    const reserved = phoneId === platformPhone || phoneId === '1338033572733418' ||
-                        entry.id === platformWaba || entry.id === '1069738962552805'
-                    if (reserved && (phoneId !== platformPhone || entry.id !== platformWaba)) continue
-                    if (reserved && mediaType) continue
+                    if (platform && mediaType) continue
                     const stop = !mediaType && /^(stop|stopall|unsubscribe|cancel|end|quit|revoke|optout)$/i.test(text.trim())
-                    if (!reserved && stop) {
+                    if (!platform && stop) {
                         const { error } = await admin.rpc('record_managed_whatsapp_stop', {
                             p_waba:entry.id, p_phone:phoneId, p_event:message.id, p_recipient:'+' + message.from,
                             p_provider_at:Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
@@ -87,9 +86,9 @@ Deno.serve(async (request) => {
                         p_sender: '+' + message.from, p_body: text,
                         p_received_at: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null,
                     }
-                    const { error } = reserved
+                    const { error } = platform
                         ? await admin.rpc('route_meta_customer_reply', {
-                            ...reply, p_platform_phone_id: platformPhone,
+                            ...reply, p_platform_phone_id: phoneId,
                             p_stop: stop,
                         })
                         : await admin.rpc('route_workspace_whatsapp_reply', {
@@ -103,7 +102,7 @@ Deno.serve(async (request) => {
                     if (!Number.isFinite(seconds) || seconds <= 0) return new Response('Invalid timestamp.', { status: 400 })
                     const callback = status.biz_opaque_callback_data
                     if (typeof callback === 'string' && /^platform:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(callback)) {
-                        if (phoneId === platformPhone) {
+                        if (platform) {
                             const { error } = await admin.rpc('record_platform_customer_delivery', {
                                 p_provider_id: status.id, p_message_id: callback.slice(9), p_provider: 'meta',
                                 p_status: status.status === 'read' ? 'delivered' : status.status,
@@ -113,12 +112,14 @@ Deno.serve(async (request) => {
                         }
                         continue
                     }
+                    if (platform) continue
                     const deliveryId = typeof callback === 'string' && /^[0-9a-f-]{36}$/i.test(callback) ? callback : null
                     const eventId = `${phoneId}:${status.id}:${status.status}:${status.timestamp}`
                     // The sender snapshot is committed before the outbound request. Ignore
                     // other apps' callback ids without causing endless shared-WABA retries.
                     let match = admin.from('communication_deliveries').select('id')
                         .eq('provider', 'meta').eq('whatsapp_phone_number_id', phoneId)
+                    if (identity === 'tournamenthq_managed') match = match.eq('whatsapp_waba_id', entry.id)
                     match = deliveryId ? match.eq('id', deliveryId) : match.eq('provider_message_id', status.id)
                     const { data: matched, error: matchError } = await match.maybeSingle()
                     if (matchError) return new Response('Please retry.', { status: 503 })
