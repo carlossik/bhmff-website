@@ -460,6 +460,11 @@ async function teamAndOpponentNames(
     }
 }
 
+function fixtureRequiresGuardian(ageGroup: string | null) {
+    return !['adult', 'adults', 'senior', 'seniors', 'veterans', 'vets', 'open age', 'open-age']
+        .includes(ageGroup?.trim().toLowerCase() ?? '')
+}
+
 async function loadEligiblePlayers(
     context: AccessContext,
     fixture: FixtureRow,
@@ -488,6 +493,17 @@ async function loadEligiblePlayers(
         }
     }
 
+    const team = await teamAndOpponentNames(context, fixture)
+    const guardianRequired = fixtureRequiresGuardian(team.ageGroup)
+    const guardianEmails = new Map<string, string>()
+    if (guardianRequired) {
+        const result = await context.admin.rpc('fixture_guardian_email_targets', {
+            p_org: context.organisationId, p_team: fixture.team_id, p_season: fixture.season_id,
+        })
+        if (result.error) throw new RsvpAdminError(503, 'Verified guardian contacts are temporarily unavailable.')
+        for (const row of result.data ?? []) guardianEmails.set(row.squad_member_id, row.email)
+    }
+
     const playerIds = Array.from(new Set(members.map((member) => member.player_id)))
     const { data: playerData, error: playerError } = await context.admin
         .from('club_players')
@@ -512,8 +528,8 @@ async function loadEligiblePlayers(
             playerName:
                 `${player.first_name} ${player.last_name}`.trim() || 'Player',
             registrationStatus: member.registration_status,
-            email: cleanContact(player.email),
-            phone: cleanContact(player.phone),
+            email: guardianRequired ? cleanContact(guardianEmails.get(member.id) ?? null) : cleanContact(player.email),
+            phone: guardianRequired ? null : cleanContact(player.phone),
         }]
     })
 
@@ -1073,6 +1089,16 @@ Deno.serve(async (request) => {
         let failed = 0
 
         for (const recipient of pendingRecipients) {
+            if (fixtureRequiresGuardian(teamContext.ageGroup)) {
+                const latest = await context.admin.rpc('fixture_guardian_email_targets', {
+                    p_org: context.organisationId, p_team: fixture.team_id, p_season: fixture.season_id,
+                })
+                if (latest.error || !(latest.data ?? []).some((row: { squad_member_id: string; email: string }) =>
+                    row.squad_member_id === recipient.squad_member_id && cleanContact(row.email) === recipient.recipient_email)) {
+                    failed += 1
+                    continue
+                }
+            }
             const sent = await sendEmail(
                 context,
                 recipient,
