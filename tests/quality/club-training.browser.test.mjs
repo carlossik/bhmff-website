@@ -2,7 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { journey } from './club-browser.mjs'
 const mocks={
-    OrganisationContext:"export const useOrganisation=()=>({currentOrganisation:{id:'club'},profile:{id:'admin'},currentRole:'super_admin'})",
+    OrganisationContext:`import { useSyncExternalStore } from 'react'
+        const listen = callback => {
+            window.addEventListener('test-workspace',callback)
+            return () => window.removeEventListener('test-workspace',callback)
+        }
+        export const useOrganisation=()=>({currentOrganisation:{id:useSyncExternalStore(listen,()=>window.testOrg ?? 'club')},
+            profile:{id:'admin'},currentRole:'super_admin'})`,
     CalendarContacts:'export const CalendarContacts=()=>null',
     RegistrationAccessSettings:'export const RegistrationAccessSettings=()=>null',
     DelegatedAssignmentsManager:'export const DelegatedAssignmentsManager=()=>null',
@@ -41,7 +47,12 @@ const mocks={
                 calendar_event_participants:[{id:'member',name:'Test Member',selected:true}],
                 get_calendar_rsvp_history:[{id:'h',response:'yes',previousResponse:'maybe',recordedAt:new Date().toISOString(),playerName:'Test Member'}],
                 override_calendar_participant_rsvp:true,
-                training_attendance_summary:[{member_id:'member',player_name:'Test Member',present:2,late:1,absent:1,excused:1}]
+                training_attendance_report_range:{
+                    summary:[{member_id:'member',player_name:args.p_org==='other'?'Other Member':'Test Member',
+                        present:2,late:1,absent:1,excused:1}],
+                    sessions:[{...rows.club_calendar_events[0], organisation_id:args.p_org,
+                        title:'Previous training',starts_at:'2026-11-15T12:00:00Z'}]
+                }
             }
             return {data:result[name]??[]}
         }
@@ -57,6 +68,58 @@ const mocks={
             ?h(UserManagement,{currentProfile:{id:'admin',currentOrganisation:{id:'club',name:'Synthetic',organisation_type:'club'},currentMembership:{role:'super_admin'}}})
             :h(location.hash?CalendarResponsePage:ClubCalendarManager))`
 }
+
+test('THQ-79 shows one training attendance report after Calendar re-renders', async () => {
+    await journey(mocks, async (page, base) => {
+        const keyWarnings = []
+        page.on('console', message => {
+            if (message.text().includes('two children with the same key')) keyWarnings.push(message.text())
+        })
+        await page.clock.install({time: new Date('2026-12-15T12:00:00Z')})
+        await page.goto(base + '/recovery?calendar')
+        const session = page.getByRole('button', {name: /Skills.*U14/}).last()
+        await session.waitFor()
+        const report = page.locator('details').filter({
+            has: page.locator('summary').getByText('Training attendance report', {exact: true}),
+        })
+        const month = page.getByLabel('Month', {exact: true})
+        for (const value of ['2027-01', '2027-02', '2026-12']) {
+            await month.fill(value)
+        }
+        assert.equal(await report.count(), 1)
+        assert.deepEqual(keyWarnings, [])
+        await report.getByText('Training attendance report', {exact: true}).click()
+        await report.getByLabel('Report team').selectOption('team')
+        await report.getByLabel('Report season').selectOption('season')
+        await report.getByLabel('From',{exact:true}).fill('2026-11-15')
+        await report.getByLabel('To',{exact:true}).fill('2026-11-14')
+        await report.getByRole('button', {name: 'Show attendance'}).click()
+        await report.getByRole('alert').getByText('The start date must be on or before the end date.').waitFor()
+        await report.getByLabel('To',{exact:true}).fill('2026-11-15')
+        await report.getByRole('button', {name: 'Show attendance'}).click()
+        await report.getByText('Test Member · 75%').waitFor()
+        await report.getByText('Present 2 · Late 1 · Absent 1 · Excused 1').waitFor()
+        await report.getByRole('button',{name:/Previous training.*U14/}).click()
+        await page.getByLabel('Attendance for Test Member').waitFor()
+        await page.getByRole('button', {name: '← Club calendar'}).click()
+        assert.equal(await report.count(), 1)
+        await report.getByText('Test Member · 75%').waitFor()
+        assert.equal(await report.getByLabel('From',{exact:true}).inputValue(),'2026-11-15')
+        assert.deepEqual(await page.evaluate(() => window.calls.filter(([name]) => name === 'training_attendance_report_range')), [
+            ['training_attendance_report_range', {p_org:'club', p_team:'team', p_season:'season',p_from:'2026-11-15',p_to:'2026-11-15'}],
+        ])
+        await page.evaluate(()=>{window.testOrg='other';window.dispatchEvent(new Event('test-workspace'))})
+        await page.getByText('Test Member · 75%').waitFor({state:'detached'})
+        assert.equal(await report.count(),1)
+        await report.getByText('Training attendance report',{exact:true}).click()
+        assert.equal(await report.getByLabel('From',{exact:true}).inputValue(),'')
+        await report.getByLabel('Report team').selectOption('team')
+        await report.getByLabel('Report season').selectOption('season')
+        await report.getByRole('button',{name:'Show attendance'}).click()
+        await report.getByText('Other Member · 75%').waitFor()
+        assert.equal(await page.getByText('Test Member · 75%').count(),0)
+    })
+})
 
 test('FCFS-01 staff, FCFS-03 and FCFS-04 desktop and mobile scheduling, RSVP history and attendance',async()=>{
     await journey(mocks,async(page,base)=>{
