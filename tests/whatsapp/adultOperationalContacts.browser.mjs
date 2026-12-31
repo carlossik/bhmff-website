@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { journey } from '../quality/club-browser.mjs'
 
-test('THQ-76 records and withdraws adult WhatsApp consent on desktop and mobile', async () => {
+test('THQ-76/82 verifies shared phone arrangements and manages separate consent on desktop and mobile', async () => {
     await journey({
         entry: `
             import React from 'react'
@@ -21,7 +21,10 @@ test('THQ-76 records and withdraws adult WhatsApp consent on desktop and mobile'
             const contact = {kind:'official', person_id:'adult', label:'Test coach', phone:null, consent:null}
             export const supabase = {async rpc(action, args) {
                 if (action === 'list_adult_operational_contacts') return {data:[{...contact}]}
-                if (action !== 'save_adult_operational_contact') throw Error(action)
+                if (action === 'review_adult_contact_phone') return {data:{token:'reviewed-scope',
+                    associations:args.p_phone==='+12025550138'?[{id:'guardian',label:'Test guardian',
+                        role:'guardian',guardianLinks:2,whatsappEnabled:false}]:[]}}
+                if (!['save_adult_operational_contact','save_reviewed_adult_operational_contact'].includes(action)) throw Error(action)
                 window.saved ??= []
                 window.saved.push(args)
                 contact.phone = args.p_phone
@@ -58,6 +61,24 @@ test('THQ-76 records and withdraws adult WhatsApp consent on desktop and mobile'
         assert.equal(grant.p_consent, 'grant')
         assert.equal(withdraw.p_person, grant.p_person)
         assert.equal(withdraw.p_consent, 'withdraw')
+        await person.selectOption('official:adult')
+        await phone.fill('+12025550138')
+        await page.getByLabel('I confirm this staff member is an adult.').check()
+        await page.getByRole('button',{name:'Save adult contact'}).click()
+        await page.getByText(/Test guardian.*2 guardian links.*WhatsApp disabled/).waitFor()
+        const verify = page.getByRole('button',{name:'Save verified arrangement'})
+        assert.equal(await verify.isDisabled(),true)
+        assert.equal(await page.evaluate(()=>window.saved.length),2)
+        await page.getByLabel('Verified arrangement',{exact:true}).selectOption('shared_number')
+        await page.getByLabel('Verification reference',{exact:true}).fill('Review CR-0001')
+        await page.getByLabel(/I verified the adult identities/).check()
+        await verify.click()
+        await page.waitForFunction(()=>window.saved?.length===3)
+        const reviewed=await page.evaluate(()=>window.saved[2])
+        assert.equal(reviewed.p_review_token,'reviewed-scope')
+        assert.equal(reviewed.p_arrangement,'shared_number')
+        assert.equal(reviewed.p_consent,'unchanged')
+        assert.equal(reviewed.p_person,grant.p_person)
         for (const mode of ['Light mode', 'Dark mode', 'High contrast', 'System default', 'TournamentHQ Classic']) {
             await page.getByText('Appearance', { exact: true }).click()
             await page.getByRole('radio', { name: mode, exact: true }).focus()

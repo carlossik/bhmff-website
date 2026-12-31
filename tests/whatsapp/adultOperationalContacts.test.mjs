@@ -35,9 +35,10 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
             create table communication_contacts(id uuid primary key default gen_random_uuid(),organisation_id uuid,
                 team_id uuid,subject_type text,subject_id uuid,display_name text,whatsapp_e164 text,phone_e164 text,
                 active boolean default true,operational_whatsapp_enabled boolean default false,
-                operational_email_enabled boolean,operational_sms_enabled boolean,updated_at timestamptz);
+                operational_email_enabled boolean,operational_sms_enabled boolean,updated_at timestamptz,email text,
+                unique(organisation_id,id));
             create table club_calendar_guardians(contact_id uuid,player_id uuid,revoked_at timestamptz,
-                verified_at timestamptz,verified_by uuid,whatsapp_phone text);
+                verified_at timestamptz,verified_by uuid,whatsapp_phone text,email text);
             create table managed_whatsapp_inbound_bindings(phone_number_id text,waba_id text,organisation_id uuid,
                 primary key(phone_number_id,waba_id,organisation_id));
             create table organisation_whatsapp_connections(phone_number_id text);
@@ -45,7 +46,7 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
                 revision integer,name text,locale text,local_state text,provider_id text,provider_state text,
                 provider_category text,needs_sync boolean,synced_at timestamptz);
             create table communication_messages(id uuid primary key,organisation_id uuid,message_class text,
-                source_type text,source_id uuid);
+                source_type text,source_id uuid,body_template text);
             create table communication_recipients(id uuid primary key,organisation_id uuid,message_id uuid,
                 contact_id uuid,player_id uuid,whatsapp_e164 text,phone_e164 text);
             create table communication_deliveries(id uuid primary key,organisation_id uuid,message_id uuid,
@@ -54,6 +55,7 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
         `)
         await db.exec(await migration('20261220012700_managed_whatsapp_outbound_controls.sql'))
         await db.exec(await migration('20261220013300_adult_operational_contacts.sql'))
+        await db.exec(await migration('20261220013500_verified_shared_whatsapp_contacts.sql'))
         await db.exec(`
             insert into organisations values ('${org}','active',array['Communications']),('${foreign}','active',array['Communications']);
             insert into profiles values ('${actor}',true,'Test Admin'),('${staff}',true,'Test Coach');
@@ -91,21 +93,21 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
         await assert.rejects(save('player', player, 'grant', foreign), /cannot manage/)
         const contact = (await save('player', player)).rows[0].id
         assert.equal((await save('player', player, 'unchanged')).rows[0].id, contact)
-        await assert.rejects(save('official', staff), /already associated/)
+        await assert.rejects(save('official', staff), /Review the current number associations/)
         await assert.rejects(db.query('update communication_contacts set operational_whatsapp_enabled=false where id=$1', [contact]), /Manage this contact/)
         const review = async () => (await db.query('select review_adult_operational_fixture($1,$2,$3,$4,$5,true) as ok',
             [org, fixture, contact, player, number])).rows[0].ok
         assert.equal(await review(), true)
         await db.exec(`reset role;
-            insert into communication_messages values ('${message}','${org}','service','club_fixture_whatsapp_reminder','${fixture}');
+            insert into communication_messages values ('${message}','${org}','service','club_fixture_whatsapp_reminder','${fixture}','Fixture at noon');
             insert into communication_recipients values ('${recipient}','${org}','${message}','${contact}','${player}','${number}',null);
             insert into communication_deliveries values ('${delivery}','${org}','${message}','${recipient}','queued','meta','whatsapp',
                 null,'20','10','fixture_update','en');`)
-        const claim = async () => {
+        const claim = async (deliveryId=delivery,contactId=contact,operationId=operation) => {
             await db.exec('set role service_role')
             try {
                 return (await db.query('select claim_managed_whatsapp_dispatch($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as ok',
-                    [org, actor, operation, delivery, contact, '10', '20', number, template, 1, 'en'])).rows[0].ok
+                    [org, actor, operationId, deliveryId, contactId, '10', '20', number, template, 1, 'en'])).rows[0].ok
             } finally { await db.exec('reset role') }
         }
         await db.exec(`update club_squad_members set active=false where player_id='${player}'`)
@@ -130,5 +132,71 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
         assert.equal(await claim(), true)
         assert.equal(await claim(), false)
         assert.equal((await db.query('select count(*)::int as count from managed_whatsapp_dispatch_claims')).rows[0].count, 1)
+
+        // THQ-82 adds explicit evidence for all existing associations, without changing
+        // the guardian's consent or the original player's participation.
+        const guardian=id(20), newMessage=id(21), newRecipient=id(22), newDelivery=id(23), newOperation=id(24), otherStaff=id(25)
+        await db.exec(`
+            delete from managed_whatsapp_stop_events;
+            insert into communication_contacts(id,organisation_id,team_id,subject_type,display_name,phone_e164,email)
+                values ('${guardian}','${org}','${team}','guardian','Synthetic Guardian','${number}','guardian@example.invalid');
+            insert into club_calendar_guardians values ('${guardian}','${youth}',null,now(),'${actor}','${number}','guardian@example.invalid');
+            insert into profiles values ('${otherStaff}',true,'Another Coach');
+            insert into organisation_memberships values ('${org}','${otherStaff}',true,'match_official');
+            insert into club_calendar_coaches values ('${org}','${team}','${otherStaff}');
+            set role authenticated;
+        `)
+        const scope = [org,team,season,'official',staff,number]
+        const numberReview = async () => (await db.query('select review_adult_contact_phone($1,$2,$3,$4,$5,$6) as review',scope)).rows[0].review
+        const saveReviewed = (token,consent='unchanged') => db.query(
+            'select save_reviewed_adult_operational_contact($1,$2,$3,$4,$5,$6,$7,true,$8,$9,$10) as id',
+            [...scope,consent,token,'shared_number','Contact review CR-0001'])
+        await assert.rejects(db.query('select * from verified_whatsapp_contact_pairs'), /permission denied/)
+        const reviewed = await numberReview()
+        assert.equal(reviewed.associations.length,2)
+        assert.equal(reviewed.associations.find(item=>item.id===guardian).guardianLinks,1)
+        assert.equal(reviewed.associations.find(item=>item.id===guardian).whatsappEnabled,false)
+        await assert.rejects(saveReviewed('stale'), /Review the current number associations/)
+        const differentTarget = (await db.query('select review_adult_contact_phone($1,$2,$3,$4,$5,$6) as review',
+            [org,team,season,'official',otherStaff,number])).rows[0].review
+        assert.deepEqual(differentTarget.associations,reviewed.associations)
+        assert.notEqual(differentTarget.token,reviewed.token)
+        await assert.rejects(saveReviewed(differentTarget.token), /Review the current number associations/)
+        await db.exec(`reset role; update organisation_memberships set role='competition_manager' where user_id='${actor}'; set role authenticated;`)
+        assert.deepEqual(await numberReview(),{requiresClubAdmin:true})
+        await assert.rejects(saveReviewed(reviewed.token), /active Club Admin/)
+        await db.exec(`reset role; update organisation_memberships set role='super_admin' where user_id='${actor}'; set role authenticated;`)
+        const staffContact=(await saveReviewed(reviewed.token)).rows[0].id
+        const staffReview=async (shared=true)=>(await db.query('select review_adult_operational_fixture($1,$2,$3,null,$4,$5) as ok',
+            [org,fixture,staffContact,number,shared])).rows[0].ok
+        assert.equal(await staffReview(),false)
+        assert.equal((await save('official',staff,'grant')).rows[0].id,staffContact)
+        assert.equal(await staffReview(),true)
+        assert.equal(await staffReview(false),false)
+        await db.exec(`reset role;
+            insert into communication_messages values ('${newMessage}','${org}','service','club_fixture_whatsapp_reminder','${fixture}','Fixture at noon');
+            insert into communication_recipients values ('${newRecipient}','${org}','${newMessage}','${staffContact}',null,'${number}',null);
+            insert into communication_deliveries values ('${newDelivery}','${org}','${newMessage}','${newRecipient}','queued','meta','whatsapp',
+                 null,'20','10','fixture_update','en');`)
+        assert.equal(await claim(newDelivery,staffContact,newOperation),false)
+        await db.exec(`update communication_messages set body_template='Fixture at one' where id='${newMessage}';
+            update club_calendar_guardians set verified_at=clock_timestamp() where contact_id='${guardian}';
+            set role authenticated;`)
+        assert.equal(await staffReview(),false)
+        await assert.rejects(saveReviewed(reviewed.token),/Review the current number associations/)
+        await saveReviewed((await numberReview()).token)
+        assert.equal(await staffReview(),true)
+        await db.exec(`reset role;
+            insert into managed_whatsapp_stop_events values ('20','stop-after-sharing','10','${number}',clock_timestamp());
+            set role authenticated;`)
+        await save('official',staff,'grant')
+        assert.equal(await staffReview(),false)
+        await save('official',staff,'withdraw')
+        await db.exec('reset role')
+        assert.equal(await claim(newDelivery,staffContact,newOperation),false)
+        assert.equal((await db.query('select count(*)::int as count from verified_whatsapp_contact_pairs')).rows[0].count,2)
+        const savedGuardian=(await db.query(`select c.subject_type,c.operational_whatsapp_enabled,g.whatsapp_phone
+            from communication_contacts c join club_calendar_guardians g on g.contact_id=c.id where c.id=$1`,[guardian])).rows[0]
+        assert.deepEqual(savedGuardian,{subject_type:'guardian',operational_whatsapp_enabled:false,whatsapp_phone:number})
     } finally { await db.close() }
 })

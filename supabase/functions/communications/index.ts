@@ -2219,9 +2219,10 @@ async function handleSend(
                 const fixtureId=stringValue(body,'fixtureId')
                 const recipient=recipients[0]
                 const resolve=async()=>{
-                    const item=await context.admin.rpc('managed_whatsapp_club_fixture',{
+                    const item=await context.admin.rpc('resolve_club_whatsapp_fixture',{
                         p_org:context.organisationId,p_fixture:fixtureId,p_contact:recipient.contactId,p_player:recipient.playerId,
                         p_destination:normalisePhone(recipient.whatsappPhone ?? recipient.phone,settings.default_country_code),
+                        p_shared:Boolean(shared),
                     }).maybeSingle()
                     if (item.error || !item.data) return null
                     const fixture=item.data as Parameters<typeof clubFixtureWhatsAppDetails>[0] & {team_name:string;opponent_name:string}
