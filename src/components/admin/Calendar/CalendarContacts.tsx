@@ -33,6 +33,7 @@ export function CalendarContacts({
       )
       .eq("organisation_id", organisationId)
       .eq("active", true)
+      .eq("adult_operational_link", false)
       .order("display_name");
     if (error) throw error;
     setContacts((data ?? []) as Contact[]);
@@ -112,7 +113,7 @@ export function CalendarContacts({
     <details className="rounded-xl border border-white/10 p-4">
       <summary className="font-bold">Reminder contacts</summary>
       <p className="mt-3 text-sm text-slate-400">
-        Add the parent, guardian or adult team contact who should receive
+        Add the parent or guardian who should receive
         session reminders. Contacts stay private. Email reminders include a
         private availability link.
       </p>

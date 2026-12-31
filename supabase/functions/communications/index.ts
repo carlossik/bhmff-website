@@ -2201,6 +2201,17 @@ async function handleSend(
             const approved = shared ? [shared.template] : await listSendableWorkspaceTemplates(context.admin, whatsappConnection!)
             whatsappTemplate = approved.find((item) => item.name === whatsappSelection!.name && item.language === whatsappSelection!.language) ?? null
             if (!whatsappTemplate) throw new CommunicationsError(400, 'This WhatsApp template is no longer approved or supported. Refresh the template list.')
+            if (!context.competitionId && !privateWorkflow && !automaticOutcome && !registration &&
+                whatsappTemplate.name !== 'fixture_update') {
+                const contactIds = recipients.map(recipient => recipient.contactId).filter(isUuid)
+                if (contactIds.length) {
+                    const linked = await context.admin.from('communication_contacts').select('id')
+                        .eq('organisation_id',context.organisationId).eq('adult_operational_link',true)
+                        .in('id',contactIds).limit(1)
+                    if (linked.error) throw new CommunicationsError(503,'Unable to verify the club contact.')
+                    if (linked.data?.length) throw new CommunicationsError(409,'Use a published club fixture to message a linked adult contact.')
+                }
+            }
             if (!context.competitionId && whatsappTemplate.name==='fixture_update') {
                 if (recipients.length !== 1) {
                     throw new CommunicationsError(409,'Review one eligible club fixture recipient before sending.')

@@ -3,6 +3,7 @@ import { ClubStaffDirectory } from "./ClubStaffDirectory";
 import { AvailabilityRecord, TrainingReport } from "./TrainingRecords";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { CalendarContacts } from "./CalendarContacts";
+import { AdultOperationalContacts } from "./AdultOperationalContacts";
 import {
   useCallback,
   useEffect,
@@ -711,6 +712,8 @@ export function ClubCalendarManager() {
       <TrainingReport key={org} org={org} teams={teams} seasons={seasons}/>
       {admin && <ClubStaffDirectory org={org} key={`staff-${org}`} teams={teams}/>}
       {admin && <CalendarContacts organisationId={org} teams={teams} />}
+      {admin && <AdultOperationalContacts key={org} organisationId={org} teams={teams}
+        seasons={seasons.filter((item) => item.status === "active")} />}
       {admin && (
         <details className="rounded-xl border border-white/10 p-4">
           <summary className="font-bold">Team calendar access</summary>

@@ -3,6 +3,7 @@ import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
 import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { parseTelephone } from '../../../lib/telephone'
+import { supabase } from '../../../lib/supabaseClient'
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationMessage, registrationInvitationTemplate } from '../../../../supabase/functions/_shared/registrationInvitation'
 import {
     type ReactNode,
@@ -245,9 +246,31 @@ function DeliveryComposer({
     const usesClubWhatsApp = selectedChannel === 'whatsapp' && (sharedRequested ? usesSharedWhatsApp :
         providers.some((item) => item.channel === 'whatsapp' && item.provider === 'meta'))
     const sharedFixture = usesSharedWhatsApp && selectedWhatsAppTemplate?.name === 'fixture_update'
+    const clubFixtureReview = usesClubWhatsApp && !competitionId && !registrationDraft &&
+        selectedWhatsAppTemplate?.name === 'fixture_update'
+    const fixtureContact = suppliedRecipients[0]?.contactId
+    const fixturePlayer = suppliedRecipients[0]?.playerId ?? null
+    const fixturePhone = parseTelephone(suppliedRecipients[0]?.whatsappPhone ?? suppliedRecipients[0]?.phone ?? '')?.number
+    const fixtureReviewKey = clubFixtureReview && suppliedRecipients.length === 1 && whatsAppFixtureId && fixtureContact && fixturePhone
+        ? JSON.stringify([organisationId, whatsAppFixtureId, fixtureContact, fixturePlayer, fixturePhone, usesSharedWhatsApp]) : ''
+    const [fixtureReview, setFixtureReview] = useState<{ key: string; eligible: boolean } | null>(null)
+    const fixtureEligible = Boolean(fixtureReviewKey && fixtureReview?.key === fixtureReviewKey && fixtureReview.eligible)
     const managedReviewIncomplete = usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppConsent ||
-        (sharedFixture && !whatsAppFixtureId) ||
+        (sharedFixture && !fixtureEligible) ||
         whatsAppTemplateFields(selectedWhatsAppTemplate).some(field => !whatsAppParameters[field]?.trim()))
+
+    useEffect(() => {
+        if (!open || !fixtureReviewKey) return
+        let active = true
+        setFixtureReview(null)
+        void supabase.rpc('review_adult_operational_fixture', {
+            p_org: organisationId, p_fixture: whatsAppFixtureId, p_contact: fixtureContact,
+            p_player: fixturePlayer, p_destination: fixturePhone, p_shared: usesSharedWhatsApp,
+        }).then(({ data, error }) => {
+            if (active) setFixtureReview({ key: fixtureReviewKey, eligible: !error && data === true })
+        })
+        return () => { active = false }
+    }, [open, fixtureReviewKey, organisationId, whatsAppFixtureId, fixtureContact, fixturePlayer, fixturePhone, usesSharedWhatsApp])
 
     useEffect(() => {
         if (!open || !sharedFixture) return
@@ -544,7 +567,7 @@ function DeliveryComposer({
             const result = await communicationsService.send({
                 organisationId,
                 competitionId,
-                ...((competitionId && usesClubWhatsApp) || sharedFixture ? { fixtureId: whatsAppFixtureId } : {}),
+                ...((competitionId && usesClubWhatsApp) || clubFixtureReview ? { fixtureId: whatsAppFixtureId } : {}),
                 templateCode:
                     selectedTemplate?.code ?? null,
                 messageClass: 'service',
@@ -779,6 +802,12 @@ function DeliveryComposer({
                                         {whatsAppFixtures.map(item=><option key={item.id} value={item.id}>{item.date} · {item.match}</option>)}
                                     </select>
                                 </label>}
+                                {sharedFixture && whatsAppFixtureId && <p role="status" className="text-sm">
+                                    {!fixtureReviewKey ? 'Choose a linked contact with a valid WhatsApp number.'
+                                        : fixtureReview?.key !== fixtureReviewKey ? 'Checking fixture recipient eligibility…'
+                                        : fixtureEligible ? 'Recipient eligible for this fixture.'
+                                        : 'Recipient is unavailable for this fixture. Check their team, season, WhatsApp consent and opt-out status.'}
+                                </p>}
                                 {!sharedFixture && selectedWhatsAppTemplate && whatsAppTemplateFields(selectedWhatsAppTemplate).map(field => <label key={field} className="block text-sm">
                                     {field.replace(':',' ')}
                                     <input className="mt-1 w-full rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2"
@@ -820,7 +849,12 @@ function DeliveryComposer({
                                     <input type="checkbox" checked={whatsAppConsent} disabled={sending} onChange={(event) => setWhatsAppConsent(event.target.checked)} className="mt-1" />
                                     I confirm these recipients have agreed to receive WhatsApp service messages from this club.
                                 </label>
-                                <p className="text-xs text-slate-400">The fixture update shown below is sent to every selected recipient.</p>
+                                {clubFixtureReview && whatsAppFixtureId && <p role="status" className="text-sm">
+                                    {!fixtureReviewKey ? 'Choose one linked contact with a valid WhatsApp number.'
+                                        : fixtureReview?.key !== fixtureReviewKey ? 'Checking fixture recipient eligibility…'
+                                        : fixtureEligible ? 'Recipient eligible for this fixture.'
+                                        : 'Recipient is unavailable for this fixture. Check their team, season and WhatsApp consent.'}
+                                </p>}
                             </section>}
                             {!fixedChannel && <section>
                                 <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-400">
@@ -915,7 +949,7 @@ function DeliveryComposer({
                             sending ||
                             Boolean(registrationProblem) ||
                             (sharedRequested && !sharedAvailable) ||
-                            managedReviewIncomplete ||
+                            managedReviewIncomplete || (clubFixtureReview && !fixtureEligible) ||
                             (!registrationDraft && usesClubWhatsApp && !usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppFixtureId || !whatsAppConsent || Object.values(whatsAppParameters).length !== 4 || Object.values(whatsAppParameters).some(value => !value.trim()))) ||
                             !selectedChannel ||
                             selectedCoverage === 0 ||
