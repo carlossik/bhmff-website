@@ -24,6 +24,8 @@ function fixture({ actorRole = 'super_admin', organisationType = 'competition_or
         profiles: { active: true },
         organisation_memberships: { active: true, role: actorRole },
         communication_settings: null,
+        competitions: { id: 'competition' },
+        competition_teams: { id: 'team' },
     }
     let handler
     const client = {
@@ -35,7 +37,11 @@ function fixture({ actorRole = 'super_admin', organisationType = 'competition_or
             calls.push({ method, args })
             switch (method) {
                 case 'find_portal_invitee': return { data: recipient }
-                case 'prepare_portal_invitation': return { data: persistedRole, error: preparationError }
+                case 'prepare_portal_invitation':
+                    if (args.p_competition === '' || args.p_team === '') {
+                        return { error: { code: '22P02', message: 'invalid input syntax for type uuid' } }
+                    }
+                    return { data: persistedRole, error: preparationError }
                 case 'record_portal_invitation_delivery': return {}
                 default: throw Error('Unexpected RPC')
             }
@@ -82,6 +88,42 @@ function fixture({ actorRole = 'super_admin', organisationType = 'competition_or
         },
     }
 }
+
+test('club reporter invitation reuses a pending account with blank tournament fields', async () => {
+    const settings = { organisationType: 'club', recipient: 'pending-user', persistedRole: 'match_official' }
+    const payload = { role: 'match_official', competitionId: '', competitionTeamId: '' }
+    const { send, calls } = fixture(settings)
+    const response = await send(payload)
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).existingUser, true)
+    const prepared = calls.find(call => call.method === 'prepare_portal_invitation').args
+    assert.equal(prepared.p_user, 'pending-user')
+    assert.equal(prepared.p_role, 'match_official')
+    assert.equal(prepared.p_competition, null)
+    assert.equal(prepared.p_team, null)
+    assert.equal(calls.filter(call => call.method === 'createUser').length, 0)
+    assert.equal(calls.filter(call => call.method === 'mail').length, 1)
+
+    const duplicate = fixture({ ...settings, preparationError: { code: '23505' } })
+    assert.equal((await duplicate.send(payload)).status, 409)
+    assert.deepEqual(duplicate.calls.map(call => call.method), ['find_portal_invitee', 'prepare_portal_invitation'])
+
+    const unauthorised = fixture({ ...settings, actorRole: 'competition_manager' })
+    assert.equal((await unauthorised.send(payload)).status, 403)
+    assert.deepEqual(unauthorised.calls, [])
+})
+
+test('tournament reporter invitation still requires and passes its competition and team scope', async () => {
+    const competitionId = '00000000-0000-4000-8000-000000000001'
+    const competitionTeamId = '00000000-0000-4000-8000-000000000002'
+    const { send, calls } = fixture({ recipient: 'existing', persistedRole: 'match_official' })
+    assert.equal((await send({ role: 'match_official', competitionId: '', competitionTeamId: '' })).status, 400)
+    assert.deepEqual(calls, [])
+    assert.equal((await send({ role: 'match_official', competitionId, competitionTeamId })).status, 200)
+    const prepared = calls.find(call => call.method === 'prepare_portal_invitation').args
+    assert.equal(prepared.p_competition, competitionId)
+    assert.equal(prepared.p_team, competitionTeamId)
+})
 
 test('unauthorised, Club Management and foreign redirect requests have no invitation side effects', async () => {
     for (const [settings, overrides, status] of [

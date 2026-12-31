@@ -659,7 +659,9 @@ Deno.serve(async (request) => {
             )
         }
 
-        if (action === 'invite' && role === 'match_official' && organisation.organisation_type === 'competition_organiser') {
+        const requiresCompetitionAssignment = action === 'invite' && role === 'match_official'
+            && organisation.organisation_type === 'competition_organiser'
+        if (requiresCompetitionAssignment) {
             if (!competitionId || !competitionTeamId) {
                 throw new Error('Select a competition and team for this match official.')
             }
@@ -787,8 +789,8 @@ Deno.serve(async (request) => {
             p_name: fullName ?? '',
             p_role: action === 'invite' ? role : null,
             p_resend: action === 'resend_setup',
-            p_competition: action === 'invite' && role === 'match_official' ? competitionId ?? null : null,
-            p_team: action === 'invite' && role === 'match_official' ? competitionTeamId ?? null : null,
+            p_competition: requiresCompetitionAssignment ? competitionId : null,
+            p_team: requiresCompetitionAssignment ? competitionTeamId : null,
         })
         if (preparationError?.code === '23505') {
             return jsonResponse({
