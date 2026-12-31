@@ -29,8 +29,9 @@ const registrationCatalogue = (Object.entries(registrationOutcomes) as [Registra
     if (outcome === 'enrolled') fields.push(example('Participant','Avery Example'))
     if (outcome === 'rejected') fields.push(example('Applicant-facing reason','The group is full'))
     if (outcome === 'correction_requested') fields.push(example('Private correction link','https://example.invalid/register/player'))
-    return starter(template.name,title,'Send an update from an existing application outcome.',
+    const item = starter(template.name,title,'Send an update from an existing application outcome.',
         'Verified adult applicant or guardian eligible for this application outcome.',template.components[0].text,fields)
+    return outcome === 'correction_requested' || outcome === 'enrolled' ? { ...item, revision: 2 } : item
 })
 const registrationInvitation = starter(registrationInvitationTemplate.name,'Registration invitation',
     'Invite a parent or adult player through an existing registration link.',

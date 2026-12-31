@@ -6,6 +6,23 @@ import { clubFixtureWhatsAppDetails,clubFixtureWhatsAppParameters } from '../../
 import { sampleMessage } from '../../supabase/functions/_shared/whatsapp/templates.ts'
 import { reminderTemplateParameters } from '../../supabase/functions/_shared/calendarReminders.ts'
 
+test('THQ-78 registration Utility bodies retain four positions and finish with approved static text',()=>{
+    for (const [outcome,ending] of [
+        ['correction_requested','Please do not forward this private link.'],
+        ['enrolled','Please contact the club if these details are incorrect.'],
+    ]) {
+        const template=outcomeTemplate(outcome)
+        const starter=masterWhatsAppCatalogue.find(item=>item.key===template.name)
+        assert.equal(template.language,'en_GB')
+        assert.equal(template.category,'UTILITY')
+        const body=template.components[0].text
+        assert.deepEqual(body.match(/\{\{\d+\}\}/g),['{{1}}','{{2}}','{{3}}','{{4}}'])
+        assert.ok(body.endsWith('{{4}}. '+ending),template.name)
+        assert.equal(starter.draft.body,body)
+        assert.equal(starter.revision,2)
+    }
+})
+
 const job = {
     id:'dispatch',event_id:'event',submission_id:'reference',organisation_id:'club',actor:'staff',occurred_at:'2026-12-01',
     destination:'guardian@example.invalid',recipient_name:'Synthetic Guardian',club:'Academy FC',team:'U15',season:'2026/27',

@@ -21,7 +21,7 @@ const notices = {
 export function outcomeTemplate(outcome: RegistrationOutcome) {
     if (outcome === 'correction_requested') return registrationCorrectionTemplate
     const prefix = outcome === 'rejected' ? 'Reason: {{4}}. Please contact the club if you have questions.'
-        : outcome === 'enrolled' ? 'Player: {{4}}.' : ''
+        : outcome === 'enrolled' ? 'Player: {{4}}. Please contact the club if these details are incorrect.' : ''
     return {
         name: 'player_registration_' + outcome,
         language: 'en_GB',

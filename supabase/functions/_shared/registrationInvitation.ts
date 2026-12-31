@@ -45,7 +45,7 @@ export const registrationCorrectionTemplate = {
     name: 'player_registration_correction',
     components: [{
         type: 'BODY',
-        text: 'Hello {{1}}, {{2}} needs you to review your registration for {{3}}. Open your secure registration link to review and resubmit: {{4}}.',
+        text: 'Hello {{1}}, {{2}} needs you to review your registration for {{3}}. Open your secure registration link to review and resubmit: {{4}}. Please do not forward this private link.',
         example: registrationInvitationTemplate.components[0].example,
     }],
 } as const
