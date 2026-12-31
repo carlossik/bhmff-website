@@ -189,10 +189,13 @@ export const clubCalendarService = {
   async queueOutstandingReminders(eventId: string) {
     return checked(await supabase.rpc("queue_calendar_rsvp_followups", { p_event: eventId })) as number;
   },
-  async trainingReport(org: string, team: string, season: string) {
-    return checked(await supabase.rpc("training_attendance_summary", {
-      p_org: org, p_team: team, p_season: season
-    })) as {member_id:string; player_name:string; present:number; late:number; absent:number; excused:number}[];
+  async trainingReport(org: string, team: string, season: string, from: string | null, to: string | null) {
+    return checked(await supabase.rpc("training_attendance_report_range", {
+      p_org: org, p_team: team, p_season: season, p_from: from, p_to: to,
+    })) as {
+      summary: {member_id:string; player_name:string; present:number; late:number; absent:number; excused:number}[];
+      sessions: CalendarEvent[];
+    };
   },
   async correct(eventId:string, member:string, response:string, reason:string) {
     return checked(await supabase.rpc("override_calendar_participant_rsvp",{

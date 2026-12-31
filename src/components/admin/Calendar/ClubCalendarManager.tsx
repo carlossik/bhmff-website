@@ -368,14 +368,15 @@ export function ClubCalendarManager() {
       setBusy(false);
     }
   }
-  async function open(e: CalendarEvent, refresh = false) {
+  async function open(e: CalendarEvent, refresh = false, tab: "participants" | "attendance" = "participants") {
+    if (e.organisation_id !== org || !allowedIds.has(e.team_id)) return;
     const request = ++detailRequest.current;
     if (!refresh) {
       setSelected(e);
       setResponseFilter("all");
       setResponseSearch("");
       setResponseOrder("name");
-      setEventTab("participants");
+      setEventTab(tab);
       setParticipantPicker(null);
       setParticipantSearch("");
       setSavedParticipants(null);
@@ -709,10 +710,11 @@ export function ClubCalendarManager() {
           </button>
         ))}
       </section>
-      <TrainingReport key={org} org={org} teams={teams} seasons={seasons}/>
+      <TrainingReport key={`attendance-${org}-${profile.id}-${currentRole}`} org={org} teams={teams} seasons={seasons}
+        openSession={(event) => void open(event, false, "attendance")} />
       {admin && <ClubStaffDirectory org={org} key={`staff-${org}`} teams={teams}/>}
       {admin && <CalendarContacts organisationId={org} teams={teams} />}
-      {admin && <AdultOperationalContacts key={org} organisationId={org} teams={teams}
+      {admin && <AdultOperationalContacts key={`adult-contacts-${org}`} organisationId={org} teams={teams}
         seasons={seasons.filter((item) => item.status === "active")} />}
       {admin && (
         <details className="rounded-xl border border-white/10 p-4">
