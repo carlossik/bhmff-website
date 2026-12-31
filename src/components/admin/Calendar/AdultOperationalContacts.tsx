@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { hasInternationalTelephoneShape } from "../../../../supabase/functions/_shared/internationalTelephone";
+import { parseTelephone } from "../../../lib/telephone";
 
 type Option = { id: string; name: string };
 type AdultContact = {
@@ -53,7 +54,10 @@ export function AdultOperationalContacts({ organisationId, teams, seasons }: {
     if (!person || busy) return;
     setError("");
     setStatus("");
-    if (!hasInternationalTelephoneShape(phone.trim())) {
+    const enteredPhone = phone.trim();
+    const parsedPhone = parseTelephone(enteredPhone)?.number;
+    const destination = consent === "withdraw" && person.phone === enteredPhone ? enteredPhone : parsedPhone;
+    if (!hasInternationalTelephoneShape(enteredPhone) || !destination) {
       setError("Enter a valid international WhatsApp number.");
       return;
     }
@@ -61,7 +65,7 @@ export function AdultOperationalContacts({ organisationId, teams, seasons }: {
     try {
       const { error } = await supabase.rpc("save_adult_operational_contact", {
         p_org: organisationId, p_team: team, p_season: season,
-        p_kind: person.kind, p_person: person.person_id, p_phone: phone.trim(), p_consent: consent,
+        p_kind: person.kind, p_person: person.person_id, p_phone: destination, p_consent: consent,
         p_staff_adult: staffAdult,
       });
       if (error) throw new Error(error.message);
