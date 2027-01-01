@@ -8,7 +8,7 @@ const [org, foreign, team, season, actor, staff, player, youth, fixture, opponen
     Array.from({ length: 15 }, (_, index) => id(index + 1))
 const number = '+447700900018'
 
-test('THQ-76 links adult identities, reuses contacts and revalidates the fixture at atomic claim', async () => {
+async function withAdultContacts(work) {
     const db = new PGlite()
     const migration = path => readFile(new URL('../../supabase/migrations/' + path, import.meta.url), 'utf8')
     try {
@@ -81,6 +81,12 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
             set request.jwt.claim.sub to '${actor}';
             set role authenticated;
         `)
+        await work(db, migration)
+    } finally { await db.close() }
+}
+
+test('THQ-76 links adult identities, reuses contacts and revalidates the fixture at atomic claim', async () => {
+    await withAdultContacts(async db => {
         const save = (kind, person, consent = 'grant', tenant = org) => db.query(
             'select save_adult_operational_contact($1,$2,$3,$4,$5,$6,$7,$8) as id',
             [tenant, team, season, kind, person, number, consent, true])
@@ -198,5 +204,58 @@ test('THQ-76 links adult identities, reuses contacts and revalidates the fixture
         const savedGuardian=(await db.query(`select c.subject_type,c.operational_whatsapp_enabled,g.whatsapp_phone
             from communication_contacts c join club_calendar_guardians g on g.contact_id=c.id where c.id=$1`,[guardian])).rows[0]
         assert.deepEqual(savedGuardian,{subject_type:'guardian',operational_whatsapp_enabled:false,whatsapp_phone:number})
-    } finally { await db.close() }
+    })
+})
+
+test('THQ-82 staff with two guardians keeps consent separate through pre-claim recovery', async () => {
+    await withAdultContacts(async (db, migration) => {
+        await db.exec('reset role')
+        const schema = await migration('20261220012800_managed_whatsapp_registration_outcomes.sql')
+        await db.exec(schema.slice(schema.indexOf('create table public.managed_whatsapp_operations'),
+            schema.indexOf('-- Resolve an active')))
+        await db.exec(await migration('20261220013100_finance_whatsapp_dedicated_retry.sql'))
+        const one = async (sql, args=[]) => (await db.query(sql,args)).rows[0]
+        for (const [guardian, enabled] of [[id(41),false],[id(42),true]]) {
+            await db.query("insert into communication_contacts(id,organisation_id,team_id,subject_type,phone_e164,operational_whatsapp_enabled) values ($1,$2,$3,'guardian',$4,$5)",[guardian,org,team,number,enabled])
+            await db.query("insert into club_calendar_guardians values ($1,$2,null,now(),$3,$4,null)",[guardian,youth,actor,number])
+        }
+        const guardianSnapshot = () => one("select jsonb_agg(jsonb_build_array(c,g) order by c.id) as records from communication_contacts c join club_calendar_guardians g on g.contact_id=c.id")
+        const before=await guardianSnapshot()
+        await db.exec('set role authenticated')
+        const scope=[org,team,season,'official',staff,number]
+        const {review}=await one('select review_adult_contact_phone($1,$2,$3,$4,$5,$6) as review',scope)
+        const {contact}=await one("select save_reviewed_adult_operational_contact($1,$2,$3,$4,$5,$6,'grant',true,$7,'shared_number','Synthetic review') as contact",[...scope,review.token])
+        await db.exec('reset role')
+        const reserve=async (hash='a',tenant=org)=>(await one('select reserve_managed_whatsapp_operation($1,$2,$3,$4,$5) as r',[tenant,actor,operation,contact,hash.repeat(64)])).r
+        const claim=async ()=>(await one("select claim_managed_whatsapp_dispatch($1,$2,$3,$4,$5,'10','20',$6,$7,1,'en') as ok",[org,actor,operation,delivery,contact,number,template])).ok
+        await db.exec('set role service_role')
+        assert.equal((await reserve()).state,'reserved')
+        assert.equal((await reserve('b')).state,'conflict')
+        assert.equal((await reserve('a',foreign)).state,'denied')
+        assert.deepEqual(await reserve(),{state:'replay',messageId:null,deliveryStatus:null})
+        await db.exec('reset role')
+        const insert = async () => db.query("insert into communication_messages values ($1,$2,'service','club_fixture_whatsapp_reminder',$3,'Test')",[operation,org,fixture])
+        await insert()
+        await assert.rejects(insert(),/duplicate key/)
+        await db.query('insert into communication_recipients values ($1,$2,$3,$4,null,$5,null)',[recipient,org,operation,contact,number])
+        await db.query("insert into communication_deliveries values ($1,$2,$3,$4,'queued','meta','whatsapp',null,'20','10','fixture_update','en')",[delivery,org,operation,recipient])
+        for(const mutation of [
+            "insert into managed_whatsapp_stop_events values ('20','stop','10','"+number+"',now())",
+            'update managed_whatsapp_recipient_permissions set revoked_at=now()',
+            'update club_calendar_guardians set revoked_at=now()',
+            'delete from verified_whatsapp_contact_pairs',
+        ]) {
+            await db.exec('begin; '+mutation+'; set local role service_role')
+            assert.equal(await claim(),false,mutation)
+            await db.exec('rollback')
+        }
+        await db.exec('set role service_role')
+        assert.equal(await claim(),true)
+        assert.equal(await claim(),false)
+        assert.equal((await reserve()).deliveryStatus,'queued')
+        await db.exec("reset role; update communication_deliveries set status='accepted'; set role service_role")
+        assert.deepEqual(await reserve(),{state:'replay',messageId:operation,deliveryStatus:'accepted'})
+        await db.exec('reset role')
+        assert.deepEqual(await guardianSnapshot(),before)
+    })
 })

@@ -1,3 +1,4 @@
+import { preferenceFailure, verifiedPilotRetry } from '../_shared/whatsapp/verifiedPilotRetry.ts'
 import { retrieveArchivedSentEmail } from '../_shared/archivedSentEmail.ts'
 import { publicClubEmailLogo } from '../_shared/clubEmail.ts'
 import { dispatchRegistrationOutcome, outcomeTemplate, type OutcomeChannel, type RegistrationOutcomeJob, outcomeContent } from '../_shared/registrationOutcomes.ts'
@@ -2148,6 +2149,8 @@ async function handleSend(
     const useSharedWhatsApp = body.whatsappSenderModel === 'managed_shared'
     const sharedOperation = stringValue(body, 'whatsappOperationId')
     let shared: Awaited<ReturnType<typeof resolveManagedWhatsAppSend>> = null
+    let linkedStaff = false
+    let pilotRetry = false
     let pilotRevalidation: (() => boolean) | undefined
     if (useSharedWhatsApp) {
         const authorisedSource = automaticOutcome
@@ -2163,7 +2166,7 @@ async function handleSend(
         const recipient = recipients[0]
         const destination = normalisePhone(recipient.whatsappPhone ?? recipient.phone, settings.default_country_code)
         const { data: contact, error: contactError } = await context.admin.from('communication_contacts')
-            .select('whatsapp_e164,phone_e164,operational_whatsapp_enabled')
+            .select('whatsapp_e164,phone_e164,operational_whatsapp_enabled,adult_operational_link,subject_type')
             .eq('id',recipient.contactId).eq('organisation_id',context.organisationId).eq('active',true).maybeSingle()
         if (contactError) throw new CommunicationsError(503, 'Unable to verify the club contact.')
         if (!destination || !contact?.operational_whatsapp_enabled ||
@@ -2175,6 +2178,7 @@ async function handleSend(
         if (!automaticOutcome && !privateWorkflow && managedTemplateRequiresWorkflow(name)) {
             throw new CommunicationsError(403,'Open the originating workflow to use this WhatsApp template.')
         }
+        linkedStaff = contact.adult_operational_link === true && contact.subject_type === 'official'
         const pilotRequest = {
             organisationId: context.organisationId, actorId: context.user.id, contactId: recipient.contactId!,
             fixtureId: stringValue(body, 'fixtureId') ?? '', operationId: sharedOperation ?? '',
@@ -2330,7 +2334,14 @@ async function handleSend(
             return jsonResponse({messageId:reservation.messageId,requestedRecipients:1,requestedDeliveries:1,
                 accepted,skipped:0,failed:1-accepted,status:accepted ? 'sent' : 'failed'})
         }
-        if (reservation?.state!=='reserved') throw new CommunicationsError(reservation?.state==='denied' ? 403 : 409,
+        if (pilotRevalidation && pilotRevalidation() && shared && sharedFixtureId && linkedStaff && reservation?.state==='replay') {
+            pilotRetry = await verifiedPilotRetry(context.admin,{
+                organisationId:context.organisationId,actorId:context.user.id,operation:sharedOperation,
+                fixture:sharedFixtureId,contact:recipient.contactId,
+                destination:normalisePhone(recipient.whatsappPhone ?? recipient.phone,settings.default_country_code),
+            },reservation)
+        }
+        if (reservation?.state!=='reserved' && !pilotRetry) throw new CommunicationsError(reservation?.state==='denied' ? 403 : 409,
             'This WhatsApp operation cannot be repeated. Check message history before attempting a new send.')
     }
     const now = new Date().toISOString()
@@ -2342,6 +2353,9 @@ async function handleSend(
         .from('communication_messages')
         .insert({
             organisation_id: context.organisationId,
+            // A second concurrent replay cannot insert another retry history row.
+            // Preserve the original failure, reservation fingerprint and atomic claim key.
+            ...(pilotRetry ? { id:sharedOperation } : {}),
             template_id: template?.id ?? null,
             template_code: template?.code ?? templateCode,
             message_class: messageClass,
@@ -2359,6 +2373,9 @@ async function handleSend(
         .select('id')
         .single()
 
+    if (pilotRetry && messageError?.code === '23505') {
+        throw new CommunicationsError(409,'Pilot retry already recorded. Check message history.')
+    }
     if (messageError || !message) {
         throw new CommunicationsError(
             500,
@@ -2559,11 +2576,16 @@ async function handleSend(
                 if (provider === 'meta') {
                     if (!whatsappConnection || (!clubReply && (!whatsappTemplate || !whatsappSelection))) throw new Error('Review the organisation WhatsApp template before sending.')
                     // Respect stored service opt-outs even when a caller confirms consent.
-                    const { data: optedOut, error: consentError } = await context.admin.from('communication_contacts').select('id')
+                    const { data: optedOut, error: consentError } = await context.admin.from('communication_contacts').select('id,active,subject_type')
                         .eq('organisation_id', context.organisationId).eq('operational_whatsapp_enabled', false)
                         .or(`whatsapp_e164.eq.${whatsappPhone},phone_e164.eq.${whatsappPhone}`)
                     if (consentError) throw new Error('Unable to verify WhatsApp contact preferences.')
-                    if (optedOut?.length) throw new Error('This contact has opted out of WhatsApp service messages.')
+                    // Migration 135 verifies each active association in the fixture resolver,
+                    // then rechecks the same pairs, staff grant and sender-wide STOP at claim.
+                    // Only that managed path can distinguish another guardian's preference.
+                    const scopedStaff = shared && sharedFixtureId && linkedStaff && revalidateClubFixture
+                    if (optedOut?.some(other => !scopedStaff || !other.active || other.id === recipient.contactId ||
+                        other.subject_type !== 'guardian')) throw new Error(preferenceFailure)
                     const { error: snapshotError } = await context.admin.from('communication_deliveries').update({
                         whatsapp_phone_number_id: whatsappConnection.phone_number_id,
                         whatsapp_waba_id: whatsappConnection.waba_id,
