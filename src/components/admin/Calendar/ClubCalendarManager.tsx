@@ -713,8 +713,8 @@ export function ClubCalendarManager() {
       <TrainingReport key={`attendance-${org}-${profile.id}-${currentRole}`} org={org} teams={teams} seasons={seasons}
         openSession={(event) => void open(event, false, "attendance")} />
       {admin && <ClubStaffDirectory org={org} key={`staff-${org}`} teams={teams}/>}
-      {admin && <CalendarContacts organisationId={org} teams={teams} />}
-      {admin && <AdultOperationalContacts key={`adult-contacts-${org}`} organisationId={org} teams={teams}
+      {admin && <CalendarContacts organisationId={org} teams={teams} organisationCountry={currentOrganisation.country ?? undefined} />}
+      {admin && <AdultOperationalContacts key={`adult-contacts-${org}`} organisationId={org} teams={teams} organisationCountry={currentOrganisation.country ?? undefined}
         seasons={seasons.filter((item) => item.status === "active")} />}
       {admin && (
         <details className="rounded-xl border border-white/10 p-4">

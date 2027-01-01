@@ -11,6 +11,7 @@ import type {
     OrganisationAccess,
     OrganisationMembership,
 } from '../services/accessControl'
+import { TelephoneCountryContext } from './TelephoneCountryContext'
 
 type OrganisationContextValue = {
     profile: AdminProfile
@@ -99,7 +100,9 @@ export function OrganisationProvider({
         <OrganisationContext.Provider
             value={value}
         >
-            {children}
+            <TelephoneCountryContext.Provider value={profile.currentOrganisation.country ?? undefined}>
+                {children}
+            </TelephoneCountryContext.Provider>
         </OrganisationContext.Provider>
     )
 }

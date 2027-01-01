@@ -249,7 +249,7 @@ export function TournamentCommunications() {
         {editing && <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Official contact preferences">
             <div className="w-full max-w-lg space-y-4 rounded-2xl bg-[#102018] p-6">
                 <TournamentHQModalHeader title={`${editing.recipientName} · Mobile / consent`} />
-                <label className="block text-sm text-slate-300">Mobile number (international format)<input className={`${field} mt-2`} value={phone} onChange={event => setPhone(event.target.value)} placeholder="+447…" /></label>
+                <InternationalTelephoneInput label="Mobile number" fieldClassName={field} value={phone} preserveLegacy onChange={setPhone} />
                 <label className="flex gap-3 text-sm text-slate-300"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />This official has agreed to receive operational WhatsApp messages from this organiser.</label>
                 <p className="text-xs text-slate-400">Only record consent you have obtained. Unchecking this blocks direct WhatsApp messages for this official in this competition.</p>
                 {error && <p role="alert" className="text-sm text-red-200">{error}</p>}

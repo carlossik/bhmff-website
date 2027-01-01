@@ -11,11 +11,14 @@ test('country suggestion follows preference, saved number, hosting, browser, clu
     assert.equal(resolveTelephoneCountry({...options,number:undefined}),'NG')
     assert.equal(resolveTelephoneCountry({...options,number:undefined,approximate:undefined}),'GB')
     assert.equal(resolveTelephoneCountry({locales:['en'],organisation:'IE',fallback:'US'}),'IE')
+    assert.equal(resolveTelephoneCountry({locales:['en'],organisation:'United Kingdom'}),'GB')
     assert.equal(resolveTelephoneCountry({fallback:'US'}),'US')
 })
 
 test('national trunks, shared calling codes and international pastes are canonical', () => {
     assert.equal(parseTelephone('07400 123456','GB')?.number,'+447400123456')
+    assert.equal(parseTelephone('7400 123456','GB')?.number,'+447400123456')
+    assert.equal(parseTelephone('+44 7400 123456','GH')?.number,'+447400123456')
     assert.equal(parseTelephone('024 123 4567','GH')?.number,'+233241234567')
     assert.equal(parseTelephone('0802 123 4567','NG')?.number,'+2348021234567')
     assert.equal(parseTelephone('00233 24 123 4567','GB')?.number,'+233241234567')

@@ -1,10 +1,15 @@
 import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/max'
+import { telephoneTextForParsing, validTelephone } from '../../supabase/functions/_shared/internationalTelephone.ts'
 
 export const telephoneCountries = getCountries()
 export const telephoneCallingCode = getCountryCallingCode
+const regionNames = new Intl.DisplayNames(['en'], {type:'region'})
 
 export function supportedTelephoneCountry(value?: string | null): CountryCode | undefined {
-    return telephoneCountries.find(country => country === value?.trim().toUpperCase())
+    const country = value?.trim().toUpperCase()
+    if (!country) return
+    if (country === 'UK') return 'GB'
+    return telephoneCountries.find(code => code === country || regionNames.of(code)?.toUpperCase() === country)
 }
 
 export function isInternationalTelephone(value: string) {
@@ -12,10 +17,9 @@ export function isInternationalTelephone(value: string) {
 }
 
 export function parseTelephone(value: string, country?: CountryCode) {
-    const input = value.trim().replace(/^00(?=\s*\d)/, '+')
+    const input = telephoneTextForParsing(value)
     if (!input || (!input.startsWith('+') && !country)) return
-    const result = parsePhoneNumberFromString(input, { defaultCountry: country, extract: false })
-    if (result?.isValid() && !result.ext) return result
+    return validTelephone(parsePhoneNumberFromString(input, { defaultCountry: country, extract: false }))
 }
 
 export function resolveTelephoneCountry(options: {

@@ -38,6 +38,7 @@ export type Organisation = {
     status: OrganisationStatus
     organisation_type: OrganisationType
     currency?: string
+    country?: string | null
     participant_terminology?: string | null
     delegated_admin_title?: string | null
     logo_url: string | null
@@ -669,6 +670,7 @@ export async function getCurrentAdminProfile():
             status,
             organisation_type,
             currency,
+            country,
             participant_terminology,
             logo_url,
             primary_colour,
