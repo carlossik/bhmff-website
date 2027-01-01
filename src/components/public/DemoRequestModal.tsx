@@ -1,5 +1,7 @@
+import { InternationalTelephoneInput } from '../common/InternationalTelephoneInput'
+import { parseTelephone } from '../../lib/telephone'
 import { useState } from "react";
-import { Building2, Mail, Phone, Presentation, X } from "lucide-react";
+import { Building2, Mail, Presentation, X } from "lucide-react";
 import { supabase } from "../../lib/supabaseClient";
 import { useOptionalPublicOrganisation } from "../../context/PublicOrganisationContext";
 
@@ -80,7 +82,8 @@ export function DemoRequestModal({ onClose }: DemoRequestModalProps) {
     }
 
     async function submitRequest() {
-        const validationError = validateForm();
+        const validationError = validateForm() ??
+            (form.phone.trim() && !parseTelephone(form.phone) ? "Enter a valid telephone number." : null);
 
         if (validationError) {
             setErrorMessage(validationError);
@@ -272,32 +275,8 @@ export function DemoRequestModal({ onClose }: DemoRequestModalProps) {
                                     />
                                 </label>
 
-                                <label className="block text-sm font-bold text-white">
-                                    <span className="inline-flex items-center gap-2">
-                                        <Phone
-                                            size={16}
-                                            className="text-lime-400"
-                                        />
-                                        Phone
-                                    </span>
-                                    <input
-                                        type="tel"
-                                        inputMode="tel"
-                                        value={form.phone}
-                                        maxLength={25}
-                                        autoComplete="tel"
-                                        pattern="[0-9+() -]*"
-                                        placeholder="e.g. 07951 750370"
-                                        onChange={(event) => {
-                                            const value = event.target.value;
-                                            if (/^[0-9+() -]*$/.test(value)) {
-                                                updateForm("phone", value);
-                                            }
-                                        }}
-                                        disabled={isSubmitting}
-                                        className={inputClassName}
-                                    />
-                                </label>
+                                <InternationalTelephoneInput label="Phone" fieldClassName={inputClassName} value={form.phone}
+                                    onChange={value => updateForm("phone", value)} disabled={isSubmitting} />
 
                                 <label className="block text-sm font-bold text-white">
                                     Competition Type *

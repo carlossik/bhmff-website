@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../../common/InternationalTelephoneInput'
 import type {
     OrganisationFormData,
 } from '../organisationTypes'
@@ -179,35 +180,8 @@ export function StepOwner({
                 </div>
 
                 <div className="space-y-2 md:col-span-2">
-                    <label
-                        htmlFor="organisation-wizard-owner-phone"
-                        className="block text-sm font-semibold text-slate-800"
-                    >
-                        Phone number
-                    </label>
-
-                    <input
-                        id="organisation-wizard-owner-phone"
-                        type="tel"
-                        value={form.owner_phone}
-                        disabled={disabled}
-                        placeholder="+44 7700 900000"
-                        autoComplete="tel"
-                        aria-invalid={Boolean(
-                            errors.owner_phone
-                        )}
-                        aria-describedby={
-                            errors.owner_phone
-                                ? 'organisation-wizard-owner-phone-error'
-                                : 'organisation-wizard-owner-phone-help'
-                        }
-                        onChange={(event) =>
-                            onChange(
-                                'owner_phone',
-                                event.target.value
-                            )
-                        }
-                        className={[
+                    <InternationalTelephoneInput label="Phone number" value={form.owner_phone} preserveLegacy disabled={disabled}
+                        onChange={value => onChange('owner_phone', value)} fieldClassName={[
                             'w-full rounded-xl border bg-white px-4 py-3 text-sm text-slate-950 outline-none transition',
                             'placeholder:text-slate-400 focus:ring-4',
                             errors.owner_phone
@@ -216,8 +190,7 @@ export function StepOwner({
                             disabled
                                 ? 'cursor-not-allowed bg-slate-100 opacity-70'
                                 : '',
-                        ].join(' ')}
-                    />
+                        ].join(' ')} />
 
                     {errors.owner_phone ? (
                         <p
@@ -231,8 +204,7 @@ export function StepOwner({
                             id="organisation-wizard-owner-phone-help"
                             className="text-sm text-slate-500"
                         >
-                            Optional. Include the international
-                            dialling code where possible.
+                            Optional.
                         </p>
                     )}
                 </div>

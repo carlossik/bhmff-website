@@ -1,3 +1,5 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
+import { parseTelephone } from '../../../lib/telephone'
 import { SentEmailContent } from './SentEmailContent'
 import { MailboxActions, useMailboxFolders } from './MailboxActions'
 import type { RegistrationCommunication } from '../Registrations/registrationCommunication'
@@ -74,11 +76,7 @@ function isValidEmail(value: string): boolean {
 
 function isValidPhone(value: string): boolean {
     const trimmed = value.trim()
-    if (!trimmed) return true
-    if (!/^[0-9+() \-]+$/.test(trimmed)) return false
-
-    const digits = trimmed.replace(/\D/g, '')
-    return digits.length >= 7 && digits.length <= 15
+    return !trimmed || Boolean(parseTelephone(trimmed))
 }
 
 function isTestDelivery(
@@ -718,19 +716,8 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
                                 placeholder="name@example.com"
                             />
                         </label>
-                        <label className="block">
-                            <span className="text-xs font-black uppercase tracking-wide text-slate-500">
-                                Mobile
-                            </span>
-                            <input
-                                value={phone}
-                                onChange={(event) =>
-                                    setPhone(event.target.value)
-                                }
-                                className="mt-2 w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60"
-                                placeholder="+44… or 07…"
-                            />
-                        </label>
+                        <InternationalTelephoneInput label="Mobile" value={phone} onChange={setPhone}
+                            fieldClassName="mt-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-white outline-none focus:border-[#8cf566]/60" />
                     </div>
                 </>
             )}

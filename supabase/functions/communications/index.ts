@@ -5,6 +5,7 @@ import { reminderTemplateParameters, workerSecretMatches } from '../_shared/cale
 import { registrationCorrectionMessage, registrationCorrectionTemplate, registrationInvitationTemplate } from '../_shared/registrationInvitation.ts'
 import { parsePhoneNumberFromString } from 'npm:libphonenumber-js@1.13.19/max'
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
+import { parseTelephoneNumber } from '../_shared/telephoneNumber.ts'
 import { parseReplyAttachment, uploadReplyAttachment } from '../_shared/whatsapp/replyAttachment.ts'
 import { assessCustomerBilling } from '../_shared/whatsapp/billingConfirmation.ts'
 // @ts-ignore
@@ -3102,7 +3103,7 @@ Deno.serve(async (request: Request) => {
                 const email = stringValue(body, 'email')?.trim().toLowerCase() || null
                 if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new CommunicationsError(400, 'Enter a valid email address.')
                 const rawPhone = stringValue(body, 'phone')
-                const phone = rawPhone ? normalisePhone(rawPhone, '44') : null
+                const phone = rawPhone ? parseTelephoneNumber(rawPhone) : null
                 if (rawPhone && !phone) throw new CommunicationsError(400, 'Enter a valid international mobile number.')
                 if (!email && !phone) throw new CommunicationsError(400, 'Provide an email address or telephone number.')
                 if (typeof body.whatsappOptIn !== 'boolean') throw new CommunicationsError(400, 'Select the WhatsApp consent preference.')
@@ -3129,9 +3130,10 @@ Deno.serve(async (request: Request) => {
             }
             const userId = requiredString(body, 'officialUserId')
             const directory = await tournamentDirectory(scope)
-            if (!directory.some(r => r.officialUserId === userId)) throw new CommunicationsError(403, 'Official is not assigned to this competition.')
+            const official = directory.find(r => r.officialUserId === userId)
+            if (!official) throw new CommunicationsError(403, 'Official is not assigned to this competition.')
             const rawPhone = stringValue(body, 'phone')
-            const phone = rawPhone ? normalisePhone(rawPhone, '44') : null
+            const phone = rawPhone === official.phone ? official.phone : rawPhone ? parseTelephoneNumber(rawPhone) : null
             if (rawPhone && !phone) throw new CommunicationsError(400, 'Enter a valid international mobile number.')
             if (typeof body.whatsappOptIn !== 'boolean') throw new CommunicationsError(400, 'Select the WhatsApp consent preference.')
             const { error } = await context.admin.from('competition_communication_contacts').upsert({

@@ -6,6 +6,7 @@ import {
 
 import type { Organisation } from '../components/admin/Organisations/organisationTypes'
 import type { PublicOrganisationData } from '../services/public/organisationPublicService'
+import { TelephoneCountryContext } from './TelephoneCountryContext'
 
 export type PublicOrganisationContextValue = {
     organisation: Organisation
@@ -43,7 +44,9 @@ export function PublicOrganisationProvider({
                 publicData,
             }}
         >
-            {children}
+            <TelephoneCountryContext.Provider value={organisation.country ?? undefined}>
+                {children}
+            </TelephoneCountryContext.Provider>
         </PublicOrganisationContext.Provider>
     )
 }

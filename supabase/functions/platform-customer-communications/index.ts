@@ -1,4 +1,5 @@
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
+import { parseTelephoneNumber } from '../_shared/telephoneNumber.ts'
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
 import { MetaRequestError, MetaSubmissionUnconfirmed, renderWhatsAppTemplate, templateFields, type MetaFailure } from '../_shared/clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
@@ -280,7 +281,8 @@ Deno.serve(async request => {
             case 'add_contact': {
                 const organisationId = input.organisation_id ? id(input.organisation_id) : null
                 const email = input.email ? address(input.email) : null
-                const number = input.phone ? phone(input.phone) : null
+                const number = input.phone ? parseTelephoneNumber(value(input.phone, 45)) : null
+                if (input.phone && !number) throw new HttpError(400, 'Enter a valid international telephone number.')
                 if (!email && !number) throw new HttpError(400, 'Enter an email address or mobile number.')
                 const result = await admin.from('platform_customer_contacts').insert({
                     name: value(input.name, 200), email, phone: number, organisation_id: organisationId,

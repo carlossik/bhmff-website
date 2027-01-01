@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../common/InternationalTelephoneInput'
 import {
     useEffect,
     useState,
@@ -8,7 +9,6 @@ import {
     Building2,
     Handshake,
     Mail,
-    Phone,
     X,
 } from "lucide-react";
 
@@ -1129,54 +1129,8 @@ export function PublicSponsors({
                                             />
                                         </label>
 
-                                        <label className="block text-sm font-bold text-[var(--organisation-text)]">
-                                            <span className="inline-flex items-center gap-2">
-                                                <Phone
-                                                    size={16}
-                                                    className="text-[var(--organisation-accent)]"
-                                                />
-                                                Phone
-                                            </span>
-
-                                            <input
-                                                type="tel"
-                                                inputMode="tel"
-                                                value={
-                                                    form.phone
-                                                }
-                                                maxLength={
-                                                    25
-                                                }
-                                                pattern="[0-9+() -]*"
-                                                onChange={(
-                                                    event,
-                                                ) => {
-                                                    const value =
-                                                        event
-                                                            .target
-                                                            .value;
-
-                                                    if (
-                                                        /^[0-9+() -]*$/.test(
-                                                            value,
-                                                        )
-                                                    ) {
-                                                        updateForm(
-                                                            "phone",
-                                                            value,
-                                                        );
-                                                    }
-                                                }}
-                                                placeholder="e.g. 07951 750370"
-                                                autoComplete="tel"
-                                                disabled={
-                                                    isSubmitting
-                                                }
-                                                className={
-                                                    inputClassName
-                                                }
-                                            />
-                                        </label>
+                                        <InternationalTelephoneInput label="Phone" fieldClassName={inputClassName} value={form.phone}
+                                            onChange={value => updateForm("phone", value)} disabled={isSubmitting} />
 
                                         <div className="block text-sm font-bold text-[var(--organisation-text)]">
                                             Partnership interest
