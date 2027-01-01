@@ -864,14 +864,18 @@ async function handleProviderStatus(
 ): Promise<Response> {
     const settings = await loadSettings(context)
     const connection = (context.organisationType === 'club' || Boolean(context.competitionId)) ? await loadWhatsAppConnection(context.admin, context.organisationId) : null
+    const pilot = context.canSendGeneral && !context.competitionId && context.organisationType === 'club' &&
+        channelEnabled(settings,'whatsapp') ? academyPilotScope(context.organisationId, context.user.id) : null
+    if (pilot) await requireWhatsAppWorkspaceOwner(context)
     const sharedAvailable = context.canSendGeneral && context.organisationType === 'club' && !context.competitionId &&
-        channelEnabled(settings,'whatsapp') && Boolean(await managedWhatsAppBinding(context.admin,context.organisationId))
+        channelEnabled(settings,'whatsapp') && Boolean(await managedWhatsAppBinding(context.admin,context.organisationId,Boolean(pilot)))
     const statuses = getProviderStatuses().map((item) => item.channel === 'whatsapp' ? {
         ...item, provider: connection ? 'meta' as const : 'unconfigured' as const,
         dryRun: channelDryRunEnabled('whatsapp'),
         configured: connectionReady(connection), detail: whatsAppReadinessDetail(connection),
         connected: Boolean(connection),
         sharedAvailable,
+        ...(pilot && sharedAvailable ? { academyPilot:pilot } : {}),
         activationRequired: Boolean(connection?.requires_customer_activation && !connection.customer_activated_at),
     } : item)
     const replyVerified = context.organisationType === 'club' && !context.competitionId
@@ -1105,6 +1109,11 @@ async function handleWhatsAppAction(context: AccessContext, action: Communicatio
         if (body.whatsappSenderModel === 'managed_shared') {
             if (!context.canSendGeneral || context.organisationType !== 'club' || context.competitionId) {
                 throw new CommunicationsError(403, 'Shared sender templates require authorised club staff.')
+            }
+            if (academyPilotScope(context.organisationId, context.user.id)) {
+                await requireWhatsAppWorkspaceOwner(context)
+                const route = await resolveManagedWhatsAppSend(context.admin,context.organisationId,'fixture_update','en',true)
+                return jsonResponse({ templates: route ? [route.template] : [] })
             }
             return jsonResponse({ templates: await listManagedWhatsAppTemplates(context.admin,context.organisationId) })
         }
@@ -2139,6 +2148,7 @@ async function handleSend(
     const useSharedWhatsApp = body.whatsappSenderModel === 'managed_shared'
     const sharedOperation = stringValue(body, 'whatsappOperationId')
     let shared: Awaited<ReturnType<typeof resolveManagedWhatsAppSend>> = null
+    let pilotRevalidation: (() => boolean) | undefined
     if (useSharedWhatsApp) {
         const authorisedSource = automaticOutcome
             ? sourceType === 'registration_outcome' && sharedOperation === automaticOutcome.deliveryId
@@ -2161,11 +2171,22 @@ async function handleSend(
             throw new CommunicationsError(403, 'The selected contact is unavailable for shared WhatsApp.')
         }
         const name=requiredString(body.whatsappTemplate,'name')
+        const language = requiredString(body.whatsappTemplate, 'language')
         if (!automaticOutcome && !privateWorkflow && managedTemplateRequiresWorkflow(name)) {
             throw new CommunicationsError(403,'Open the originating workflow to use this WhatsApp template.')
         }
+        const pilotRequest = {
+            organisationId: context.organisationId, actorId: context.user.id, contactId: recipient.contactId!,
+            fixtureId: stringValue(body, 'fixtureId') ?? '', operationId: sharedOperation ?? '',
+            destination, name, language,
+        }
+        const academyPilot = !automaticOutcome && !privateWorkflow && academyManagedPilotAllowed(pilotRequest)
+        if (academyPilot) {
+            await requireWhatsAppWorkspaceOwner(context)
+            pilotRevalidation = () => academyManagedPilotAllowed(pilotRequest)
+        }
         shared = await resolveManagedWhatsAppSend(context.admin, context.organisationId,
-            name, requiredString(body.whatsappTemplate, 'language'))
+            name, language, academyPilot)
         if (!shared) throw new CommunicationsError(409, 'This shared WhatsApp sender or template is unavailable.')
     }
     const whatsappConnection = shared?.sender ?? ((context.organisationType === 'club' || Boolean(context.competitionId))
@@ -2183,7 +2204,7 @@ async function handleSend(
     const wantsClubWhatsApp = explicitChannels.includes('whatsapp')
     // Club-owned API messages require an explicit review. Auto-routing never sends a different template silently.
     if (wantsClubWhatsApp) {
-        if (!controlledWhatsAppTest && context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()) {
+        if (!controlledWhatsAppTest && !pilotRevalidation?.() && context.organisationId === Deno.env.get('THQ_WHATSAPP_TEST_ORGANISATION_ID')?.trim()) {
             throw new CommunicationsError(403, 'This synthetic workspace can only send the controlled WhatsApp acceptance test.')
         }
         if (explicitChannels.length !== 1) throw new CommunicationsError(400, 'Send the reviewed WhatsApp template separately from other delivery channels.')
@@ -2580,6 +2601,8 @@ async function handleSend(
                     replyToEmail = managedReplyTo ?? replyToEmail
                 }
                 const submitShared = async (selected: NonNullable<typeof shared>) => {
+                    if (pilotRevalidation) await requireWhatsAppWorkspaceOwner(context)
+                    if (pilotRevalidation && !pilotRevalidation()) throw new Error('The Academy pilot authorisation changed.')
                     const { data: claimed, error } = await context.admin.rpc('claim_managed_whatsapp_dispatch', {
                         p_org:context.organisationId, p_actor:context.user.id, p_operation:sharedOperation,
                         p_delivery:deliveryId, p_contact:recipient.contactId, p_waba:selected.sender.waba_id,
@@ -2587,6 +2610,7 @@ async function handleSend(
                         p_revision:selected.revision, p_language:selected.template.language,
                     })
                     if (error || claimed !== true) throw new Error('Shared WhatsApp authorisation changed, or this message was already claimed.')
+                    if (pilotRevalidation && !pilotRevalidation()) throw new Error('The Academy pilot window has closed.')
                     reviewedMetaAttempted=true
                     return sendMetaWhatsApp(selected.sender.phone_number_id, selected.token, {
                         messaging_product:'whatsapp', to:whatsappPhone!.slice(1), type:'template',
@@ -3193,3 +3217,4 @@ Deno.serve(async (request: Request) => {
         )
     }
 })
+import { academyManagedPilotAllowed, academyPilotScope } from '../_shared/whatsapp/academyManagedPilot.ts'

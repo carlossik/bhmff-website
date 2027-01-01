@@ -5,14 +5,15 @@ import type { TemplateDraft } from './whatsapp/templates.ts'
 import { channelDryRunEnabled } from './communicationsProviders.ts'
 import { classifyWhatsAppSender } from './whatsapp/senderIdentity.ts'
 
-export async function managedWhatsAppBinding(admin: SupabaseClient, organisationId: string) {
-    if (Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_ENABLED') !== 'true' || channelDryRunEnabled('whatsapp')) return null
+export async function managedWhatsAppBinding(admin: SupabaseClient, organisationId: string, academyPilot = false) {
+    if (!academyPilot && (Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_ENABLED') !== 'true' || channelDryRunEnabled('whatsapp'))) return null
     const wabaId = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_WABA_ID')?.trim()
     const phoneId = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_PHONE_ID')?.trim()
     const token = Deno.env.get('THQ_MANAGED_SHARED_WHATSAPP_ACCESS_TOKEN')?.trim()
     if (!token || !wabaId || !phoneId) return null
     const identity = classifyWhatsAppSender(wabaId, phoneId)
     if (identity !== 'workspace' && identity !== 'tournamenthq_managed') return null
+    if (academyPilot && identity !== 'tournamenthq_managed') return null
 
     const binding = await admin.from('managed_whatsapp_inbound_bindings').select('outbound_active')
         .eq('organisation_id', organisationId).eq('waba_id', wabaId).eq('phone_number_id', phoneId).maybeSingle()
@@ -39,8 +40,8 @@ function currentCopy(inventory: WhatsAppTemplate[], row: {
         metaTemplateMatchesDraft(matches[0].components, row.draft) ? matches[0] : null
 }
 
-export async function resolveManagedWhatsAppSend(admin: SupabaseClient, organisationId: string, name: string, language: string) {
-    const binding = await managedWhatsAppBinding(admin, organisationId)
+export async function resolveManagedWhatsAppSend(admin: SupabaseClient, organisationId: string, name: string, language: string, academyPilot = false) {
+    const binding = await managedWhatsAppBinding(admin, organisationId, academyPilot)
     if (!binding) return null
     const { wabaId, phoneId, token } = binding
     const { data: row, error } = await admin.from('whatsapp_workspace_templates')
@@ -53,6 +54,7 @@ export async function resolveManagedWhatsAppSend(admin: SupabaseClient, organisa
         .eq('template_id', row.id).eq('template_revision', row.revision).is('revoked_at', null).maybeSingle()
     if (grant.error || !grant.data) return null
 
+    if (academyPilot && (name !== 'fixture_update' || language !== 'en' || row.provider_id !== '1832120331129044' || row.revision !== 1)) return null
     const template = currentCopy(await listMetaUtilityTemplates(wabaId, token), row)
     if (!template) return null
     const sender: WhatsAppConnection = {

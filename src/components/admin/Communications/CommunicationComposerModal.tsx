@@ -236,7 +236,8 @@ function DeliveryComposer({
     const [whatsAppLoading, setWhatsAppLoading] = useState(false)
     const [senderModel, setSenderModel] = useState(initialWhatsAppSenderModel)
     const sharedOperation = useRef<string | null>(null)
-    const sharedAvailable = !registrationDraft && !competitionId && (!sourceType || ['manual_message','general_operational_message'].includes(sourceType)) &&
+    const pilot = providers.find(item => item.channel === 'whatsapp')?.academyPilot
+    const sharedAvailable = (!pilot || suppliedRecipients[0]?.contactId === pilot.contactId) && !registrationDraft && !competitionId && (!sourceType || ['manual_message','general_operational_message'].includes(sourceType)) &&
         suppliedRecipients.length === 1 && Boolean(suppliedRecipients[0].contactId) &&
         providers.some(item => item.channel === 'whatsapp' && item.sharedAvailable)
     const sharedRequested = selectedChannel === 'whatsapp' && senderModel === 'managed_shared'
@@ -255,7 +256,8 @@ function DeliveryComposer({
         ? JSON.stringify([organisationId, whatsAppFixtureId, fixtureContact, fixturePlayer, fixturePhone, usesSharedWhatsApp]) : ''
     const [fixtureReview, setFixtureReview] = useState<{ key: string; eligible: boolean } | null>(null)
     const fixtureEligible = Boolean(fixtureReviewKey && fixtureReview?.key === fixtureReviewKey && fixtureReview.eligible)
-    const managedReviewIncomplete = usesSharedWhatsApp && (whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppConsent ||
+    const managedReviewIncomplete = usesSharedWhatsApp && (
+        (pilot && (whatsAppFixtureId !== pilot.fixtureId || !sharedFixture || Date.parse(pilot.expiresAt) <= Date.now())) || whatsAppLoading || !selectedWhatsAppTemplate || !whatsAppConsent ||
         (sharedFixture && !fixtureEligible) ||
         whatsAppTemplateFields(selectedWhatsAppTemplate).some(field => !whatsAppParameters[field]?.trim()))
 
@@ -418,7 +420,7 @@ function DeliveryComposer({
             (provider) => provider.channel === channel,
         )
         if (channel === 'whatsapp' && usesSharedWhatsApp && provider) {
-            return { ...provider, provider:'meta', configured:true, activationRequired:false, detail:'TournamentHQ-managed shared sender' }
+            return { ...provider, dryRun:pilot ? false : provider.dryRun, provider:'meta', configured:true, activationRequired:false, detail:'TournamentHQ-managed shared sender' }
         }
         return provider
     }
@@ -563,7 +565,11 @@ function DeliveryComposer({
         setSuccess(null)
 
         try {
-            if (usesSharedWhatsApp && !sharedOperation.current) sharedOperation.current = crypto.randomUUID()
+            if (usesSharedWhatsApp && pilot && (pilot.fixtureId !== whatsAppFixtureId || Date.parse(pilot.expiresAt) <= Date.now())) {
+                setError('The Academy pilot is unavailable. Refresh before continuing.')
+                return
+            }
+            if (usesSharedWhatsApp && !sharedOperation.current) sharedOperation.current = pilot?.operationId ?? crypto.randomUUID()
             const result = await communicationsService.send({
                 organisationId,
                 competitionId,
@@ -761,7 +767,7 @@ function DeliveryComposer({
 
                             {selectedChannel === 'whatsapp' && sharedAvailable && <label className="block text-sm font-bold text-slate-300">
                                 WhatsApp sender
-                                <select value={senderModel} disabled={sending || Boolean(sharedOperation.current)} onChange={event => {
+                                <select value={senderModel} disabled={sending || Boolean(sharedOperation.current) || Boolean(pilot && usesSharedWhatsApp)} onChange={event => {
                                     setSenderModel(event.target.value === 'managed_shared' ? 'managed_shared' : 'dedicated')
                                     setWhatsAppTemplates([])
                                     setWhatsAppTemplateKey('')
@@ -775,6 +781,7 @@ function DeliveryComposer({
                             </label>}
                             {sharedRequested && !sharedAvailable && <p role="status">The shared sender is unavailable for this message.</p>}
                             {usesSharedWhatsApp && <section aria-label="Shared WhatsApp message" className="space-y-3">
+                                {pilot && <p role="status" className="font-bold">Live Academy pilot · 1595 to staff ending 0370 · expires {new Date(pilot.expiresAt).toLocaleTimeString('en-GB',{timeZone:'Europe/London'})} UK. Send once only.</p>}
                                 <label className="block text-sm font-bold text-slate-300">Approved template
                                     <select className="mt-2 w-full rounded-xl border border-white/10 bg-[var(--thq-admin-surface)] px-4 py-3 text-white"
                                         value={whatsAppTemplateKey} disabled={whatsAppLoading || sending} onChange={event => {
@@ -799,7 +806,7 @@ function DeliveryComposer({
                                             setWhatsAppConsent(false)
                                         }}>
                                         <option value="">Choose a published fixture</option>
-                                        {whatsAppFixtures.map(item=><option key={item.id} value={item.id}>{item.date} · {item.match}</option>)}
+                                        {whatsAppFixtures.filter(item=>!pilot || item.id===pilot.fixtureId).map(item=><option key={item.id} value={item.id}>{item.date} · {item.match}</option>)}
                                     </select>
                                 </label>}
                                 {sharedFixture && whatsAppFixtureId && <p role="status" className="text-sm">
@@ -963,7 +970,7 @@ function DeliveryComposer({
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#8cf566] px-5 py-2.5 text-sm font-black text-[#061008] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         <Send className="h-4 w-4" />
-                        {sending ? 'Sending…' : fixedChannel === 'email' ? 'Send email' : 'Send message'}
+                        {sending ? 'Sending…' : pilot && usesSharedWhatsApp ? 'Send one live fixture update' : fixedChannel === 'email' ? 'Send email' : 'Send message'}
                     </button>
                 </footer>
                 {discard && <ConfirmDialog title={registrationDraft ? 'Discard this invitation draft?' : 'Discard this Email draft?'}

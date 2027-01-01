@@ -114,6 +114,7 @@ export type SendCommunicationResult = {
 
 export type CommunicationProviderStatus = {
     sharedAvailable?: boolean
+    academyPilot?: { contactId: string; fixtureId: string; operationId: string; expiresAt: string }
     registrationInvitationsEnabled?: boolean
     connected?: boolean
     activationRequired?: boolean

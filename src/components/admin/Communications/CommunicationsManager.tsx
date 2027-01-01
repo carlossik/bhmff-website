@@ -462,7 +462,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
     )
 
     const academyAnnouncement = directory.some(item => item.kind === 'announcement_scope')
-    const managedContacts = directory.filter(item => item.contactId && (item.whatsappPhone || item.phone) &&
+    const managedContacts = directory.filter(item => (!whatsappProvider?.academyPilot || item.contactId === whatsappProvider.academyPilot.contactId) && item.contactId && (item.whatsappPhone || item.phone) &&
         (item.kind === 'contact' || item.kind === 'player'))
     const managedContact = managedContacts.find(item => item.key === managedContactKey)
 
@@ -815,6 +815,7 @@ export function CommunicationsManager({ notificationRevision = 0, sourceKey, onW
             </section>}
             {tab === 'WhatsApp' && organisationId && <section className="space-y-4">
                 {whatsappProvider?.sharedAvailable && <div className="flex flex-wrap items-end gap-3">
+                    {whatsappProvider.academyPilot && <p role="status" className="w-full">Academy pilot · One live fixture update to the approved staff contact. General sending remains paused.</p>}
                     <label className="text-sm">Club contact
                         <select value={managedContactKey} onChange={event => setManagedContactKey(event.target.value)}
                             className="mt-1 block rounded-lg border border-white/15 bg-[var(--thq-admin-surface)] p-2">
