@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { currencyOptions, formatCurrency } from '../../../../supabase/functions/_shared/currency'
 import {
     useEffect,
@@ -1339,28 +1340,8 @@ export function OrganisationForm({
                                 />
                             </label>
 
-                            <label>
-                                <span className={labelClassName}>
-                                    Phone
-                                </span>
-
-                                <input
-                                    type="tel"
-                                    value={
-                                        form.owner_phone
-                                    }
-                                    disabled={
-                                        controlsDisabled
-                                    }
-                                    onChange={(event) =>
-                                        updateField(
-                                            'owner_phone',
-                                            event.target.value
-                                        )
-                                    }
-                                    className={inputClassName}
-                                />
-                            </label>
+                            <InternationalTelephoneInput label="Phone" value={form.owner_phone} preserveLegacy disabled={controlsDisabled}
+                                fieldClassName={inputClassName} onChange={value => updateField('owner_phone', value)} />
                         </div>
                     </div>
                 </section>

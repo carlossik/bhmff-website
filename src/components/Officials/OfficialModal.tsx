@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../common/InternationalTelephoneInput'
 import React, {
     FormEvent,
     useEffect,
@@ -604,8 +605,7 @@ const OfficialModal: React.FC<Props> = ({
                         </div>
 
                         <div>
-                            <label className={labelClass}>Phone</label>
-                            <input type="tel" value={form.phone} onChange={event => updateField('phone', event.target.value)} className={inputClass} />
+                            <InternationalTelephoneInput label="Phone" value={form.phone} preserveLegacy fieldClassName={inputClass} onChange={value => updateField('phone', value)} />
                         </div>
 
                         <div>

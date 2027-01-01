@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../../../lib/supabaseClient";
@@ -13,8 +14,10 @@ type Contact = {
 export function CalendarContacts({
   organisationId,
   teams,
+  organisationCountry,
 }: {
   organisationId: string;
+  organisationCountry?: string;
   teams: { id: string; name: string }[];
 }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -157,15 +160,8 @@ export function CalendarContacts({
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-        <label className="text-sm">
-          WhatsApp number (international format)
-          <input
-            className={input}
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+447700900001"
-          />
-        </label>
+        <InternationalTelephoneInput label="WhatsApp number" fieldClassName={input} value={phone}
+          onChange={setPhone} organisationCountry={organisationCountry} />
         <label className="flex items-start gap-3 text-sm sm:col-span-2">
           <input
             type="checkbox"

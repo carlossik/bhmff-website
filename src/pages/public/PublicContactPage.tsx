@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
 import {
     FormEvent,
     useMemo,
@@ -752,40 +753,9 @@ export function PublicContactPage({
                                         />
                                     </label>
 
-                                    <label className="block text-sm font-bold">
-                                        Phone
-                                        <input
-                                            type="tel"
-                                            disabled={
-                                                submitting
-                                            }
-                                            value={
-                                                sponsorshipForm.phone
-                                            }
-                                            onChange={(
-                                                event,
-                                            ) =>
-                                                setSponsorshipForm(
-                                                    (
-                                                        current,
-                                                    ) => ({
-                                                        ...current,
-                                                        phone:
-                                                        event
-                                                            .target
-                                                            .value,
-                                                    }),
-                                                )
-                                            }
-                                            className={
-                                                inputClassName
-                                            }
-                                            style={{
-                                                color:
-                                                textColour,
-                                            }}
-                                        />
-                                    </label>
+                                    <InternationalTelephoneInput label="Phone" fieldClassName={inputClassName} disabled={submitting}
+                                        value={sponsorshipForm.phone}
+                                        onChange={phone => setSponsorshipForm(current => ({ ...current, phone }))} />
 
                                     <label className="block text-sm font-bold">
                                         Sponsorship Interest
@@ -1146,40 +1116,9 @@ export function PublicContactPage({
                                         />
                                     </label>
 
-                                    <label className="block text-sm font-bold">
-                                        Phone
-                                        <input
-                                            type="tel"
-                                            disabled={
-                                                submitting
-                                            }
-                                            value={
-                                                demoForm.phone
-                                            }
-                                            onChange={(
-                                                event,
-                                            ) =>
-                                                setDemoForm(
-                                                    (
-                                                        current,
-                                                    ) => ({
-                                                        ...current,
-                                                        phone:
-                                                        event
-                                                            .target
-                                                            .value,
-                                                    }),
-                                                )
-                                            }
-                                            className={
-                                                inputClassName
-                                            }
-                                            style={{
-                                                color:
-                                                textColour,
-                                            }}
-                                        />
-                                    </label>
+                                    <InternationalTelephoneInput label="Phone" fieldClassName={inputClassName} disabled={submitting}
+                                        value={demoForm.phone}
+                                        onChange={phone => setDemoForm(current => ({ ...current, phone }))} />
 
                                     <label className="block text-sm font-bold">
                                         Competition Type

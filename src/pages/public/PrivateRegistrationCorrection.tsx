@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import type { PublicRegistrationContext } from './PublicRegistrationWizard'
@@ -93,10 +94,7 @@ export function PrivateRegistrationCorrection({ secret, context }: { secret: str
                     <p className="whitespace-pre-wrap">{correction.reason}</p>
                 </section>
                 <form className="space-y-4" onSubmit={submit}>
-                    <label className="block">Primary emergency contact phone
-                        <input className={field} type="tel" autoComplete="tel" required value={phone}
-                            onChange={event => setPhone(event.target.value)} />
-                    </label>
+                    <InternationalTelephoneInput label="Primary emergency contact phone" fieldClassName={field} required preserveLegacy value={phone} onChange={setPhone} />
                     <p>Your signed declaration and other application details are retained.</p>
                     <button type="submit" className={action} disabled={busy || !phone.trim() || phone.trim() === correction.emergencyPhone}>
                         Submit correction
