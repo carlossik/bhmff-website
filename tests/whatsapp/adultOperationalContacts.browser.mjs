@@ -22,7 +22,7 @@ test('THQ-76/82 verifies shared phone arrangements and manages separate consent 
             export const supabase = {async rpc(action, args) {
                 if (action === 'list_adult_operational_contacts') return {data:[{...contact}]}
                 if (action === 'review_adult_contact_phone') return {data:{token:'reviewed-scope',
-                    associations:args.p_phone==='+12025550138'?[{id:'guardian',label:'Test guardian',
+                    associations:args.p_phone==='+447400123456'?[{id:'guardian',label:'Test guardian',
                         role:'guardian',guardianLinks:2,whatsappEnabled:false}]:[]}}
                 if (!['save_adult_operational_contact','save_reviewed_adult_operational_contact'].includes(action)) throw Error(action)
                 window.saved ??= []
@@ -46,7 +46,7 @@ test('THQ-76/82 verifies shared phone arrangements and manages separate consent 
         assert.equal(await page.evaluate(() => window.saved?.length ?? 0), 0)
         await page.getByLabel('I confirm this staff member is an adult.').check()
         await page.getByRole('button', { name: 'Save adult contact' }).click()
-        await page.getByRole('alert').filter({ hasText: 'Enter a valid international WhatsApp number.' }).waitFor()
+        assert.equal(await phone.evaluate(input=>input.validity.valid),false)
         assert.equal(await page.evaluate(() => window.saved?.length ?? 0), 0)
         await phone.fill('+12025550137')
         await page.getByRole('button', { name: 'Save adult contact' }).click()
@@ -62,9 +62,17 @@ test('THQ-76/82 verifies shared phone arrangements and manages separate consent 
         assert.equal(withdraw.p_person, grant.p_person)
         assert.equal(withdraw.p_consent, 'withdraw')
         await person.selectOption('official:adult')
-        await phone.fill('+12025550138')
+        await page.getByText(/Change country/).click()
+        await page.getByLabel('Search countries').fill('United Kingdom')
+        await page.getByLabel('Telephone country',{exact:true}).selectOption('GB')
+        await page.getByText(/🇬🇧 United Kingdom \+44/).first().waitFor()
+        await phone.fill('07400 123456')
         await page.getByLabel('I confirm this staff member is an adult.').check()
         await page.getByRole('button',{name:'Save adult contact'}).click()
+        await page.getByText(/Test guardian.*2 guardian links.*WhatsApp disabled/).waitFor()
+        await phone.fill('7400 123456')
+        await page.getByText(/Test guardian.*2 guardian links.*WhatsApp disabled/).waitFor()
+        await phone.fill('+44 7400 123456')
         await page.getByText(/Test guardian.*2 guardian links.*WhatsApp disabled/).waitFor()
         const verify = page.getByRole('button',{name:'Save verified arrangement'})
         assert.equal(await verify.isDisabled(),true)
@@ -79,6 +87,7 @@ test('THQ-76/82 verifies shared phone arrangements and manages separate consent 
         assert.equal(reviewed.p_arrangement,'shared_number')
         assert.equal(reviewed.p_consent,'unchanged')
         assert.equal(reviewed.p_person,grant.p_person)
+        assert.equal(reviewed.p_phone,'+447400123456')
         for (const mode of ['Light mode', 'Dark mode', 'High contrast', 'System default', 'TournamentHQ Classic']) {
             await page.getByText('Appearance', { exact: true }).click()
             await page.getByRole('radio', { name: mode, exact: true }).focus()

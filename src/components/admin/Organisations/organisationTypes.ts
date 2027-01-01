@@ -28,6 +28,7 @@ export interface Organisation {
     status: OrganisationStatus
     organisation_type: OrganisationType
     currency?: string
+    country?: string | null
 
     logo_url: string | null
 

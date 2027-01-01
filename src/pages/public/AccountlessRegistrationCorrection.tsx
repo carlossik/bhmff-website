@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { InternationalTelephoneInput } from '../../components/common/InternationalTelephoneInput'
 import { supabase } from '../../lib/supabaseClient'
 import { registrationCorrectionFields, type RegistrationCorrectionField } from '../../lib/registrationCorrectionFields'
 import type { PublicRegistrationContext } from './PublicRegistrationWizard'
@@ -111,7 +112,10 @@ export function AccountlessRegistrationCorrection({ context, secret }: { context
 
     function display(key: RegistrationCorrectionField) {
         const editable = correction?.fields.includes(key)
-        const type = key === 'dateOfBirth' ? 'date' : key === 'emergencyPhone' ? 'tel' : 'text'
+        if (key === 'emergencyPhone' && editable) return <InternationalTelephoneInput key={key}
+            label={registrationCorrectionFields[key]} organisationCountry={context.country} fieldClassName={field}
+            value={values[key] ?? ''} required preserveLegacy onChange={value => setValues({ ...values, [key]: value })} />
+        const type = key === 'dateOfBirth' ? 'date' : 'text'
         return <label className="block" key={key}>{registrationCorrectionFields[key]} <small>· {editable ? 'Correction required' : 'Locked'}</small>
             <input className={field} type={type} readOnly={!editable} required={editable}
                 value={(editable ? values[key] : correction?.values[key]) ?? ''}

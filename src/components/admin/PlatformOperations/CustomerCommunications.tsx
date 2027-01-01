@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import type { AdminNotification } from '../AdminNotifications'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -738,7 +739,7 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
             <form className="cc-modal-content" onSubmit={addContact}><div className="cc-modal-body cc-stack"><fieldset disabled={busy} className="cc-form-grid">
                 <label>Name<input name="name" required maxLength={200} autoFocus /></label>
                 <label>Email<input name="email" type="email" maxLength={254} /></label>
-                <label>International mobile<input name="phone" type="tel" placeholder="+44…" maxLength={16} /></label>
+                <InternationalTelephoneInput label="Mobile number" name="phone" fieldClassName="cc-input" disabled={busy} />
                 <label>Acquisition record<select name="organisation_id"><option value="">Independent prospect</option>
                     {directory.acquisition.map(item => <option key={item.organisation_id} value={item.organisation_id}>{item.name}</option>)}
                 </select></label>
@@ -799,11 +800,14 @@ export function CustomerCommunications({ notificationTarget, notificationRevisio
                         <strong>{channel === 'email' ? directory.senderEmail || 'TournamentHQ Customer Services' : 'TournamentHQ Customer Services'}</strong>
                     </div>
                     <div className="cc-compose-row cc-wide">
-                        <label htmlFor="platform-composer-to">To</label>
-                        <input id="platform-composer-to" autoFocus key={channel} name="to" value={initialAddress} onChange={event => { setInitialAddress(event.target.value); setMissingWhatsApp(false); setWindowError('') }}
-                            type={channel === 'email' ? 'email' : 'tel'} multiple={channel === 'email'}
-                            list="platform-recipient-suggestions"
-                            placeholder={channel === 'email' ? 'Enter email address or search contacts' : 'Enter international number or search contacts'} maxLength={5100} />
+                        {channel === 'email' ? <>
+                            <label htmlFor="platform-composer-to">To</label>
+                            <input id="platform-composer-to" autoFocus name="to" value={initialAddress} onChange={event => setInitialAddress(event.target.value)}
+                                type="email" multiple list="platform-recipient-suggestions"
+                                placeholder="Enter email address or search contacts" maxLength={5100} />
+                        </> : <InternationalTelephoneInput key={channel} label="To" name="to" value={initialAddress}
+                            list="platform-recipient-suggestions" fieldClassName="cc-input"
+                            onChange={value => { setInitialAddress(value); setMissingWhatsApp(false); setWindowError('') }} />}
                         {channel === 'email' && <div className="cc-copy-toggles">
                             <button type="button" aria-pressed={copy.cc} onClick={() => setCopy(current => ({ ...current, cc: !current.cc }))}>Cc</button>
                             <button type="button" aria-pressed={copy.bcc} onClick={() => setCopy(current => ({ ...current, bcc: !current.bcc }))}>Bcc</button>

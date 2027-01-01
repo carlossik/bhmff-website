@@ -1,3 +1,4 @@
+import { InternationalTelephoneInput } from '../../common/InternationalTelephoneInput'
 import { hasInternationalTelephoneShape } from '../../../../supabase/functions/_shared/internationalTelephone'
 import { useEffect, useState } from 'react'
 import { Archive, CircleAlert, FileText, Inbox as InboxIcon, MailPlus, Send, Clock3, Trash2 } from 'lucide-react'
@@ -192,10 +193,8 @@ export function ClubWhatsAppInbox({ organisationId, revision, sourceKey, prepare
         {inbox?.sharedInboundOnly && <p role="status" className="mt-2 text-sm text-slate-300">This inbox can receive shared-sender replies. Sending from this inbox is unavailable.</p>}
         {composing && prepareReply && <form className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-white/10 p-3"
             onSubmit={event => { event.preventDefault(); if (hasInternationalTelephoneShape(newPhone.trim())) { prepareReply(newPhone.trim()); setComposing(false); setNewPhone('') } }}>
-            <label className="min-w-0 flex-1 text-sm">WhatsApp number
-                <input required type="tel" placeholder="+44…" value={newPhone} onChange={event => setNewPhone(event.target.value)}
-                    className="mt-1 block w-full rounded-lg border border-white/20 bg-[#142019] p-2" />
-            </label>
+            <div className="min-w-0 flex-1 text-sm"><InternationalTelephoneInput label="WhatsApp number" required
+                value={newPhone} onChange={setNewPhone} fieldClassName="mt-1 block rounded-lg border border-white/20 bg-[#142019] p-2" /></div>
             <button type="submit" disabled={!hasInternationalTelephoneShape(newPhone.trim())}
                 className="rounded-lg bg-lime-400 px-3 py-2 text-sm font-bold text-[#142008] disabled:opacity-50">Choose approved template</button>
         </form>}

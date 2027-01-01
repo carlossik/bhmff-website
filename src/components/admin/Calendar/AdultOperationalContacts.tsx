@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "../../../lib/supabaseClient";
 import { hasInternationalTelephoneShape } from "../../../../supabase/functions/_shared/internationalTelephone";
 import { parseTelephone } from "../../../lib/telephone";
+import { InternationalTelephoneInput } from "../../common/InternationalTelephoneInput";
 
 type Option = { id: string; name: string };
 type AdultContact = {
@@ -19,8 +20,8 @@ type PhoneReview = {
 const identity = (contact: AdultContact) => `${contact.kind}:${contact.person_id}`;
 const field = "mt-1 block min-h-11 w-full rounded-lg border border-[var(--thq-admin-border,#526654)] bg-[var(--thq-admin-input,#142019)] px-3 text-[var(--thq-admin-text,#fff)]";
 
-export function AdultOperationalContacts({ organisationId, teams, seasons }: {
-  organisationId: string; teams: Option[]; seasons: Option[];
+export function AdultOperationalContacts({ organisationId, teams, seasons, organisationCountry }: {
+  organisationId: string; teams: Option[]; seasons: Option[]; organisationCountry?: string;
 }) {
   const [team, setTeam] = useState("");
   const [season, setSeason] = useState("");
@@ -147,8 +148,9 @@ export function AdultOperationalContacts({ organisationId, teams, seasons }: {
         </select>
       </label>
       {person && <>
-        <label>WhatsApp number<input type="tel" autoComplete="tel" required className={field}
-          disabled={busy} value={phone} onChange={(event) => { clearReview(); setPhone(event.target.value); }} /></label>
+        <InternationalTelephoneInput key={selected} label="WhatsApp number" required fieldClassName={field}
+          organisationCountry={organisationCountry} preserveLegacy disabled={busy} value={phone}
+          onChange={(value) => { if (value !== phone) clearReview(); setPhone(value); }} />
         <label>WhatsApp consent<select aria-label="WhatsApp consent" className={field} disabled={busy} value={consent}
           onChange={(event) => { if (event.target.value === "withdraw") clearReview(); setConsent(event.target.value); }}>
           <option value="unchanged">Keep current consent</option>
