@@ -36,14 +36,12 @@ export function AdultOperationalContacts({ organisationId, teams, seasons, organ
   const [revision, setRevision] = useState(0);
   const [review, setReview] = useState<PhoneReview>();
   const [arrangement, setArrangement] = useState("");
-  const [evidence, setEvidence] = useState("");
   const [verified, setVerified] = useState(false);
   const person = contacts.find((item) => identity(item) === selected);
 
   function clearReview() {
     setReview(undefined);
     setArrangement("");
-    setEvidence("");
     setVerified(false);
   }
 
@@ -104,7 +102,7 @@ export function AdultOperationalContacts({ organisationId, teams, seasons, organ
       };
       const { error } = review && !withdrawing
         ? await supabase.rpc("save_reviewed_adult_operational_contact", {
-            ...submit, p_review_token: review.token, p_arrangement: arrangement, p_evidence: evidence.trim(),
+            ...submit, p_review_token: review.token, p_arrangement: arrangement, p_evidence: `contact-review:${crypto.randomUUID()}`,
           })
         : await supabase.rpc("save_adult_operational_contact", submit);
       if (error?.code === "22023" && error.message === "Review the current number associations before saving") {
@@ -181,9 +179,7 @@ export function AdultOperationalContacts({ organisationId, teams, seasons, organ
             <option value="same_adult">Same verified adult, separate roles</option>
             <option value="shared_number">Explicitly verified shared number</option>
           </select></label>
-          <label>Verification reference<input required minLength={8} maxLength={200} className={field}
-            disabled={busy} value={evidence} onChange={event=>setEvidence(event.target.value)} /></label>
-          <p className="text-sm">Use a safeguarding or contact review reference. Leave names, numbers and child details out of this field.</p>
+          <p className="text-sm">An audit reference is assigned when you save.</p>
           <label className="flex items-start gap-2">
             <input type="checkbox" required checked={verified} disabled={busy} onChange={event=>setVerified(event.target.checked)} />
             I verified the adult identities and number control, checked each guardian destination, and confirmed there is no number-wide refusal.
