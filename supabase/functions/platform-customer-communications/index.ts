@@ -1,7 +1,7 @@
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { parseTelephoneNumber } from '../_shared/telephoneNumber.ts'
 import { createAdminClient, requirePlatformAdmin } from '../_shared/auth.ts'
-import { MetaRequestError, MetaSubmissionUnconfirmed, renderWhatsAppTemplate, templateFields, type MetaFailure } from '../_shared/clubWhatsApp.ts'
+import { MetaRequestError, MetaSubmissionUnconfirmed, renderWhatsAppTemplate, templateFields, type MetaFailure } from './clubWhatsApp.ts'
 import { corsHeaders, HttpError, jsonResponse } from '../_shared/http.ts'
 import { validateDocuments, readJson } from './documents.ts'
 import { approvedTemplates, availableChannels, config, deliver, downloadDocument, handleResend, handleTwilio, resolveWhatsAppTemplate, validScheduleKey, uuid } from './transport.ts'

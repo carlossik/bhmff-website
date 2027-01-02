@@ -1,9 +1,9 @@
 import { hasInternationalTelephoneShape } from '../_shared/internationalTelephone.ts'
 import { Webhook } from 'npm:svix@^1'
 import { createAdminClient } from '../_shared/auth.ts'
-import { buildWhatsAppTemplate, listMetaUtilityTemplates, sendMetaWhatsApp, templateFields } from '../_shared/clubWhatsApp.ts'
+import { buildWhatsAppTemplate, listMetaUtilityTemplates, sendMetaWhatsApp, templateFields } from './clubWhatsApp.ts'
 import { HttpError, jsonResponse } from '../_shared/http.ts'
-import { sendWithProvider, type ProviderChannel } from '../_shared/communicationsProviders.ts'
+import { sendWithProvider, type ProviderChannel } from './communicationsProviders.ts'
 
 type Document = { filename: string; content: string }
 type Message = {
